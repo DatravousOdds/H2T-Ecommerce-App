@@ -208,7 +208,7 @@ const renderCategories = () => {
   wrapper.dataset.category = data.category;
   wrapper.innerHTML = 
     ` 
-      <a href="/shop/shop.html?category=${data.category}">
+      <a href="/shop/?category=${data.category}">
         <div class="category">
           <img src="${data.image}" alt="sneaker">
         </div>
