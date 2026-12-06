@@ -466,7 +466,7 @@ const notificationTemplates = {
       ${eyebrow('Admin &middot; Brand images')}
       ${heading(escapeHtml(brandName))}
       ${paragraph(`@${escapeHtml(founderHandle)} uploaded their card image, logo, and cover photo. Check them before the brand goes live.`)}
-      ${button('Review images', `${SITE_URL}/admin/brand-review`)}
+      ${button('Review images', `${SITE_URL}/admin/brand-review#assets_submitted`)}
     `, { preheader: `${escapeHtml(brandName)} uploaded their brand images.`, audience: 'admin' })
   }),
 

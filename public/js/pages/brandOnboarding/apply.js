@@ -109,9 +109,13 @@ function renderStatus(application) {
 
   chip.textContent = view.chip;
   chip.dataset.tone = view.tone;
-  document.getElementById("statusTitle").textContent = view.title;
+  // Approved with images already on file means an admin sent them back
+  const changesRequested = application.status === "approved_awaiting_assets" && Boolean(application.assets);
+  document.getElementById("statusTitle").textContent = changesRequested ? "Update your images" : view.title;
 
-  let message = view.message;
+  let message = changesRequested
+    ? "We need a change before your brand goes live. Replace the images mentioned in the note, then submit again."
+    : view.message;
   if (application.status === "rejected") {
     message = canReapplyNow
       ? "You can update your application and reapply now."
