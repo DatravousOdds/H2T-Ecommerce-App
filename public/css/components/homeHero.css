@@ -594,6 +594,11 @@
     width: 22px;
   }
 
+  /* Keeps the offer eyebrow on one line; the full date is in the body copy */
+  .home-hero__eyebrow-year {
+    display: none;
+  }
+
   .home-hero__eyebrow--brand i {
     font-size: 14px;
   }
