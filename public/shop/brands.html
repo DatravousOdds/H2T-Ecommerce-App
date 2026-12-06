@@ -88,6 +88,19 @@
          page because the Featured banners below only render after their
          Firestore fetch -- anything above this anchor growing late would push
          it down after the browser has already jumped to it. -->
+    <!-- Outside #upcoming on purpose: that section stays hidden until a
+         brand is published, and the way to apply has to be visible before
+         the first one exists. -->
+    <aside class="section-p1 margin-l-r-sm" aria-label="Apply to Upcoming Brands">
+      <div class="brand-apply-cta">
+        <div class="brand-apply-cta__copy">
+          <p class="brand-apply-cta__title">Want your brand here?</p>
+          <p class="brand-apply-cta__text">Apply to get your label featured in Upcoming Brands. We review every application.</p>
+        </div>
+        <a href="/brand-onboarding" class="btn btn-primary brand-apply-cta__button">Apply now</a>
+      </div>
+    </aside>
+
     <section id="upcoming" class="brand-grid-section section-p1 margin-l-r-sm" aria-labelledby="upcomingTitle" hidden>
       <div class="section-header">
         <p class="banner-eyebrow">Rising labels · Made by Hexxo sellers</p>

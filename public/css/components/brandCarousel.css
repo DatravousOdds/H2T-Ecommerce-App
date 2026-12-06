@@ -12,8 +12,37 @@
   align-items: flex-end;
 }
 
-.brand-carousel .shop-now-link {
+.brand-carousel__header-links {
+  display: flex;
+  align-items: baseline;
+  gap: 1.25rem;
   margin-bottom: 1rem;
+}
+
+/* Ink, not red: browsing ("View all") stays the main action next to it */
+.brand-carousel__apply-link {
+  font-weight: 600;
+  color: var(--color-text-primary, #070707);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.brand-carousel__apply-link:hover {
+  color: var(--color-text-primary-hover, #f63747);
+}
+
+/* Heading + two links don't fit on one line on phones, so the links drop
+   below the heading instead of squeezing it */
+@media (max-width: 600px) {
+  .brand-carousel .pro-header-row {
+    flex-wrap: wrap;
+  }
+
+  .brand-carousel__header-links {
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 
 /* ---- Arrows ----
@@ -587,5 +616,49 @@
   .brand-carousel__end-icon,
   .brand-carousel__arrow {
     transition: none;
+  }
+}
+
+/* "Want your brand here?" block on /shop/brands.html, outside the hidden
+   #upcoming section so it shows before any brand is published */
+.brand-apply-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  margin-bottom: 1.5rem;
+  padding: 1.25rem 1.5rem;
+  border-radius: 12px;
+  background: #070707;
+  color: #fff;
+}
+
+.brand-apply-cta__copy {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.brand-apply-cta__title {
+  margin: 0 0 0.25rem;
+  font-family: var(--primary-font, 'Space Grotesk', sans-serif);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.brand-apply-cta__text {
+  margin: 0;
+  color: #d4d4d4;
+  font-size: 0.9375rem;
+}
+
+.brand-apply-cta__button {
+  flex: none;
+}
+
+@media (max-width: 600px) {
+  .brand-apply-cta__button {
+    flex: 1 1 100%;
+    text-align: center;
   }
 }
