@@ -525,7 +525,7 @@ async function setBreadcrumb() {
     // categoryMeta ("men"/"women") maps to the /mens and /women routes in
     // server.js -- "men" needs the extra "s", "women" is already an exact match.
     const categoryMetaRoutes = { men: "/mens", women: "/women" };
-    const categoryMetaRoute = categoryMetaRoutes[data.categoryMeta] || "/shop/shop.html";
+    const categoryMetaRoute = categoryMetaRoutes[data.categoryMeta] || "/shop/";
 
     breadcrumb.innerHTML = `
         <li><a href="/">Home</a></li>
