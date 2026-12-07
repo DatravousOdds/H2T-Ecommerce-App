@@ -428,3 +428,40 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ---- Brand review: decision area, set apart from the applicant's details ---- */
+.brand-review-decision {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.brand-review-decision .review-notes {
+  margin-top: 6px;
+}
+
+@media (max-width: 600px) {
+  /* One row of tabs that scrolls sideways, instead of three stacked rows */
+  .brand-review-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 16px;
+    padding-bottom: 4px;
+  }
+
+  .brand-review-tabs button {
+    flex: none;
+  }
+
+  /* Date under the brand name, so the badge keeps its room */
+  .brand-review-page .review-card-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  /* Comfortable tap targets for the decision buttons */
+  .brand-review-decision .review-actions button {
+    min-height: 40px;
+  }
+}

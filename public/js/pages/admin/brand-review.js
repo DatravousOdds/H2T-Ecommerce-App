@@ -20,30 +20,33 @@ const tabsEl = document.getElementById("review-tabs");
 // an action take two clicks: used where it emails the owner right away.
 const TABS = {
   pending_review: {
-    empty: "No applications waiting on review.",
+    empty: "No new applications right now.",
     notesLabel: "Note to the brand owner (required to reject, included in the email)",
     actions: [
-      { action: "approved", label: "Approve", className: "approve-btn", done: "Approved",
+      { action: "approved", label: "Approve", className: "approve-btn", done: "Approved", pending: "Approving…",
         confirm: "Confirm approve", confirmMessage: "approve {name} and email the owner" },
-      { action: "rejected", label: "Reject", className: "reject-btn", done: "Rejected", needsNote: true },
+      { action: "rejected", label: "Reject", className: "reject-btn", done: "Rejected", pending: "Rejecting…", needsNote: true },
     ],
   },
   assets_submitted: {
+    badge: "images to review",
     empty: "No images waiting on review.",
     notesLabel: "What should the owner change? (required to request changes, included in the email)",
     actions: [
-      { action: "publish", label: "Publish", className: "approve-btn", done: "Published",
+      { action: "publish", label: "Publish", className: "approve-btn", done: "Published", pending: "Publishing…",
         confirm: "Confirm publish", confirmMessage: "put {name} on the homepage and email the owner" },
-      { action: "request_changes", label: "Request changes", className: "reject-btn", done: "Sent back for changes:", needsNote: true },
+      { action: "request_changes", label: "Request changes", className: "reject-btn", done: "Sent back for changes:", pending: "Sending…", needsNote: true },
     ],
   },
   published: {
+    badge: "live",
     empty: "No brands are live yet.",
-    actions: [{ action: "unpublish", label: "Unpublish", className: "reject-btn", done: "Unpublished" }],
+    actions: [{ action: "unpublish", label: "Unpublish", className: "reject-btn", done: "Unpublished", pending: "Unpublishing…" }],
   },
   unpublished: {
-    empty: "No brands are taken down.",
-    actions: [{ action: "republish", label: "Republish", className: "approve-btn", done: "Republished" }],
+    badge: "not featured",
+    empty: "Nothing here. Brands you unpublish show up here, ready to republish.",
+    actions: [{ action: "republish", label: "Republish", className: "approve-btn", done: "Republished", pending: "Republishing…" }],
   },
 };
 
@@ -99,7 +102,7 @@ function reviewCard(item) {
     : "Not provided";
   const badge = currentStatus === "pending_review"
     ? (item.applicationCount > 1 ? `reapply #${item.applicationCount}` : "new")
-    : currentStatus.replace(/_/g, " ");
+    : tab.badge;
   const dateLine = item.publishedAt ? `Live since ${formatDate(item.publishedAt)}` : `Submitted ${formatDate(item.submittedAt)}`;
   const notes = tab.notesLabel
     ? `<label class="brand-review-notes-label" for="notes-${escapeHtml(item.uid)}">${tab.notesLabel}</label>
@@ -128,9 +131,11 @@ function reviewCard(item) {
 
       <p class="brand-review-description">${escapeHtml(item.description)}</p>
 
-      ${notes}
-      <div class="review-actions">
-        ${tab.actions.map((a) => `<button type="button" class="${a.className}" data-action="${a.action}">${a.label}</button>`).join("")}
+      <div class="brand-review-decision">
+        ${notes}
+        <div class="review-actions">
+          ${tab.actions.map((a) => `<button type="button" class="${a.className}" data-action="${a.action}">${a.label}</button>`).join("")}
+        </div>
       </div>
     </article>
   `;
@@ -151,25 +156,38 @@ async function authorizedFetch(url, options = {}) {
   });
 }
 
-// tone: "success" | "warning" | "error"
-function showMessage(text, tone) {
+// tone: "success" | "warning" | "error". reveal: scroll it into view, for
+// results of an action taken lower down the page (not for the "click again
+// to confirm" hint, which would pull the page away from the button).
+function showMessage(text, tone, { reveal = false } = {}) {
   messageEl.textContent = text;
   messageEl.dataset.tone = tone;
   messageEl.hidden = false;
+  if (reveal) messageEl.scrollIntoView({ block: "nearest" });
 }
 
 async function loadReviewScreen() {
+  const status = currentStatus;
   tabsEl.querySelectorAll("button[data-status]").forEach((tab) => {
-    tab.setAttribute("aria-pressed", String(tab.dataset.status === currentStatus));
+    tab.setAttribute("aria-pressed", String(tab.dataset.status === status));
   });
+  // Clear the old tab's cards right away, so nobody acts on the wrong list
+  listEl.setAttribute("aria-busy", "true");
+  listEl.innerHTML = `<p class="default-paragraph">Loading…</p>`;
 
-  const response = await authorizedFetch(`/api/admin/brand-applications?status=${currentStatus}`);
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Failed to load applications");
+  try {
+    const response = await authorizedFetch(`/api/admin/brand-applications?status=${status}`);
+    const result = await response.json();
+    // A slower response for a tab the admin already left must not replace the current one
+    if (status !== currentStatus) return;
+    if (!response.ok) throw new Error(result.message || "Failed to load applications");
 
-  listEl.innerHTML = result.items.length
-    ? result.items.map(reviewCard).join("")
-    : `<p class="default-paragraph">${TABS[currentStatus].empty}</p>`;
+    listEl.innerHTML = result.items.length
+      ? result.items.map(reviewCard).join("")
+      : `<p class="default-paragraph">${TABS[status].empty}</p>`;
+  } finally {
+    if (status === currentStatus) listEl.removeAttribute("aria-busy");
+  }
 }
 
 async function handleDecision(card, decision) {
@@ -179,13 +197,17 @@ async function handleDecision(card, decision) {
   const brandName = card.dataset.brandName;
 
   if (action.needsNote && !notes) {
-    showMessage(`Add a note for ${brandName} first. The owner sees it in their email.`, "error");
-    notesEl.focus();
+    // Shown on the box itself, which may be far below the page's message bar
+    notesEl.setCustomValidity("Add a note first. The owner sees it in their email.");
+    notesEl.reportValidity();
+    notesEl.addEventListener("input", () => notesEl.setCustomValidity(""), { once: true });
     return;
   }
 
   const buttons = card.querySelectorAll(".review-actions button");
+  const clicked = card.querySelector(`.review-actions button[data-action="${decision}"]`);
   buttons.forEach((button) => { button.disabled = true; });
+  clicked.textContent = action.pending;
 
   try {
     const response = await authorizedFetch(`/api/admin/brand-applications/${encodeURIComponent(card.dataset.uid)}/decision`, {
@@ -196,7 +218,7 @@ async function handleDecision(card, decision) {
 
     // 409: someone else already changed it, so refresh to the real list
     if (response.status === 409) {
-      showMessage(result.message, "warning");
+      showMessage(result.message, "warning", { reveal: true });
       await loadReviewScreen();
       return;
     }
@@ -204,15 +226,18 @@ async function handleDecision(card, decision) {
 
     // emailSent is null for actions that don't email anyone (unpublish/republish)
     if (result.emailSent === null) {
-      showMessage(`${action.done} ${brandName}.`, "success");
+      showMessage(`${action.done} ${brandName}.`, "success", { reveal: true });
     } else if (result.emailSent) {
-      showMessage(`${action.done} ${brandName}. The owner has been emailed.`, "success");
+      showMessage(`${action.done} ${brandName}. The owner has been emailed.`, "success", { reveal: true });
     } else {
-      showMessage(`${action.done} ${brandName}, but the email to the owner didn't send. Contact them directly.`, "warning");
+      showMessage(`${action.done} ${brandName}, but the email to the owner didn't send. Contact them directly.`, "warning", { reveal: true });
     }
     await loadReviewScreen();
   } catch (error) {
-    showMessage(`${error.message}. Nothing was changed for ${brandName}.`, "error");
+    showMessage(`${error.message}. Nothing was changed for ${brandName}.`, "error", { reveal: true });
+    clicked.textContent = action.label;
+    clicked.classList.remove("is-armed");
+    delete clicked.dataset.armedUntil;
     buttons.forEach((button) => { button.disabled = false; });
   }
 }
@@ -293,7 +318,10 @@ function wireActions() {
     // Keep the tab on refresh, without adding a history entry per click
     history.replaceState(null, "", `#${currentStatus}`);
     messageEl.hidden = true;
-    loadReviewScreen().catch((error) => showMessage(error.message, "error"));
+    loadReviewScreen().catch((error) => {
+      listEl.innerHTML = `<p class="default-paragraph">Couldn't load this tab. Pick it again to retry.</p>`;
+      showMessage(error.message, "error");
+    });
   });
 }
 
