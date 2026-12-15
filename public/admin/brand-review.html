@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="../css/components/newsletter.css" />
     <link rel="stylesheet" href="../css/components/footer.css" />
     <link rel="stylesheet" href="../css/admin-review.css" />
+    <!-- For the homepage card preview on the image tabs -->
+    <link rel="stylesheet" href="../css/components/brandCarousel.css" />
     <link rel="stylesheet" href="../css/components/cartDrawer.css"/>
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap" rel="stylesheet">
     <script src="https://kit.fontawesome.com/854f8a6196.js" crossorigin="anonymous"></script>
@@ -18,7 +20,7 @@
     <meta name="robots" content="noindex" />
     <title>Hexxo : Brand Review</title>
   </head>
-  <body>
+  <body class="brand-review-page">
     <main>
       <section id="header">
         <nav aria-label="Main Navigation"></nav>
@@ -26,8 +28,17 @@
 
       <header class="content-header">
         <h1>Brand Review</h1>
-        <p class="subheader">Upcoming Brand applications waiting for an approve or reject decision</p>
+        <p class="subheader">Review Upcoming Brand applications and their images, and manage which brands are live</p>
       </header>
+
+      <!-- Toggle buttons rather than ARIA tabs: each one just reloads the list
+           below for a different status. brand-review.js keeps aria-pressed. -->
+      <nav class="brand-review-tabs" id="review-tabs" aria-label="Application status">
+        <button type="button" data-status="pending_review" aria-pressed="true">New applications</button>
+        <button type="button" data-status="assets_submitted" aria-pressed="false">Images to review</button>
+        <button type="button" data-status="published" aria-pressed="false">Live</button>
+        <button type="button" data-status="unpublished" aria-pressed="false">Not featured</button>
+      </nav>
 
       <section id="not-authorized" class="review-guard" style="display: none">
         <p>You don't have access to this page.</p>

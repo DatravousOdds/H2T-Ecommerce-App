@@ -342,3 +342,126 @@
   color: #fff;
   border-color: #047857;
 }
+
+/* ---- Brand review: status tabs ---- */
+.brand-review-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 960px;
+  margin: 0 24px;
+}
+
+.brand-review-tabs button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: white;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.brand-review-tabs button[aria-pressed="true"] {
+  background: #070707;
+  border-color: #070707;
+  color: white;
+}
+
+.brand-review-tabs button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.status-badge.status-assets_submitted { background: #e0e7ff; color: #3730a3; }
+.status-badge.status-published { background: #def7ec; color: #03543f; }
+.status-badge.status-unpublished { background: #f3f4f6; color: #374151; }
+
+/* ---- Brand review: image preview (card as on the homepage, logo, cover) ---- */
+.brand-review-assets {
+  display: grid;
+  grid-template-columns: 180px 120px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.brand-review-asset {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.brand-review-asset figcaption {
+  font-size: 0.8rem;
+  color: #6b7280;
+}
+
+.brand-review-asset img,
+.brand-review-asset > span {
+  width: 100%;
+  border-radius: 8px;
+  background: #f3f4f6;
+  object-fit: cover;
+}
+
+.brand-review-asset--logo img,
+.brand-review-asset--logo > span { aspect-ratio: 1 / 1; }
+.brand-review-asset--cover img,
+.brand-review-asset--cover > span { aspect-ratio: 3 / 1; }
+
+.brand-review-asset > span {
+  display: grid;
+  place-items: center;
+  color: #b91c1c;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 600px) {
+  .brand-review-assets {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .brand-review-asset--cover {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---- Brand review: decision area, set apart from the applicant's details ---- */
+.brand-review-decision {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.brand-review-decision .review-notes {
+  margin-top: 6px;
+}
+
+@media (max-width: 600px) {
+  /* One row of tabs that scrolls sideways, instead of three stacked rows */
+  .brand-review-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 16px;
+    padding-bottom: 4px;
+  }
+
+  .brand-review-tabs button {
+    flex: none;
+  }
+
+  /* Date under the brand name, so the badge keeps its room */
+  .brand-review-page .review-card-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  /* Comfortable tap targets for the decision buttons */
+  .brand-review-decision .review-actions button {
+    min-height: 40px;
+  }
+}
