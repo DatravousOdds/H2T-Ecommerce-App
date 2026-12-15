@@ -73,6 +73,7 @@ const createFooter = async () => {
     <div class="col">
       <h4>Sell</h4>
       <a href="/seller">Sell on Hexxo</a>
+      <a href="/brand-onboarding">Launch your brand</a>
     </div>
 
     <div class="rights">
