@@ -1824,21 +1824,20 @@ app.get("/api/products/:id/sales-history", async (req, res) => {
 
     const { productName, brand } = listingSnap.data();
 
-    let ordersQuery = db.collection("orders");
+    // Firestore returns only this product's orders instead of every order.
+    // Two equality filters run on Firestore's automatic indexes, no setup needed.
+    const snapshot = await db.collection("orders")
+      .where("item.name", "==", productName)
+      .where("item.brand", "==", brand)
+      .get();
+
+    // shortcut: the date range is applied here, not in the query, so it still reads all of this product's sales; move it into the query (needs a composite index on item.name, item.brand, createdAt) if one product ever has thousands of sales.
     const { startDate, endDate } = req.query;
-
-    // Same field, both inequalities -> no composite index required.
-    if (startDate && endDate) {
-      ordersQuery = ordersQuery
-        .where("createdAt", ">=", Number(startDate))
-        .where("createdAt", "<=", Number(endDate));
-    }
-
-    const snapshot = await ordersQuery.get();
+    const hasRange = startDate && endDate;
 
     const sales = snapshot.docs
       .map((doc) => doc.data())
-      .filter((data) => data.item && data.item.name === productName && data.item.brand === brand)
+      .filter((data) => !hasRange || (data.createdAt >= Number(startDate) && data.createdAt <= Number(endDate)))
       .map((data) => ({ createdAt: data.createdAt, subtotal: parseFloat(data.subtotal) }));
 
     return res.json(sales);
