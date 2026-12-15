@@ -112,7 +112,7 @@ function renderFeaturedBrands(grid, brandCounts) {
 
     const name = escapeHtml(brand.name);
     const link = document.createElement("a");
-    link.href = `shop.html?brand=${encodeURIComponent(slugify(brand.name))}`;
+    link.href = `/shop/?brand=${encodeURIComponent(slugify(brand.name))}`;
     link.innerHTML = `
       <div class="brand-banner ${brand.dark ? "black-banner" : ""}" data-brand="${name}">
         <div class="card_text">
@@ -145,7 +145,7 @@ function renderOtherBrands(section, grid, brandCounts) {
     const name = escapeHtml(brand.name);
     const link = document.createElement("a");
     link.className = "brand-tile";
-    link.href = `shop.html?brand=${encodeURIComponent(slugify(brand.name))}`;
+    link.href = `/shop/?brand=${encodeURIComponent(slugify(brand.name))}`;
     link.innerHTML = `
       <span class="brand-tile-name">${name}</span>
       <span class="brand-tile-count">${brand.count.toLocaleString()} listing${brand.count === 1 ? "" : "s"}</span>

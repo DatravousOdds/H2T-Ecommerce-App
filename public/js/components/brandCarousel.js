@@ -27,7 +27,7 @@ function escapeHtml(value) {
 }
 
 function brandHref(name) {
-  return `/shop/shop.html?brand=${encodeURIComponent(slugify(name))}`;
+  return `/shop/?brand=${encodeURIComponent(slugify(name))}`;
 }
 
 // Type-only tile for Upcoming brands without a photo. Seller brand names run
@@ -115,12 +115,12 @@ const CAROUSELS = {
   upcoming: {
     loadBrands: fetchUpcomingBrands,
     renderCard: renderUpcomingBrandCard,
-    endCard: { label: "Discover all upcoming brands", href: "/shop/brands.html#upcoming" },
+    endCard: { label: "Discover all upcoming brands", href: "/brands#upcoming" },
   },
   popular: {
     loadBrands: async () => POPULAR_BRANDS,
     renderCard: renderPopularBrandCard,
-    endCard: { label: "See all brands", href: "/shop/brands.html" },
+    endCard: { label: "See all brands", href: "/brands" },
   },
 };
 

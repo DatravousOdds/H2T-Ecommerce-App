@@ -12,6 +12,10 @@
   align-items: flex-end;
 }
 
+.brand-carousel .pro-header-row > .shop-now-link {
+  margin-bottom: 1rem;
+}
+
 .brand-carousel__header-links {
   display: flex;
   align-items: baseline;
