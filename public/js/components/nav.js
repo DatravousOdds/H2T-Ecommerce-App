@@ -145,7 +145,7 @@ const getSharedNavHTML = (rightSideContent, desktopAuthContent, mobileMenuConten
 
       <form class="search-form" role="search">
         <div class="input-icon-wrapper input-width-full" aria-label="Search">
-          <input type="text" placeholder="Search for product..." class="search-input input-with-icon" aria-label="Search Products">
+          <input type="text" placeholder="Search" class="search-input input-with-icon" aria-label="Search Products">
           <i class="fa-solid fa-magnifying-glass icon-element"></i>
           <button type="button" class="qr-scan-btn" id="qrScanBtn" aria-label="Scan a certificate QR code">
             <i class="fa-solid fa-qrcode"></i>

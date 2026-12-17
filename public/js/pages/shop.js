@@ -1,6 +1,6 @@
 
 import { checkUserStatus } from '../auth/auth.js';
-import { loadProducts, kidsRange, womenRange, mensRange, displayProducts, renderProductSkeletons } from '../core/global.js';
+import { isReleaseLive, loadProducts, kidsRange, womenRange, mensRange, displayProducts, renderProductSkeletons } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
 import { db, collection, where, query, getDocs, limit, startAfter, orderBy } from '../api/firebase-client.js';
@@ -22,11 +22,14 @@ const isBrandFilter = !categoryParam && !!brandParam;
 const maxPrice = params.has("maxPrice") ? parseFloat(params.get("maxPrice")) : null;
 // Home page's "Just Dropped" / "Below Retail Prices" Shop Now links land
 // here with these instead of a category/brand -- same reasoning as maxPrice.
-const isNewestFilter = params.get("sort") === "newest";
 const isOnSaleFilter = params.get("onSale") === "true";
-console.log(activeFilter)
+const isShopLanding = !activeFilter && !maxPrice && !isOnSaleFilter && params.get("sort") !== "newest";
+const isNewestFilter = isShopLanding || params.get("sort") === "newest";
 
-
+const filterPanel = document.querySelector(".shop-filters");
+const desktop = window.matchMedia("(min-width: 992px)");
+filterPanel.open = desktop.matches;
+desktop.addEventListener("change", event => { filterPanel.open = event.matches; });
 
 
 const state = {
@@ -546,7 +549,7 @@ async function loadNewestProducts(state) {
     const docs = querySnapshot.docs;
     state.lastVisible = docs[docs.length - 1];
     state.hasMore = docs.length === 48;
-    return docs;
+    return docs.filter(doc => isReleaseLive(doc.data()));
 }
 
 // Mirrors loadBrandFilteredProducts()'s pagination shape -- "on sale" isn't
@@ -629,9 +632,10 @@ function setPriceHeader(maxPrice) {
 };
 
 function setNewestHeader() {
+    const title = isShopLanding ? "Shop" : "Just Dropped";
     pageHeader.innerHTML = "";
     pageHeader.innerHTML = `
-    <h2>Just Dropped</h2>
+    <h2>${title}</h2>
 
     <p>
         The newest listings on Head-To-Toe, freshest drops first.
@@ -644,7 +648,7 @@ function setNewestHeader() {
         <ol class="breadcrumbs-routes">
             <li><a href="/">Home</a></li>
             <li><span>></span></li>
-            <li id="curr-page" class="curr-pg">Just Dropped</li>
+            <li id="curr-page" class="curr-pg">${title}</li>
         </ol>
     `;
 };

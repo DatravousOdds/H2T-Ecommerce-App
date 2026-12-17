@@ -10,7 +10,7 @@
      between it and wherever the newsletter happened to land in normal
      flow. See footer's own margin-top removal in style2.css. */
   margin-top: auto;
-  padding: 0 2rem;
+  padding: 0 var(--store-inset, 2rem);
   justify-content: space-between;
   flex-wrap: wrap;
   align-items: center;
@@ -40,7 +40,7 @@
 #newsletter .form {
   display: flex;
   width: 40%;
-  min-width: 300px;
+  min-width: min(300px, 100%);
   max-width: 500px;
 }
 
@@ -53,6 +53,7 @@
 }
 
 #newsletter input {
+  min-width: 0;
   height: 3.125rem;
   padding: 0.8rem;
   font-size: 16px;

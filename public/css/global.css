@@ -1,6 +1,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;700&display=swap');
 
 :root {
+  --store-width: 1440px;
+  --store-gutter: clamp(1rem, 2.5vw, 2rem);
+  --store-inset: max(var(--store-gutter), (100% - var(--store-width)) / 2 + var(--store-gutter));
+
   --primary-font: 'Space Grotesk', sans-serif;
   --ui-font: 'Inter', sans-serif;
 
@@ -343,15 +347,11 @@ body, p, nav { font-family: var(--ui-font) !important; }
 @media (max-width: 991.98px) {
   /* Stack the product page grid on tablet and below */
   .product-page {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "filter-section"
       "main-content"
       "pagination-section";
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -364,10 +364,6 @@ body, p, nav { font-family: var(--ui-font) !important; }
 
   .product-card {
     width: 100%;
-  }
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -440,15 +436,6 @@ body, p, nav { font-family: var(--ui-font) !important; }
     width: 100%;
   }
 
-  .product-page {
-    grid-template-columns: 1fr;
-  }
-  
-
-  .product-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   #product-container .filter-container {
     /* width: 100%; */
     align-items: center;
@@ -459,7 +446,7 @@ body, p, nav { font-family: var(--ui-font) !important; }
   #prod-cards {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(2, 49%);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 1rem;
     column-gap: 1.2rem;
   }

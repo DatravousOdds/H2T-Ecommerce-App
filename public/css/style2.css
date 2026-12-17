@@ -197,12 +197,18 @@ button.white {
   z-index: 999;
 }
 
+@media (min-width: 1361px) {
+  .navbar {
+    column-gap: 1.5rem;
+  }
+}
+
 .navbar {
   display: flex !important;
   flex-wrap: nowrap !important;
   align-items: center !important;
   justify-content: space-between !important;
-  padding: 0.75rem 2rem !important;
+  padding: 0.75rem var(--store-inset, 2rem) !important;
   background: var(--color-background-secondary) !important;
   box-shadow: 0 5px 15px rgba(0, 0, 0, 0.06) !important;
   height: 80px !important;
@@ -226,11 +232,17 @@ button.white {
   /* padding: 1rem; */
   gap: 2rem;
   flex: 0 1 auto;
+  min-width: 0;
 }
 
 .search-form {
+  min-width: 0;
   position: relative;
   width: 420px;
+}
+
+.search-form .input-icon-wrapper {
+  margin: 0;
 }
 
 .sku-search-group {
@@ -1849,8 +1861,8 @@ button.white {
 }
 
 .category {
-  width: 300px;
-  height: 300px;
+  width: clamp(180px, 22vw, 300px);
+  aspect-ratio: 1;
   border-radius: 50%;
   background-color: #F2F2F2;
   margin-bottom: 1rem;
@@ -1861,7 +1873,7 @@ button.white {
 }
 
 .category img {
-  width: 200px;
+  width: 67%;
   height: 100%;
   object-fit: cover;
   transition: all 0.3s ease;
@@ -1890,7 +1902,7 @@ button.white {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  overflow: hidden;
+  overflow-x: auto;
   gap: 1rem;
 }
 
@@ -1972,7 +1984,7 @@ button.white {
    divides the full row width across exactly the columns that exist.
    Reduced at narrower widths below since 5 real columns get cramped there. */
 footer {
-  padding:2rem;
+  padding: 2rem var(--store-inset, 2rem);
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 2rem 4rem;
@@ -3267,6 +3279,26 @@ footer .rights {
 }
 
 /* Screen for smartphones */
+@media (max-width: 575.98px) {
+  .search-section {
+    gap: 0.5rem;
+  }
+
+  .search-form {
+    max-width: none;
+  }
+
+  .small-screen-nav {
+    padding-left: 0.5rem;
+    margin-right: 0;
+    gap: 0.75rem;
+  }
+
+  .logo-img {
+    height: 40px;
+  }
+}
+
 @media (max-width: 430px) {
   /* New Navbar */
   /* Mobile navbar styles for 390px width */
@@ -3335,15 +3367,7 @@ footer .rights {
     align-items: center;
     justify-content: flex-start;
     flex-direction: row;
-    gap: 1rem;
     flex: 1;
-    max-width: 220px;
-  }
-
-  /* Search form */
-  .search-form {
-    position: relative;
-    width: 100%;
   }
 
   .search-input {

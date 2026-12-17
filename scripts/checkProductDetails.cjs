@@ -81,7 +81,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         console.log('PASS prepaid carrier and description remain plain text');
         await page.emulateMedia({ reducedMotion: 'reduce' });
         assert.equal(await page.locator('.detail-trigger i').first().evaluate((el) => getComputedStyle(el).transitionDuration), '0s');
-        assert.equal(await page.locator('a[href="/static/terms.html#s8"]').count(), 1);
+        assert.equal(await page.locator('a[href="/terms#s8"]').count(), 1);
         assert.match(read('public/static/terms.html'), /id="s8"/);
         console.log('PASS reduced motion and Buyer Protection link');
     } finally {

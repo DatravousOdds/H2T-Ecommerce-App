@@ -7,7 +7,7 @@
   --hero-red: #f30c1e;
   --hero-red-hover: #b91c1c;
   --hero-black: #070707;
-  --hero-pad-x: 72px;
+  --hero-pad-x: max(72px, (100vw - var(--store-width)) / 2 + 72px);
 
   position: relative;
   width: 100%;
@@ -212,11 +212,13 @@
   right: 0;
   bottom: 0;
   margin: 0;
-  padding: 20px var(--hero-pad-x);
+  /* Leave space for the arrows and three pagination dots. */
+  padding: 20px calc(var(--hero-pad-x) + 190px) 20px var(--hero-pad-x);
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 16px 64px;
+  gap: 16px 24px;
+  justify-content: space-between;
   align-items: center;
   background: rgba(7, 7, 7, 0.88);
 }
@@ -241,7 +243,7 @@
 
 .home-hero__slide--split {
   display: grid;
-  grid-template-columns: 1fr 1.02fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
   background: var(--hero-black);
 }
 
@@ -551,7 +553,6 @@
 
   .home-hero__proof {
     gap: 16px 40px;
-    padding-right: calc(var(--hero-pad-x) + 190px);
   }
 
   .home-hero__slide--split {

@@ -135,6 +135,45 @@
   grid-area: filter-section;
 }
 
+.shop-filters {
+  grid-area: filter-section;
+  min-width: 0;
+}
+
+.shop-filters summary {
+  cursor: pointer;
+  padding-block: 0.625rem;
+  border-bottom: 1px solid #ddd;
+  font-weight: 600;
+}
+
+.shop-filters[open] summary {
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 991.98px) {
+  .home-page-layout:has(.shop-filters) .breadcrumbs-routes {
+    margin-block: 0;
+  }
+
+  .product-page:has(.shop-filters) {
+    padding-top: 0;
+    row-gap: 0.25rem;
+  }
+
+  .shop-filters + .main-content {
+    gap: 0.25rem;
+  }
+}
+
+@media (min-width: 992px) {
+  .shop-filters summary {
+    font-size: 1.5rem;
+    padding-top: 0;
+    border: 0;
+  }
+}
+
 .filter-section h2 {
   font-size: 1.5rem;
   font-weight: 700;

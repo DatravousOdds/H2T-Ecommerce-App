@@ -47,19 +47,28 @@
   text-align: left;
 }
 
-/* --- Home Page Layout --- */
+/* Keep the outer gutters aligned with the full-width header and footer. */
+.home-page-layout,
+.product-details-layout,
+.checkout-page-layout {
+  width: 100%;
+  max-width: var(--store-width);
+  margin-inline: auto;
+}
+
 .home-page-layout {
     display: flex;
     flex-direction: column;
     gap: 1rem;
-    padding: 2rem;
+    padding: var(--store-gutter);
 }
 
 /* --- Product Details Layout --- */
 .product-details-layout {
     display: flex;
     flex-direction: column;
-    padding: 0.5rem 24rem;
+    max-width: 1200px;
+    padding: 0.5rem var(--store-gutter);
 }
 
 /* tab content layout */
@@ -159,7 +168,7 @@
 
 .product-page {
   display: grid;
-  grid-template-columns: 250px 1fr;
+  grid-template-columns: 250px minmax(0, 1fr);
   grid-template-rows: auto auto;
   grid-template-areas:
     "filter-section main-content"
@@ -197,7 +206,7 @@
 /* checkout layout */
 
 .checkout-page-layout {
-  padding: 0 2rem;
+  padding: 0 var(--store-gutter);
 }
 
 
@@ -245,8 +254,20 @@
 
 .product-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.5rem, 1.5vw, 1rem);
+}
+
+@media (min-width: 700px) {
+  .product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .product-image {
@@ -284,14 +305,6 @@
   color: #666;
   background: #f4f3f1;
 }
-
-
-.product-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1rem;
-}
-
 
 /* When the empty state renders inside a product grid, it lands in the
    grid's first column instead of centering — span every column and
@@ -356,31 +369,8 @@ hr {
   gap: 1rem;
 }
 
-@media (max-width: 1600px) {
-  .product-details-layout {
-    padding: 0.5rem 8rem !important;
-  }
-}
-
-@media (max-width: 1040px) {
-  .product-details-layout {
-    padding: 0.5rem 1rem !important;
-  }
-}
-
 @media (max-width: 768px) {
-  .home-page-layout {
-    padding: 1rem;
-  }
-
-  .product-details-layout {
-      padding: 0px 1rem;
-  }
-
   .login-page-layout {
     padding: 0px 1rem;
   }
-
-  
 }
-
