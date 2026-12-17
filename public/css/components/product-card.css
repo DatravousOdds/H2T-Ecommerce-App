@@ -217,6 +217,17 @@
   font-size: 0.75rem;
 }
 
+/* Keep the metadata aligned across rows of short and long listing names. */
+:is(.product-grid, .pro-container) .pro .product-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  min-height: 2.7em;
+}
+
 /* Short Description */
 
 .short-desc {
@@ -451,24 +462,21 @@
     aspect-ratio: 4 / 5;
   }
 
-  .pro-container .product-name {
+  :is(.product-grid, .pro-container) .product-name {
     font-size: 0.875rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
-  .pro-container .listing-price {
+  :is(.product-grid, .pro-container) .listing-price {
     font-size: 1rem;
   }
 
-  .pro-container .pro-meta,
-  .pro-container .shipping-note,
-  .pro-container .auth-badge--card {
+  :is(.product-grid, .pro-container) .pro-meta,
+  :is(.product-grid, .pro-container) .shipping-note,
+  :is(.product-grid, .pro-container) .auth-badge--card {
     font-size: 0.75rem;
   }
 
-  .pro-container .auth-badge--card img {
+  :is(.product-grid, .pro-container) .auth-badge--card img {
     width: 16px;
     height: 16px;
   }

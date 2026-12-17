@@ -13,6 +13,12 @@
   padding: 14px;
 }
 
+.home-page-layout:has(.product-page) #page-header {
+  height: auto;
+  min-height: clamp(10rem, 24vw, 18rem);
+  background-position: center;
+}
+
 #page-header::before {
   content: "";
   position: absolute;

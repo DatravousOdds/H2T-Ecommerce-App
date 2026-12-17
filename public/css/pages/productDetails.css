@@ -70,6 +70,17 @@
     position: relative;
 }
 
+#prodetails .s-img {
+    width: clamp(3.5rem, 8vw, 5rem);
+    aspect-ratio: 1;
+    margin: 0;
+}
+
+#prodetails .s-img-group {
+    padding-top: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
 .img-slider-arrow {
     position: absolute;
     top: calc(50% - 1.25rem);
@@ -116,7 +127,12 @@
     display: none;
 }
 
-.single-pro-image > img {
+.product-photo {
+    position: relative;
+}
+
+.product-photo > img {
+    display: block;
     width: 100%;
     height: auto;
     /* aspect-ratio: 1 / 1; */
@@ -138,7 +154,7 @@
    loading state borrows the same 1:1 box the pre-fetch skeleton already
    uses -- one extra reflow into the photo's real aspect ratio once it's
    actually ready, same as the existing skeleton-item swap already does. */
-.single-pro-image.is-image-loading {
+.single-pro-image.is-image-loading .product-photo {
     aspect-ratio: 1 / 1;
 }
 
@@ -689,6 +705,11 @@
     position: relative;
     width: 100%;
     height: 300px;
+}
+
+.canvas-container canvas {
+    max-width: 100%;
+    max-height: 100%;
 }
 
 /* Chart filters */
