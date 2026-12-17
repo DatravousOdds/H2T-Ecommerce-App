@@ -8838,6 +8838,20 @@ details h3 {
   border-top: 1px solid #e5e7eb;
 }
 
+#products .product-row {
+  cursor: pointer;
+}
+
+#products a.product-name {
+  color: inherit;
+  text-decoration: none;
+}
+
+#products .product-row:hover a.product-name,
+#products a.product-name:focus-visible {
+  text-decoration: underline;
+}
+
 .product-row:hover {
   background-color: #f9fafb;
 }
@@ -10226,13 +10240,6 @@ input:checked + .slider:before {
   .favorite-grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  /* product filter dropdown */
-  .filter-opt .filter-dropdown-content {
-    left: 0;
-    width: 100%;
-    min-width: 60vw;
-  }
-
   /* Reply Card */
   .reply-card .user-info .user-review-img {
     width: 32px;
@@ -10299,21 +10306,9 @@ input:checked + .slider:before {
     grid-template-columns: repeat(1, 1fr);
   }
 
-  .products-header {
-    flex-direction: column;
-  }
-
   .actions-buttons button {
     width: 100%;
     justify-content: center;
-  }
-
-  .products-header .search-bar {
-    width: 100%;
-    flex: none;
-    display: flex;
-    justify-content: center;
-    align-items: center;
   }
 
   /* Payout Modal Styles */
@@ -10569,17 +10564,6 @@ input:checked + .slider:before {
     width: 100%;
   }
 
-  .products-header .action-buttons {
-    width: 100%;
-  }
-
-  /* product filter dropdown */
-  .filter-opt .filter-dropdown-content {
-    left: 0;
-    width: 100%;
-    min-width: 50vw;
-  }
-
   .orders-container {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -10590,10 +10574,6 @@ input:checked + .slider:before {
 
   .profile-section {
     max-width: 100%;
-  }
-
-  .products-header {
-    flex-direction: column;
   }
 
   #trade-request-btn,
@@ -10708,6 +10688,29 @@ input:checked + .slider:before {
 .products-header .filter-btn:focus-visible {
   outline: 2px solid var(--color-text-primary, #070707);
   outline-offset: 2px;
+}
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .products-header {
+    position: relative;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .products-header .search-bar {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  /* Anchor the open menu to the toolbar so it stays inside the dashboard. */
+  .products-header .filter-opt,
+  .products-header .filter-data-container {
+    position: static;
+  }
+
+  .products-header .filter-dropdown-content {
+    max-width: 100%;
+  }
 }
 
 /* Phones: one row -- Filter on the left, the primary action filling the rest

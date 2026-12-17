@@ -3301,7 +3301,7 @@
                   <!-- Filters -->
 
                   <div class="analytics-select">
-                    <select title="Analytics Filter" id="analytics-time-filter">
+                    <select title="Analytics Filter" id="analytics-time-filter" disabled>
                       <option value="all">All Time</option>
                       <option value="today">Today</option>
                       <option value="week">This Week</option>
@@ -3313,7 +3313,7 @@
                   <button
                     type="button"
                     aria-label="Export analytics data"
-                    id="analytics-export-btn"
+                    id="analytics-export-btn" disabled
                     class="export-button"
                   >
                     <i class="fa-solid fa-file-csv"></i>
@@ -3326,22 +3326,22 @@
                 <!-- Total Revenue -->
                 <div class="stat-card content-block" id="analytics-total-revenue">
                   <h3 class="stat-label">Total Revenue</h3>
-                  <p class="stat-value"><span class="skeleton" style="display:inline-block; width:80px; height:1.1em;"></span></p>
+                  <p class="stat-value">—</p>
                 </div>
                 <!-- Total Orders -->
                 <div class="stat-card content-block" id="analytics-total-orders">
                   <h3 class="stat-label">Total Orders</h3>
-                  <p class="stat-value"><span class="skeleton" style="display:inline-block; width:60px; height:1.1em;"></span></p>
+                  <p class="stat-value">—</p>
                 </div>
                 <!-- Average Order Value -->
                 <div class="stat-card content-block" id="analytics-average-order-value">
                   <h3 class="stat-label">Average Order Value</h3>
-                  <p class="stat-value"><span class="skeleton" style="display:inline-block; width:80px; height:1.1em;"></span></p>
+                  <p class="stat-value">—</p>
                 </div>
                 <!-- Active Customers   -->
                 <div class="stat-card content-block" id="analytics-active-customers">
                   <h3 class="stat-label">Active Customers</h3>
-                  <p class="stat-value"><span class="skeleton" style="display:inline-block; width:50px; height:1.1em;"></span></p>
+                  <p class="stat-value">—</p>
                 </div>
               </section>
 
@@ -5601,7 +5601,6 @@
     <script type="module" src="js/pages/profile/selling/overview/overview.js"></script>
     <script type="module" src="js/pages/profile/selling/products/products.js"></script>
     <script type="module" src="js/pages/profile/selling/orders/orders.js"></script>
-    <script type="module" src="js/pages/profile/selling/analytics/analytics.js"></script>
     <script type="module" src="js/pages/profile/selling/authentication/authentication.js"></script>
     <script type="module" src="js/components/Chart.js"></script>
   </body>

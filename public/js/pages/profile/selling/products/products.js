@@ -76,6 +76,11 @@ function statusBadgeClass(status) {
   return status || "active";
 }
 
+function productNameLink(listing) {
+  const fallback = listing.status === "draft" ? "Untitled draft" : "Untitled listing";
+  return `<a class="product-name" href="/shop/product.html?id=${encodeURIComponent(listing.id)}">${listing.productName || fallback}</a>`;
+}
+
 function allProductsRow(listing) {
   return `
     <tr class="product-row" data-product-id="${listing.id}">
@@ -83,7 +88,7 @@ function allProductsRow(listing) {
         <div class="product-info">
           <img src="${firstImageUrl(listing)}" alt="${listing.productName || ""}" class="product-image" loading="lazy" />
           <div class="product-details">
-            <p class="product-name">${listing.productName || "Untitled listing"}</p>
+            ${productNameLink(listing)}
             <p class="product-type">${listing.category || "--"}</p>
           </div>
         </div>
@@ -116,7 +121,7 @@ function activeProductsRow(listing) {
         <div class="product-info">
           <img src="${firstImageUrl(listing)}" alt="${listing.productName || ""}" class="product-image" loading="lazy" />
           <div class="product-details">
-            <p class="product-name">${listing.productName || "Untitled listing"}</p>
+            ${productNameLink(listing)}
             <p class="product-sku">ID: ${listing.id.slice(0, 8)}</p>
           </div>
         </div>
@@ -176,7 +181,7 @@ function outOfStockRow(listing) {
     <tr class="product-row" data-product-id="${listing.id}">
       <td>
         <div class="product-info">
-          <p class="product-name">${listing.productName || "Untitled listing"}</p>
+          ${productNameLink(listing)}
         </div>
       </td>
       <td><span class="category-badge">${listing.category || "--"}</span></td>
@@ -210,7 +215,7 @@ function draftRow(listing) {
             <span class="draft-badge">Draft</span>
           </div>
           <div class="product-details">
-            <p class="product-name">${listing.productName || "Untitled draft"}</p>
+            ${productNameLink(listing)}
             <p class="product-id">ID: #${listing.id.slice(0, 8)}</p>
           </div>
         </div>
@@ -499,14 +504,16 @@ function initDeleteModalListeners() {
   });
 }
 
-// Edit/Pause/Delete buttons live inside four separately-rendered tables
-// (all/active/out-of-stock/draft), so one delegated listener on the shared
-// "products" section catches all of them instead of re-binding after every
-// re-render.
-function initActionButtonListeners() {
+// Delegate clicks so search and filter re-renders keep the same behavior.
+function initProductRowListeners() {
   const productsSection = document.getElementById("products");
 
   productsSection?.addEventListener("click", async (e) => {
+    if (!e.target.closest("a, button, .action-buttons")) {
+      e.target.closest(".product-row")?.querySelector("a.product-name")?.click();
+      return;
+    }
+
     const editBtn = e.target.closest(".action-button.edit");
     if (editBtn) {
       const listingId = editBtn.closest(".product-row")?.dataset.productId;
@@ -576,7 +583,7 @@ async function loadProductsTab(userId) {
   }
 }
 
-initActionButtonListeners();
+initProductRowListeners();
 initDeleteModalListeners();
 initSearchAndFilterListeners();
 await loadProductsTab(currentUser.userId);

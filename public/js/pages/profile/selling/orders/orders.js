@@ -16,9 +16,7 @@ import {
   getDownloadURL,
 } from "../../../../api/firebase-client.js";
 
-const currentUser = await checkUserStatus();
-
-// Populated by loadOrdersTab/refreshOrders -- the click-delegation handler
+// Populated by refreshOrders -- the click-delegation handler
 // in wireOrderActions() looks orders up here by docId rather than
 // re-querying Firestore on every "View Details" click.
 let currentOrders = [];
@@ -172,16 +170,52 @@ function renderOrders(orders) {
  * created at checkout submit instead of only after payment succeeds.
  */
 
-function updateStats(orders) {
-  const totalOrders = orders.length;
+function updateOrderTotals(orders, prefix = "") {
   const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0);
-  const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
-  const pendingOrders = orders.filter((o) => o.status !== "succeeded").length;
+  const averageOrderValue = orders.length ? totalRevenue / orders.length : 0;
 
-  setStat("total-orders", totalOrders.toLocaleString());
-  setStat("total-revenue", `$${totalRevenue.toFixed(2)}`);
-  setStat("average-order-value", `$${averageOrderValue.toFixed(2)}`);
-  setStat("pending-orders", pendingOrders);
+  setStat(prefix + "total-orders", orders.length.toLocaleString());
+  setStat(prefix + "total-revenue", `$${totalRevenue.toFixed(2)}`);
+  setStat(prefix + "average-order-value", `$${averageOrderValue.toFixed(2)}`);
+}
+
+function analyticsOrders() {
+  const range = document.getElementById("analytics-time-filter")?.value || "all";
+  return currentOrders.filter((order) => isWithinRange(order, range));
+}
+
+function renderAnalytics() {
+  const orders = analyticsOrders();
+  updateOrderTotals(orders, "analytics-");
+  const customers = new Set(orders.map((order) => order.buyerId).filter(Boolean));
+  setStat("analytics-active-customers", customers.size.toLocaleString());
+}
+
+function exportToCsv(orders) {
+  const headers = ["Order ID", "Date", "Buyer Email", "Item", "Brand", "Amount", "Status"];
+  const rows = orders.map((o) => [
+    o.id || "",
+    toDate(o.createdAt).toLocaleDateString("en-US"),
+    o.buyerEmail || "",
+    o.item?.name || "",
+    o.item?.brand || "",
+    (Number(o.subtotal) || 0).toFixed(2),
+    o.status || "",
+  ]);
+
+  const csvContent = [headers, ...rows]
+    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+    .join("\n");
+
+  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `orders-export-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 function setStat(articleId, value) {
@@ -207,10 +241,22 @@ function applyFiltersAndRender(allOrders, range, searchTerm) {
   );
 
   renderOrders(filtered);
-  updateStats(filtered);
+  updateOrderTotals(filtered);
+  setStat("pending-orders", filtered.filter((o) => o.status !== "succeeded").length);
 }
 
-function wireControls(allOrders) {
+function wireControls() {
+  const timeFilter = document.getElementById("analytics-time-filter");
+  const exportBtn = document.getElementById("analytics-export-btn");
+  if (timeFilter) {
+    timeFilter.disabled = false;
+    timeFilter.addEventListener("change", renderAnalytics);
+  }
+  if (exportBtn) {
+    exportBtn.disabled = false;
+    exportBtn.addEventListener("click", () => exportToCsv(analyticsOrders()));
+  }
+
   const rangeSelect = document.getElementById("orders-filter");
   const filterBtn = document.getElementById("orders-filter-btn");
   const searchInput = document.querySelector("#orders-filters .search-bar input");
@@ -223,15 +269,9 @@ function wireControls(allOrders) {
     form.addEventListener("submit", (e) => e.preventDefault());
   }
 
-  const rerender = () => {
-    const range = rangeSelect ? rangeSelect.value : "all";
-    const term = searchInput ? searchInput.value.trim() : "";
-    applyFiltersAndRender(allOrders, range, term);
-  };
-
-  if (rangeSelect) rangeSelect.addEventListener("change", rerender);
-  if (filterBtn) filterBtn.addEventListener("click", rerender);
-  if (searchInput) searchInput.addEventListener("input", rerender);
+  rangeSelect?.addEventListener("change", rerenderCurrentOrders);
+  filterBtn?.addEventListener("click", rerenderCurrentOrders);
+  searchInput?.addEventListener("input", rerenderCurrentOrders);
 }
 
 // Re-fetches and re-renders after a ship/deliver/cancel action, without
@@ -240,6 +280,7 @@ function wireControls(allOrders) {
 // duplicate listeners each time.
 async function refreshOrders(userId) {
   currentOrders = await fetchSellerOrders(userId);
+  renderAnalytics();
   rerenderCurrentOrders();
 }
 
@@ -573,23 +614,26 @@ function wireOrderActions(userId) {
   }
 }
 
-async function loadOrdersTab(userId) {
-  if (!userId) {
-    console.error("loadOrdersTab: no userId provided");
-    return;
-  }
-
+async function loadSellerOrders() {
   renderOrderSkeletons();
-
   try {
-    currentOrders = await fetchSellerOrders(userId);
+    const user = await checkUserStatus();
+    if (!user?.userId) throw new Error("Seller session unavailable");
 
-    wireControls(currentOrders);
-    wireOrderActions(userId);
-    applyFiltersAndRender(currentOrders, "all", "");
+    await refreshOrders(user.userId);
+    wireControls();
+    wireOrderActions(user.userId);
   } catch (error) {
-    console.error("Error loading orders tab:", error);
+    console.error("Error loading seller orders:", error);
+    for (const id of ["total-orders", "total-revenue", "average-order-value", "pending-orders"]) {
+      setStat(id, "—");
+    }
+    const tbody = document.querySelector(".order-table tbody");
+    if (tbody) tbody.innerHTML = '<tr><td colspan="8">Unable to load orders. Please reload the page.</td></tr>';
+    document.querySelectorAll("#analytics .metrics-grid .stat-value").forEach((el) => {
+      el.textContent = "Unavailable";
+    });
   }
 }
 
-await loadOrdersTab(currentUser.userId);
+await loadSellerOrders();
