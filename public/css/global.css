@@ -63,6 +63,21 @@
   --gap-xl:
 }
 
+/* Page-to-page fade on phones. Both pages need this rule, so it lives here:
+   the seller form and checkout load global.css but not style2.css. Browsers
+   without support just change pages as before. */
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.25s;
+  }
+}
+
 * {
   margin: 0;
   padding: 0;

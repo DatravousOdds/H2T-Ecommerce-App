@@ -161,7 +161,7 @@ section.term:last-of-type { border-bottom: none; }
 .term a.inline-link:hover { text-decoration: underline; }
 
 .back-to-top {
-  position: fixed; bottom: 28px; right: 28px;
+  position: fixed; bottom: calc(28px + var(--tab-bar-height, 0px)); right: 28px;
   width: 44px; height: 44px; border-radius: 50%;
   background: var(--primary-black); color: var(--primary-white);
   border: none; cursor: pointer; display: grid; place-items: center;
