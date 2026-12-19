@@ -43,6 +43,8 @@ let requestsById = new Map();
 const pendingIds = new Set();
 // userId -> profile promise, so reloading after each decision doesn't refetch every seller.
 const sellerProfiles = new Map();
+// requestId -> unsent notes, so closing the panel doesn't lose them.
+const draftNotes = new Map();
 let latestLoad;
 const carouselState = { images: [], index: 0 };
 let carouselModal;
@@ -135,7 +137,8 @@ function reviewRow(id, request, sellerProfile) {
     ? `<img class="review-thumb" src="${escapeHtml(thumbUrl)}" alt="" />`
     : `<span class="review-thumb"></span>`;
 
-  const searchText = `${id} ${sellerProfile?.username || ""}`.toLowerCase();
+  // "#" and "@" included, so text copied from the table finds its row.
+  const searchText = `#${id.slice(-8)} ${id} @${sellerProfile?.username || ""}`.toLowerCase();
 
   return `
     <tr data-status="${escapeHtml(request.status)}" data-search="${escapeHtml(searchText)}">
@@ -239,7 +242,10 @@ async function fetchReviewableRequests() {
   // Offline, Firestore answers from its empty cache, which would read as "Queue is clear".
   if (snapshot.metadata.fromCache) throw new Error("No response from the server");
 
-  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, data: docSnap.data() }));
+  // Firestore returns these by random id. Put whoever has waited longest first.
+  return snapshot.docs
+    .map((docSnap) => ({ id: docSnap.id, data: docSnap.data() }))
+    .sort((a, b) => toDate(a.data.createdAt) - toDate(b.data.createdAt));
 }
 
 // Counts come from the requests already fetched for the list, so the tiles
@@ -389,6 +395,7 @@ async function handleAction(card, action) {
   }
 
   setPending(requestId, false);
+  if (isDecision) draftNotes.delete(requestId);
   // The admin may have closed the panel or opened another request while this ran.
   if (openCard()?.dataset.requestId !== requestId) return;
   if (!requestsById.has(requestId)) {
@@ -473,6 +480,7 @@ function openPanel(requestId) {
   if (!entry) return;
 
   panelBodyEl.innerHTML = drawRequest(reviewCard, requestId, entry);
+  panelBodyEl.querySelector(".review-notes").value = draftNotes.get(requestId) || "";
   if (!panelEl.open) panelEl.showModal();
   updateActionButtons();
 }
@@ -484,6 +492,12 @@ function wireActions() {
   rowsEl.addEventListener("click", (event) => {
     const openButton = event.target.closest("[data-open-request]");
     if (openButton) openPanel(openButton.dataset.openRequest);
+  });
+
+  panelEl.addEventListener("input", (event) => {
+    if (event.target.matches(".review-notes")) {
+      draftNotes.set(openCard().dataset.requestId, event.target.value);
+    }
   });
 
   // Selecting note text and letting go outside the panel also counts as a backdrop
