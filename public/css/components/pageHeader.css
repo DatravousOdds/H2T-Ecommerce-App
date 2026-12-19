@@ -26,11 +26,13 @@
   background: rgba(0, 0, 0, 0.45);
 }
 
-#page-header h2 {
+#page-header h2,
+#page-header .h2 {
   text-transform: uppercase;
 }
 
 #page-header h2,
+#page-header .h2,
 #page-header p {
   position: relative;
   z-index: 1;
