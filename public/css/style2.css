@@ -875,7 +875,7 @@ button.white {
      down. Logo, QR, bag and menu are each a 44px tap target. */
   #header .navbar {
     height: 64px !important;
-    padding: 0 6px !important;
+    padding: 0 0 0 6px !important;
   }
 
   #header .search-section {
@@ -893,6 +893,16 @@ button.white {
     height: 44px;
     margin: 0;
     padding: 0;
+  }
+
+  /* Nudges the two icons 4px towards each other, so the gaps before, between
+     and after them are all 16px while the tap targets stay 44px. */
+  #header .cart-link {
+    padding-left: 8px;
+  }
+
+  #header .menu-button {
+    padding-right: 8px;
   }
 
   /* The file has wide empty margins, so it is drawn larger than its box to
@@ -918,6 +928,7 @@ button.white {
   }
 
   #header .search-input {
+    max-width: none;
     height: 44px;
     padding: 0 44px 0 40px;
     background: #222;
@@ -941,9 +952,22 @@ button.white {
     padding: 0;
   }
 
+  #header .cart-amount,
+  .tab-bar .notification-badge {
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
   #header .cart-amount {
-    top: 3px;
-    right: 1px;
+    top: 5px;
+    right: 0;
   }
 
   /* Nearly full width, so a name and photo fit, not just the search box's width. */
