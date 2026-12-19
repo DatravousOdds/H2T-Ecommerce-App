@@ -46,6 +46,7 @@ const sellerProfiles = new Map();
 // requestId -> unsent notes, so closing the panel doesn't lose them.
 const draftNotes = new Map();
 let latestLoad;
+let openedRowIndex = 0;
 const carouselState = { images: [], index: 0 };
 let carouselModal;
 let carouselImageEl;
@@ -175,7 +176,11 @@ function reviewRow(id, request, sellerProfile) {
 function reviewCard(id, request, sellerProfile) {
   const photos = usableImages(request);
   const images = photos
-    .map((img, index) => `<img src="${escapeHtml(img.url)}" alt="Submitted item" data-image-index="${index}" />`)
+    .map((img, index) => `
+      <button type="button" class="review-photo" data-image-index="${index}" aria-label="Open photo ${index + 1} of ${photos.length}">
+        <img src="${escapeHtml(img.url)}" alt="" />
+      </button>
+    `)
     .join("");
 
   return `
@@ -434,10 +439,10 @@ function closeCarousel() {
   carouselModal.hidden = true;
 }
 
-function openCarousel(imageEl) {
-  const card = imageEl.closest(".review-card");
+function openCarousel(photoButton) {
+  const card = photoButton.closest(".review-card");
   carouselState.images = usableImages(requestsById.get(card.dataset.requestId)?.data || {});
-  carouselState.index = Number(imageEl.dataset.imageIndex) || 0;
+  carouselState.index = Number(photoButton.dataset.imageIndex) || 0;
   renderCarouselImage();
   carouselModal.hidden = false;
 }
@@ -485,13 +490,27 @@ function openPanel(requestId) {
   updateActionButtons();
 }
 
+function visibleReviewButtons() {
+  return [...rowsEl.querySelectorAll("tr:not([hidden]) .review-open-btn")];
+}
+
+// The browser returns focus to the Review button that opened the panel, unless a
+// refresh redrew the table. Then use the same spot: that row, or the next if it's gone.
+function restoreFocus() {
+  if (rowsEl.contains(document.activeElement)) return;
+  const buttons = visibleReviewButtons();
+  (buttons[openedRowIndex] || buttons.at(-1) || searchEl).focus();
+}
+
 function wireActions() {
   searchEl.addEventListener("input", applyFilters);
   statusFilterEl.addEventListener("change", applyFilters);
 
   rowsEl.addEventListener("click", (event) => {
     const openButton = event.target.closest("[data-open-request]");
-    if (openButton) openPanel(openButton.dataset.openRequest);
+    if (!openButton) return;
+    openedRowIndex = visibleReviewButtons().indexOf(openButton);
+    openPanel(openButton.dataset.openRequest);
   });
 
   panelEl.addEventListener("input", (event) => {
@@ -515,9 +534,9 @@ function wireActions() {
       return;
     }
 
-    const image = event.target.closest(".review-images img");
-    if (image) {
-      openCarousel(image);
+    const photoButton = event.target.closest(".review-photo");
+    if (photoButton) {
+      openCarousel(photoButton);
       return;
     }
 
@@ -539,8 +558,11 @@ function wireActions() {
     closeCarousel();
   });
 
-  // Otherwise a photo left open would cover the next request.
-  panelEl.addEventListener("close", closeCarousel);
+  panelEl.addEventListener("close", () => {
+    // Otherwise a photo left open would cover the next request.
+    closeCarousel();
+    restoreFocus();
+  });
 }
 
 function loadReviewScreen() {
