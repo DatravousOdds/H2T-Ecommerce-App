@@ -154,7 +154,8 @@
 
 /* forms.css removes the focus outline globally, so show focus on the border */
 .review-toolbar input[type="search"]:focus,
-.review-toolbar select:focus {
+.review-toolbar select:focus,
+.review-panel .review-notes:focus {
   border-color: var(--color-text-primary);
 }
 

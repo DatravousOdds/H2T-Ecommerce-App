@@ -86,13 +86,18 @@ function matchBlock(request) {
     `;
   }
 
+  // The seller supplies this url and escapeHtml doesn't stop "javascript:" links.
+  const angleUrl = topMatch.matchedSubmittedImageUrl?.startsWith("https://")
+    ? topMatch.matchedSubmittedImageUrl
+    : null;
+
   return `
     <div class="review-match">
       ${topMatch.imageUrl ? `<img src="${escapeHtml(topMatch.imageUrl)}" alt="Matched listing" />` : ""}
       <div class="review-match-text">
         <p><span class="review-num">${(topMatch.score * 100).toFixed(1)}%</span> confidence</p>
         <p class="review-meta">Listing ${escapeHtml(topMatch.listingId)}</p>
-        ${topMatch.matchedSubmittedImageUrl ? `<p><a href="${escapeHtml(topMatch.matchedSubmittedImageUrl)}" target="_blank" rel="noopener">View matching angle</a></p>` : ""}
+        ${angleUrl ? `<p><a href="${escapeHtml(angleUrl)}" target="_blank" rel="noopener">View matching angle</a></p>` : ""}
       </div>
       ${runMatchButton}
     </div>
