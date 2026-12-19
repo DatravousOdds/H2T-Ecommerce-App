@@ -25,24 +25,15 @@ async function fetchNewReleases() {
   }
 }
 
-function newReleaseLinksHTML(listings) {
-  if (listings.length === 0) {
-    return `<a href="/releases">New Releases</a>`;
-  }
-  return listings
-    .map(listing => `<a href="/shop/product.html?id=${listing.id}">${listing.productName}</a>`)
-    .join('');
-}
-
 const createFooter = async () => {
-  let footer = document.querySelector("footer");
-
-  const newReleases = await fetchNewReleases();
+  const footer = document.querySelector("footer");
+  if (!footer) return;
 
   footer.innerHTML = `
     <div class="col">
-      <h4>New Releases</h4>
-      ${newReleaseLinksHTML(newReleases)}
+      <h4>Shop</h4>
+      <a href="/releases" data-releases>View all releases</a>
+      <a href="/accessories">Accessories</a>
     </div>
 
     <div class="col">
@@ -59,7 +50,8 @@ const createFooter = async () => {
     <!-- gird-container-3 -->
     <div class="col">
       <h4>Company</h4>
-      <a href="#">About Us</a>
+      <a href="/about">About Us</a>
+      <a href="/authenticate">Authentication</a>
     </div>
 
     <!-- gird-container-4 -->
@@ -80,6 +72,15 @@ const createFooter = async () => {
       <p>&copy; 2026, Hexxo etc - Ecommerce website. All rights Reserved.</p>
     </div>
   `;
+
+  // Product data is optional. Keep the permanent links available while it loads.
+  const releases = footer.querySelector("[data-releases]");
+  for (const listing of await fetchNewReleases()) {
+    const link = document.createElement("a");
+    link.href = `/shop/product.html?id=${encodeURIComponent(listing.id)}`;
+    link.textContent = listing.productName;
+    releases.before(link);
+  }
 };
 
 createFooter();
