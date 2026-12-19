@@ -439,11 +439,10 @@ function setHeader() {
 
     pageHeader.innerHTML = "";
     pageHeader.innerHTML = `
-    <h2>${displayLabel}</h2>
+    <h1 class="h2">${displayLabel}</h1>
 
     <p>
-        Buy Item any of our newly listed item, or find something that fits your
-        budget. All our items are guarantee authenticate here are Head-To-Toe!
+        Shop our newest listings on Hexxo, or find something that fits your budget.
     </p>
 
     `;
@@ -617,11 +616,10 @@ async function loadBrandFilteredProducts(brandSlug, state) {
 function setPriceHeader(maxPrice) {
     pageHeader.innerHTML = "";
     pageHeader.innerHTML = `
-    <h2>Under $${maxPrice}</h2>
+    <h1 class="h2">Under $${maxPrice}</h1>
 
     <p>
-        Buy Item any of our newly listed item, or find something that fits your
-        budget. All our items are guarantee authenticate here are Head-To-Toe!
+        Shop our newest listings on Hexxo, or find something that fits your budget.
     </p>
 
     `;
@@ -640,10 +638,10 @@ function setNewestHeader() {
     const title = isShopLanding ? "Shop" : "Just Dropped";
     pageHeader.innerHTML = "";
     pageHeader.innerHTML = `
-    <h2>${title}</h2>
+    <h1 class="h2">${title}</h1>
 
     <p>
-        The newest listings on Head-To-Toe, freshest drops first.
+        The newest listings on Hexxo, freshest drops first.
     </p>
 
     `;
@@ -661,7 +659,7 @@ function setNewestHeader() {
 function setOnSaleHeader() {
     pageHeader.innerHTML = "";
     pageHeader.innerHTML = `
-    <h2>Below Retail Prices</h2>
+    <h1 class="h2">Below Retail Prices</h1>
 
     <p>
         Listings currently priced below their original retail price.
