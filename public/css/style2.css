@@ -689,15 +689,6 @@ button.white {
   font-size: 14px;
 }
 
-.submenu li a.is-disabled {
-  color: #999;
-  cursor: not-allowed;
-}
-
-.submenu li a.is-disabled:hover {
-  color: #999;
-}
-
 .submenu.active {
   display: block;
 }
