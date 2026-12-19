@@ -152,6 +152,11 @@
 }
 
 @media (max-width: 991.98px) {
+  .shop-filters summary h2 {
+    display: inline;
+    font: inherit;
+  }
+
   .home-page-layout:has(.shop-filters) .breadcrumbs-routes {
     margin-block: 0;
   }
@@ -166,18 +171,32 @@
   }
 }
 
-@media (min-width: 992px) {
-  .shop-filters summary {
-    font-size: 1.5rem;
-    padding-top: 0;
-    border: 0;
-  }
-}
-
 .filter-section h2 {
   font-size: 1.5rem;
   font-weight: 700;
   margin-bottom: 2rem !important;
+}
+
+/* The panel stays open beside the grid here, so the summary is a plain
+   heading matching .filter-section h2, not a toggle. */
+@media (min-width: 992px) {
+  .shop-filters[open] summary {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    pointer-events: none;
+  }
+
+  .shop-filters summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .shop-filters summary h2 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    margin-bottom: 2rem !important;
+  }
 }
 
 @keyframes slideDown {
