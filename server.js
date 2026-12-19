@@ -17,6 +17,7 @@ const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDi
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
+const { renderShopPage } = require('./services/shopPage');
 
 // Hexxo only lists clothing/accessories, so USPS's restricted-content rate
 // classes (media mail and its close relatives) are never legitimate for a
@@ -1406,25 +1407,71 @@ app.get('/api/apparel-models', verifyAuth, brandModelsRoute('Apparel', 'apparel'
 app.get("/", (req, res) => {
   res.sendFile(path.join(staticPth, "index.html"));
 });
+// Shop pages are sent with their first listings already in the HTML. Each query
+// matches the one the page's own script runs, so the grid doesn't change when
+// that script redraws it.
+const SHOP_PAGE_LISTINGS = {
+  shop: (listings) => listings.orderBy("createdAt", "desc"),
+  mens: (listings) => listings.where("categoryMeta", "==", "men"),
+  women: (listings) => listings.where("categoryMeta", "==", "women"),
+  accessories: (listings) => listings.where("category", "==", "accessories"),
+  collectibles: (listings) => listings.where("category", "==", "collectibles"),
+};
+const SHOP_PAGE_FILTERS = ["category", "brand", "maxPrice", "onSale", "sort"];
+const SHOP_PAGE_TTL_MS = 5 * 60 * 1000;
+const shopPages = {};
+
+async function loadShopPage(page, templatePath) {
+  const active = db.collection("listings").where("status", "==", "active");
+  const [template, snapshot] = await Promise.all([
+    fs.promises.readFile(templatePath, "utf8"),
+    SHOP_PAGE_LISTINGS[page](active).limit(48).get(),
+  ]);
+  const listings = snapshot.docs
+    .map((doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) }))
+    // Same rule as isReleaseLive() in public/js/core/global.js.
+    .filter((listing) => listing.listingType !== "release" || listing.releaseDate?.toDate() <= new Date());
+  return renderShopPage(template, listings);
+}
+
+function shopPage(page) {
+  const templatePath = path.join(staticPth, `shop/${page}.html`);
+  const cached = (shopPages[page] = { html: null, expiresAt: 0, pending: null });
+
+  return async (req, res) => {
+    // Filtered links show other listings, which the page's script loads.
+    if (SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
+
+    if (Date.now() >= cached.expiresAt) {
+      cached.pending ??= loadShopPage(page, templatePath)
+        .then((html) => {
+          cached.html = html;
+          cached.expiresAt = Date.now() + SHOP_PAGE_TTL_MS;
+        })
+        .catch((error) => {
+          console.error(`Shop page ${page} failed:`, error.message);
+          cached.expiresAt = Date.now() + 60 * 1000;
+        })
+        .finally(() => { cached.pending = null; });
+      // A slow database shouldn't hold up the page: it can load its own listings.
+      await withTimeout(cached.pending, 1500, "Shop page").catch(() => {});
+    }
+    if (!cached.html) return res.sendFile(templatePath);
+    res.type("html").send(cached.html);
+  };
+}
+
 // mens page route
-app.get("/mens", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/mens.html"));
-});
+app.get("/mens", shopPage("mens"));
 
 // women page route
-app.get("/women", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/women.html"));
-});
+app.get("/women", shopPage("women"));
 
 // accessories page route
-app.get("/accessories", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/accessories.html"));
-});
+app.get("/accessories", shopPage("accessories"));
 
 // collectibles page route
-app.get("/collectibles", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/collectibles.html"));
-});
+app.get("/collectibles", shopPage("collectibles"));
 // accessories page route
 app.get("/contact", (req, res) => {
   res.sendFile(path.join(staticPth, "static/contact.html"));
@@ -1487,9 +1534,7 @@ app.get("/releases", (req, res) => {
   res.sendFile(path.join(staticPth, "shop/releases.html"));
 });
 // shop landing route
-app.get("/shop", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/shop.html"));
-});
+app.get("/shop", shopPage("shop"));
 // brands route
 app.get("/brands", (req, res) => {
   res.sendFile(path.join(staticPth, "shop/brands.html"));

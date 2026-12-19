@@ -94,6 +94,13 @@
   text-transform: capitalize;
 }
 
+.product-name a {
+  color: inherit;
+  text-decoration: none;
+  /* The name clips its overflow, which would cut off an outer focus ring. */
+  outline-offset: -2px;
+}
+
 .shipping-note {
   font-size: 0.8125rem;
   color: #747474;
