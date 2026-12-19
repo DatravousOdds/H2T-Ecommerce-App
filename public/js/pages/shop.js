@@ -28,8 +28,13 @@ const isNewestFilter = isShopLanding || params.get("sort") === "newest";
 
 const filterPanel = document.querySelector(".shop-filters");
 const desktop = window.matchMedia("(min-width: 992px)");
-filterPanel.open = desktop.matches;
-desktop.addEventListener("change", event => { filterPanel.open = event.matches; });
+const syncFilterPanel = () => {
+  filterPanel.open = desktop.matches;
+  // On desktop the summary is only a heading, so keyboard users skip it too.
+  filterPanel.querySelector("summary").tabIndex = desktop.matches ? -1 : 0;
+};
+syncFilterPanel();
+desktop.addEventListener("change", syncFilterPanel);
 
 
 const state = {
