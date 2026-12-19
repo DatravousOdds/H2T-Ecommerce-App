@@ -24,7 +24,6 @@ export const ICONS = {
 
 const tab = ({ label, href, icon, current = false, className = "", badge = "" }) => `
   <a href="${href}" class="tab-bar__item ${className}" ${current ? 'aria-current="page"' : ""}>
-    ${current ? '<span class="tab-bar__mark"></span>' : ""}
     <span class="tab-bar__icon">
       ${icon}
       ${badge}
@@ -36,6 +35,18 @@ const bar = document.createElement("nav");
 bar.className = "tab-bar";
 bar.setAttribute("aria-label", "Quick navigation");
 
+const mark = document.createElement("span");
+mark.className = "tab-bar__mark";
+
+// Every tab is one tap away, so the browser fetches those pages early. Links
+// the page doesn't show are skipped, which leaves larger screens out.
+// The slashes on /shop/ and /seller/ matter: without them the server redirects.
+const prefetch = document.createElement("script");
+prefetch.type = "speculationrules";
+prefetch.textContent = JSON.stringify({
+  prefetch: [{ where: { selector_matches: ".tab-bar__item:not(.notification-link)" }, eagerness: "immediate" }],
+});
+
 const draw = (signedIn) => {
   bar.innerHTML = [
     tab({
@@ -43,10 +54,10 @@ const draw = (signedIn) => {
       icon: ICONS.home,
     }),
     tab({
-      label: "Shop", href: "/shop", current: isShop,
+      label: "Shop", href: "/shop/", current: isShop,
       icon: ICONS.shop,
     }),
-    tab({ label: "Sell", href: "/seller", className: "tab-bar__item--sell", icon: ICONS.plus }),
+    tab({ label: "Sell", href: "/seller/", className: "tab-bar__item--sell", icon: ICONS.plus }),
     // notifications.js opens its panel from .notification-link and fills the
     // badge; the href is where the tap goes if that hasn't loaded yet.
     signedIn && tab({
@@ -59,13 +70,58 @@ const draw = (signedIn) => {
       icon: ICONS.person,
     }),
   ].filter(Boolean).join("");
+  bar.querySelector("[aria-current]")?.prepend(mark);
 };
 
 // Last known login state, so the first draw is almost always right. It only
 // picks which tabs show; logout() clears it along with the rest of localStorage.
 let drawnSignedIn = localStorage.getItem("signedIn") === "1";
 draw(drawnSignedIn);
-document.body.append(bar);
+document.body.append(bar, prefetch);
+
+const moveMark = (to) => {
+  const from = mark.isConnected && mark.getBoundingClientRect().left;
+  bar.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  if (!to) return mark.remove();
+  to.setAttribute("aria-current", "page");
+  to.prepend(mark);
+  if (from === false || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const distance = from - mark.getBoundingClientRect().left;
+  mark.animate({ transform: [`translateX(${distance}px)`, "none"] }, { duration: 200, easing: "ease-out" });
+};
+
+// Answer the tap right away instead of when the next page arrives.
+let leftFrom;
+bar.addEventListener("click", (e) => {
+  const item = e.target.closest(".tab-bar__item");
+  // Alerts opens a panel on this page. Modified clicks open another tab.
+  if (!item || e.defaultPrevented || item.matches(".notification-link") || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  if (leftFrom === undefined) leftFrom = bar.querySelector("[aria-current]");
+  moveMark(item);
+});
+
+// The Back button can bring this page back exactly as it was left.
+addEventListener("pageshow", (e) => {
+  if (!e.persisted || leftFrom === undefined) return;
+  moveMark(leftFrom);
+  leftFrom = undefined;
+});
+
+// The browser gives every tap during the page fade to <html>. End the fade and
+// pass the tap on to whatever is under the finger, so quick taps aren't lost.
+let fade;
+addEventListener("pagereveal", (e) => {
+  fade = e.viewTransition;
+});
+addEventListener("click", async (e) => {
+  if (!fade || e.target !== document.documentElement) return;
+  fade.skipTransition();
+  await fade.finished;
+  document.elementFromPoint(e.clientX, e.clientY)?.closest("a, button")?.click();
+});
+
+// iPhones only show the pressed style (:active) on elements with a touch listener.
+bar.addEventListener("touchstart", () => {}, { passive: true });
 
 // Stand in with the previous page's header until nav.js fills in the real one.
 // inert because none of its buttons are wired up yet.
