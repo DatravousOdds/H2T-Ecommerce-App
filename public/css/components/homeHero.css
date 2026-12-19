@@ -3,6 +3,25 @@
    .slider-arrow / .indicator rules in style2.css (still used on other pages)
    can't leak in. */
 
+/* The page headline: says what Hexxo is, whatever the slides are promoting. */
+.home-intro {
+  margin: 0;
+  padding: 14px 20px;
+  background: #070707;
+  color: #fff;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 18px;
+  line-height: 1.3;
+  text-align: center;
+  text-wrap: balance;
+}
+
+@media (max-width: 767px) {
+  .home-intro {
+    font-size: 16px;
+  }
+}
+
 .home-hero {
   --hero-red: #f30c1e;
   --hero-red-hover: #b91c1c;

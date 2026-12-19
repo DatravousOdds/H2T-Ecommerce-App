@@ -2,6 +2,7 @@ import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter } 
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { isAuthenticationEligible } from './authenticationEligibility.js';
+import { escapeHtml } from './escapeHtml.js';
 
 // var, not let: on iOS Safari, Firebase's onAuthStateChanged callback (routed
 // through IndexedDB persistence) can resolve and call back into getCartCount()
@@ -935,6 +936,8 @@ export function resetCartCount() {
 function renderProductSkeletons(containerElement, count = 12) {
   const productsContainer = document.getElementById(`${containerElement}`);
   if (!productsContainer) return;
+  // The server already put real cards here (services/shopPage.js).
+  if (productsContainer.querySelector(".pro:not(.skeleton-item)")) return;
 
   productsContainer.innerHTML = Array.from({ length: count }, () => `
     <div class="pro skeleton-item">
@@ -1004,6 +1007,8 @@ function getPriceMomentum(currentPrice, previousPrice) {
 
 const displayProducts = (products, containerElement) => {
   const productsContainer = document.getElementById(`${containerElement}`);
+  // Photos already on screen are moved into the new cards so they don't flash.
+  const shownPhotos = new Map([...productsContainer.querySelectorAll(".image-custom")].map((img) => [img.src, img]));
   // clear existing products
   productsContainer.innerHTML = "";
   // display
@@ -1025,10 +1030,13 @@ const displayProducts = (products, containerElement) => {
     const productData = doc.data();
     const productElement = document.createElement("div");
     productElement.classList.add("pro");
-    productElement.onclick = () => {
-      window.location.href = `/shop/product.html?id=${doc.id}`;
+    const productUrl = `/shop/product.html?id=${doc.id}`;
+    productElement.onclick = (event) => {
+      // The name is a link and handles its own clicks.
+      if (!event.target.closest("a")) window.location.href = productUrl;
     };
 
+    const productName = escapeHtml(productData.productName);
     const previousPrice = productData.originalPrice;
     const currentPrice = productData.listingPrice;
     const { hasPriceHistory, priceDropped, momentumPercent } = getPriceMomentum(currentPrice, previousPrice);
@@ -1061,7 +1069,7 @@ const displayProducts = (products, containerElement) => {
     const sizeOrBrand = isCollectibles ? productData.brand : productData.size;
     const sizeConditionHTML = sizeOrBrand
       ? `<p class="pro-meta">
-          ${isCollectibles ? sizeOrBrand : `Size ${sizeOrBrand}`}${productData.condition ? ` | <span class="pro-condition">${productData.condition}</span>` : ''}
+          ${escapeHtml(isCollectibles ? sizeOrBrand : `Size ${sizeOrBrand}`)}${productData.condition ? ` | <span class="pro-condition">${escapeHtml(productData.condition)}</span>` : ''}
         </p>`
       : '';
 
@@ -1102,9 +1110,9 @@ const displayProducts = (products, containerElement) => {
               </div>
 
               <img
-                src="${productData.images[0].url}"
+                src="${escapeHtml(productData.images[0].url)}"
                 class="image-custom is-loading"
-                alt="${productData.productName}"
+                alt="${productName}"
                 loading="lazy"
               />
             </div>
@@ -1113,9 +1121,7 @@ const displayProducts = (products, containerElement) => {
             <!-- product details -->
             <div class="des">
               <div class="price-description">
-                <p class="product-name">
-                  ${productData.productName}
-                </p>
+                <p class="product-name"><a href="${productUrl}">${productName}</a></p>
 
                 ${sizeConditionHTML}
 
@@ -1138,7 +1144,13 @@ const displayProducts = (products, containerElement) => {
 
     handleFavoriteClick(productElement, doc.id, productData);
 
-    const cardImage = productElement.querySelector('.image-custom');
+    let cardImage = productElement.querySelector('.image-custom');
+    const shownPhoto = shownPhotos.get(cardImage.src);
+    if (shownPhoto) {
+      shownPhotos.delete(cardImage.src);
+      cardImage.replaceWith(shownPhoto);
+      cardImage = shownPhoto;
+    }
     const cardImageSkeleton = productElement.querySelector('.image-load-skeleton');
     revealImageWhenLoaded(cardImage, () => {
       cardImage.classList.remove('is-loading');

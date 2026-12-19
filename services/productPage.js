@@ -88,4 +88,4 @@ ${urls.join("\n")}
 `;
 }
 
-module.exports = { renderProductPage, renderProductSitemap };
+module.exports = { escapeHtml, renderProductPage, renderProductSitemap };
