@@ -3,6 +3,7 @@ require("dotenv").config();
 
 // importing packages
 const express = require("express");
+const fs = require("fs");
 const path = require("path");
 const nodemailer = require("nodemailer");
 const resend = require("resend")
@@ -15,6 +16,7 @@ const { templateBuilder } = require('./services/emailTemplates');
 const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues } = require('./services/adminStats');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
+const { renderProductPage, renderProductSitemap } = require('./services/productPage');
 
 // Hexxo only lists clothing/accessories, so USPS's restricted-content rate
 // classes (media mail and its close relatives) are never legitimate for a
@@ -338,6 +340,36 @@ const app = express();
 // built from req.protocol (see accountLinks.create) get rejected with
 // "Livemode requests must always be redirected via HTTPS."
 app.set("trust proxy", 1);
+
+function sendNotFound(res) {
+  res.status(404).sendFile(path.join(staticPth, "static/404.html"));
+}
+
+// product page. Registered ahead of express.static, which would otherwise
+// serve the empty template without the listing's details.
+app.get("/shop/product.html", async (req, res) => {
+  const { id } = req.query;
+  if (typeof id !== "string" || !/^[\w-]{1,128}$/.test(id)) return sendNotFound(res);
+
+  const templatePath = path.join(staticPth, "shop/product.html");
+  try {
+    const listing = await withTimeout(db.collection("listings").doc(id).get(), 3000, "Product page");
+    if (!listing.exists) return sendNotFound(res);
+
+    // This read skips the Firestore rules, so a paused listing's details
+    // must not go into the page.
+    if (listing.get("status") !== "active") {
+      return res.set("X-Robots-Tag", "noindex").sendFile(templatePath);
+    }
+
+    const template = await fs.promises.readFile(templatePath, "utf8");
+    res.type("html").send(renderProductPage(template, id, listing.data()));
+  } catch (error) {
+    // The page can still load the listing itself in the browser.
+    console.error("Product page details failed:", error.message);
+    res.sendFile(templatePath);
+  }
+});
 
 // middlewares
 app.use(
@@ -1727,9 +1759,49 @@ app.post("/orders/init", verifyAuth, async (req, res) => {
   }
 });
 
-// product page
+// Product pages live at /shop/product.html?id=, which is where their script
+// looks for the id.
 app.get("/products/:id", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/product.html"));
+  res.redirect(301, `/shop/product.html?id=${encodeURIComponent(req.params.id)}`);
+});
+
+// Every live listing, for search engines: shop cards aren't links they can
+// follow. Cached like /api/about-stats, for the same reasons.
+// shortcut: one file holds 50,000 URLs; split it before listings reach that.
+const PRODUCT_SITEMAP_TTL_MS = 60 * 60 * 1000;
+const productSitemap = { xml: null, expiresAt: 0, pending: null };
+
+async function loadProductSitemap() {
+  const listings = await db.collection("listings")
+    .where("status", "==", "active")
+    .select("createdAt", "lastUpdated")
+    .get();
+  return renderProductSitemap(listings.docs.map((doc) => ({
+    id: doc.id,
+    updatedAt: (doc.get("lastUpdated") || doc.get("createdAt"))?.toDate?.()
+  })));
+}
+
+function refreshProductSitemap() {
+  if (!productSitemap.pending) {
+    productSitemap.pending = withTimeout(loadProductSitemap(), 10 * 1000, "Product sitemap")
+      .then((xml) => {
+        productSitemap.xml = xml;
+        productSitemap.expiresAt = Date.now() + PRODUCT_SITEMAP_TTL_MS;
+      })
+      .catch((error) => {
+        console.error("Product sitemap failed:", error.message);
+        productSitemap.expiresAt = Date.now() + 60 * 1000;
+      })
+      .finally(() => { productSitemap.pending = null; });
+  }
+  return productSitemap.pending;
+}
+
+app.get("/sitemap-products.xml", async (req, res) => {
+  if (Date.now() >= productSitemap.expiresAt) await refreshProductSitemap();
+  if (!productSitemap.xml) return res.status(503).send("Sitemap unavailable");
+  res.type("application/xml").send(productSitemap.xml);
 });
 
 app.get("/search/:key", (req, res) => {
@@ -2285,9 +2357,7 @@ app.get("/api/orders/:id/authentication-certificate", verifyAuth, async (req, re
 });
 
 // 404 route
-app.get("/404", (req, res) => {
-  res.sendFile(path.join(staticPth, "/static/404.html"));
-});
+app.get("/404", (req, res) => sendNotFound(res));
 
 // update and modify product information
 app.put("/products/:id", verifyAuth, async (req, res) => {
@@ -5216,7 +5286,7 @@ app.get('/r/:code([A-Z0-9]+)', async (req, res) => {
     
       if (querySnapshot.empty) {
         console.log("No documents found!")
-        res.redirect('/404');
+        sendNotFound(res);
       } else {
         const brand = querySnapshot.docs[0].data().brand || '';
 
@@ -5850,7 +5920,7 @@ app.use((req, res) => {
     res.type("application/javascript");
     res.status(404).send("// Module not found");
   } else {
-    res.redirect("/404");
+    sendNotFound(res);
   }
 });
 

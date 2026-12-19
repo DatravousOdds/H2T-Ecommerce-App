@@ -56,11 +56,9 @@ async function preflight(targetUrl) {
   const { status } = response;
 
   if (status === 401) return;
+  if (status === 404) throw new Error(`${targetUrl} isn't deployed yet (the site answers 404) -- deploy this branch first`);
   if (status >= 300 && status < 400) {
     const location = response.headers.get("location") || "";
-    if (location.endsWith("/404")) {
-      throw new Error(`${targetUrl} isn't deployed yet (the site redirects it to its 404 page) -- deploy this branch first`);
-    }
     throw new Error(`${targetUrl} redirects (${status}) to ${location} -- webhook senders don't follow redirects; register the final URL instead`);
   }
   if (status === 503) throw new Error(`${targetUrl} is deployed but SHIPSTATION_WEBHOOK_TOKEN isn't set on that server`);
