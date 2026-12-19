@@ -31,6 +31,14 @@
         <p class="subheader">Review Upcoming Brand applications and their images, and manage which brands are live</p>
       </header>
 
+      <!-- hidden until the admin check passes -->
+      <nav id="review-queues" class="review-queues" aria-label="Admin review queues" hidden>
+        <a href="/admin/authentication-review.html">Authentication</a>
+        <a href="/admin/delivery-confirmation-review.html">Delivery Confirmation</a>
+        <a href="/admin/order-authentication-review.html">Order Authentication</a>
+        <a href="/admin/brand-review.html" aria-current="page">Brands</a>
+      </nav>
+
       <!-- Toggle buttons rather than ARIA tabs: each one just reloads the list
            below for a different status. brand-review.js keeps aria-pressed. -->
       <nav class="brand-review-tabs" id="review-tabs" aria-label="Application status">
