@@ -886,6 +886,7 @@
 }
 
 .review-actions button:disabled,
+.review-panel .run-match-btn:disabled,
 .brand-review-link-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;

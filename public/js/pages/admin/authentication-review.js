@@ -38,12 +38,23 @@ const STATUS_LABELS = {
 // side panel and the photo carousel read the full request from here instead of
 // refetching it or embedding it in the DOM.
 let requestsById = new Map();
+// Requests with an action still running. Their buttons stay off, so a second
+// click can't notify the seller twice or race the AI match's status update.
+const pendingIds = new Set();
+// userId -> profile promise, so reloading after each decision doesn't refetch every seller.
+const sellerProfiles = new Map();
+let latestLoad;
 const carouselState = { images: [], index: 0 };
 let carouselModal;
 let carouselImageEl;
 
+// The server only checks how many photos were sent, so skip entries without a url.
+function usableImages(request) {
+  return (request.images || []).filter((img) => img?.url);
+}
+
 function primaryImage(images) {
-  return images?.find((img) => img.isPrimary) || images?.[0] || null;
+  return images.find((img) => img.isPrimary) || images[0] || null;
 }
 
 // createdAt is a Firestore serverTimestamp() -- comes back as a Timestamp
@@ -114,7 +125,7 @@ function matchCell(request) {
 // escapeHtml: this page runs in an admin's session, so unescaped seller input
 // would be stored XSS against an admin.
 function reviewRow(id, request, sellerProfile) {
-  const thumbUrl = primaryImage(request.images)?.url;
+  const thumbUrl = primaryImage(usableImages(request))?.url;
   const thumb = thumbUrl
     ? `<img class="review-thumb" src="${escapeHtml(thumbUrl)}" alt="" />`
     : `<span class="review-thumb"></span>`;
@@ -154,7 +165,7 @@ function reviewRow(id, request, sellerProfile) {
 }
 
 function reviewCard(id, request, sellerProfile) {
-  const photos = request.images || [];
+  const photos = usableImages(request);
   const images = photos
     .map((img, index) => `<img src="${escapeHtml(img.url)}" alt="Submitted item" data-image-index="${index}" />`)
     .join("");
@@ -205,10 +216,23 @@ function reviewCard(id, request, sellerProfile) {
   `;
 }
 
+// Sellers control most of a request's fields. One that can't be drawn still gets
+// a row and a panel, so it can be rejected instead of breaking the whole queue.
+function drawRequest(draw, id, { data, sellerProfile }) {
+  try {
+    return draw(id, data, sellerProfile);
+  } catch (error) {
+    console.error(`Could not display request ${id}:`, error);
+    return draw(id, { status: data.status, productDetails: { category: "Unreadable request" } });
+  }
+}
+
 async function fetchReviewableRequests() {
   const requestsRef = collection(db, "authenticationRequests");
   const q = query(requestsRef, where("status", "in", REVIEWABLE_STATUSES));
   const snapshot = await getDocs(q);
+  // Offline, Firestore answers from its empty cache, which would read as "Queue is clear".
+  if (snapshot.metadata.fromCache) throw new Error("No response from the server");
 
   return snapshot.docs.map((docSnap) => ({ id: docSnap.id, data: docSnap.data() }));
 }
@@ -243,11 +267,24 @@ function applyFilters() {
   noMatchEl.hidden = visible > 0;
 }
 
-async function renderRequests(requests) {
+function getSellerProfile(userId) {
+  if (!sellerProfiles.has(userId)) {
+    const profile = getUserProfile(userId).then((result) => {
+      // A failed lookup comes back as {}; forget it so the next load retries.
+      if (!result.username) sellerProfiles.delete(userId);
+      return result;
+    });
+    sellerProfiles.set(userId, profile);
+  }
+  return sellerProfiles.get(userId);
+}
+
+// requests: [{ id, data, sellerProfile }]
+function renderRequests(requests) {
+  requestsById = new Map(requests.map((request) => [request.id, request]));
   queueEl.hidden = requests.length === 0;
 
   if (requests.length === 0) {
-    requestsById = new Map();
     listEl.innerHTML = `
       <div class="review-empty">
         <i class="bi bi-check2-circle" aria-hidden="true"></i>
@@ -258,16 +295,8 @@ async function renderRequests(requests) {
     return;
   }
 
-  const sellerProfiles = await Promise.all(
-    requests.map(({ data }) => getUserProfile(data.userId))
-  );
-
-  requestsById = new Map(
-    requests.map(({ id, data }, index) => [id, { data, sellerProfile: sellerProfiles[index] }])
-  );
-
   rowsEl.innerHTML = requests
-    .map(({ id, data }, index) => reviewRow(id, data, sellerProfiles[index]))
+    .map((request) => drawRequest(reviewRow, request.id, request))
     .join("");
 
   listEl.innerHTML = "";
@@ -291,34 +320,83 @@ async function authorizedFetch(url, options = {}) {
   });
 }
 
+async function sendAction(requestId, action, notes) {
+  const url = `/api/authentication-requests/${requestId}`;
+  const response = action === "run-match"
+    ? await authorizedFetch(`${url}/analyze`, { method: "POST" })
+    : await authorizedFetch(url, {
+        method: "PUT",
+        body: JSON.stringify({ status: action, reviewerNotes: notes }),
+      });
+
+  // fetch only rejects on network errors, so a refusal (403, 500) must be checked for.
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({}));
+    throw new Error(result.message || `The server returned an error (${response.status})`);
+  }
+}
+
+// The card on screen, or null when the panel is closed (its old card stays in the DOM).
+function openCard() {
+  return panelEl.open ? panelBodyEl.querySelector(".review-card") : null;
+}
+
+function setPending(requestId, isPending) {
+  if (isPending) pendingIds.add(requestId);
+  else pendingIds.delete(requestId);
+  updateActionButtons();
+}
+
+function updateActionButtons() {
+  const card = openCard();
+  card?.querySelectorAll("[data-action]").forEach((button) => {
+    button.disabled = pendingIds.has(card.dataset.requestId);
+  });
+}
+
 async function handleAction(card, action) {
   const requestId = card.dataset.requestId;
+  const isDecision = action !== "run-match";
+  const notes = card.querySelector(".review-notes").value.trim();
 
-  if (action === "run-match") {
-    await authorizedFetch(`/api/authentication-requests/${requestId}/analyze`, { method: "POST" });
-  } else {
-    const notes = card.querySelector(".review-notes").value.trim();
-    if(notes !== "" && notes !== null) {
-      await authorizedFetch(`/api/authentication-requests/${requestId}`, {
-        method: "PUT",
-        body: JSON.stringify({ status: action, reviewerNotes: notes || null }),
-      }); 
-    } else {
-      alert("Please submit a reason for the action!");
-      return;
-    }
+  if (pendingIds.has(requestId)) return;
+  if (isDecision && !notes) {
+    alert("Please submit a reason for the action!");
+    return;
   }
 
-  // Run AI Match keeps the request in the queue, so keep any typed notes.
-  const draftNotes = card.querySelector(".review-notes").value;
-  await loadReviewScreen();
+  setPending(requestId, true);
+  try {
+    await sendAction(requestId, action, notes);
+  } catch (error) {
+    setPending(requestId, false);
+    throw error;
+  }
 
-  if (requestsById.has(requestId)) {
-    openPanel(requestId);
-    panelBodyEl.querySelector(".review-notes").value = draftNotes;
-  } else {
+  try {
+    await loadReviewScreen();
+  } catch (error) {
+    console.error("Failed to refresh the queue:", error);
+    // A saved decision keeps its buttons off: sending it again would notify the seller twice.
+    if (!isDecision) setPending(requestId, false);
+    alert(`Request #${requestId.slice(-8)} was saved, but the list couldn't refresh. Reload the page to see the latest.`);
+    return;
+  }
+
+  setPending(requestId, false);
+  // The admin may have closed the panel or opened another request while this ran.
+  if (openCard()?.dataset.requestId !== requestId) return;
+  if (!requestsById.has(requestId)) {
     panelEl.close();
+    return;
   }
+
+  // Run AI match redraws the card. Carry the notes box over so typing isn't lost.
+  const notesEl = openCard().querySelector(".review-notes");
+  const wasTyping = document.activeElement === notesEl;
+  openPanel(requestId);
+  openCard().querySelector(".review-notes").replaceWith(notesEl);
+  if (wasTyping) notesEl.focus();
 }
 
 function renderCarouselImage() {
@@ -346,7 +424,7 @@ function closeCarousel() {
 
 function openCarousel(imageEl) {
   const card = imageEl.closest(".review-card");
-  carouselState.images = requestsById.get(card.dataset.requestId)?.data.images || [];
+  carouselState.images = usableImages(requestsById.get(card.dataset.requestId)?.data || {});
   carouselState.index = Number(imageEl.dataset.imageIndex) || 0;
   renderCarouselImage();
   carouselModal.hidden = false;
@@ -389,8 +467,9 @@ function openPanel(requestId) {
   const entry = requestsById.get(requestId);
   if (!entry) return;
 
-  panelBodyEl.innerHTML = reviewCard(requestId, entry.data, entry.sellerProfile);
+  panelBodyEl.innerHTML = drawRequest(reviewCard, requestId, entry);
   if (!panelEl.open) panelEl.showModal();
+  updateActionButtons();
 }
 
 function wireActions() {
@@ -402,9 +481,17 @@ function wireActions() {
     if (openButton) openPanel(openButton.dataset.openRequest);
   });
 
+  // Selecting note text and letting go outside the panel also counts as a backdrop
+  // click, so remember where the press started or the typed notes are lost.
+  let pressedBackdrop = false;
+  panelEl.addEventListener("pointerdown", (event) => {
+    pressedBackdrop = event.target === panelEl;
+  });
+
   panelEl.addEventListener("click", (event) => {
     // A click on the dimmed backdrop lands on the <dialog> element itself.
-    if (event.target === panelEl || event.target.closest(".review-panel-close")) {
+    const clickedBackdrop = event.target === panelEl && pressedBackdrop;
+    if (clickedBackdrop || event.target.closest(".review-panel-close")) {
       panelEl.close();
       return;
     }
@@ -421,7 +508,7 @@ function wireActions() {
     const card = button.closest(".review-card");
     handleAction(card, button.dataset.action).catch((error) => {
       console.error("❌ Reviewer action failed:", error);
-      alert("Action failed: " + error.message);
+      alert(`Action failed for request #${card.dataset.requestId.slice(-8)}: ${error.message}`);
     });
   });
 
@@ -432,12 +519,24 @@ function wireActions() {
     event.preventDefault();
     closeCarousel();
   });
+
+  // Otherwise a photo left open would cover the next request.
+  panelEl.addEventListener("close", closeCarousel);
 }
 
-async function loadReviewScreen() {
-  const requests = await fetchReviewableRequests();
-  renderStats(requests);
-  await renderRequests(requests);
+function loadReviewScreen() {
+  const load = (async () => {
+    const requests = await fetchReviewableRequests();
+    const profiles = await Promise.all(requests.map(({ data }) => getSellerProfile(data.userId)));
+    // If a newer load has started, wait for it: drawing this older answer could
+    // bring back a request that was just decided.
+    if (load !== latestLoad) return latestLoad;
+
+    renderStats(requests);
+    renderRequests(requests.map((request, index) => ({ ...request, sellerProfile: profiles[index] })));
+  })();
+  latestLoad = load;
+  return load;
 }
 
 async function init() {
@@ -468,4 +567,7 @@ async function init() {
   await loadReviewScreen();
 }
 
-init();
+init().catch((error) => {
+  console.error("Failed to load the review queue:", error);
+  listEl.innerHTML = `<p class="default-paragraph">Couldn't load requests. Refresh to try again.</p>`;
+});
