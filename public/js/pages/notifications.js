@@ -148,9 +148,10 @@ function listenForNotifications(userId) {
   return () => latestNotifications;
 }
 
-export async function setupNotifications(nav) {
+export async function setupNotifications() {
   const currentUser = await checkUserStatus();
-  const bells = nav.querySelectorAll('a[href="#notifications"], a[href="/notifications"]');
+  // The whole page, not just nav: the phone tab bar's bell sits outside the header.
+  const bells = document.querySelectorAll(".notification-link");
 
   if (bells.length === 0) return;
 

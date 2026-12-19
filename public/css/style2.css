@@ -757,6 +757,138 @@ button.white {
   display: inline-block;
 }
 
+/* Phone tab bar (markup: js/components/tabBar.js) */
+.tab-bar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  :root {
+    --tab-bar-height: calc(62px + env(safe-area-inset-bottom));
+  }
+
+  /* Below #header (999), so the slide-out menu still covers it. */
+  .tab-bar {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 998;
+    display: flex;
+    box-sizing: border-box;
+    height: var(--tab-bar-height);
+    padding: 0 4px env(safe-area-inset-bottom);
+    background: var(--color-background-secondary);
+    border-top: 1px solid #2b2b2b;
+    view-transition-name: tab-bar;
+  }
+
+  .tab-bar__item {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #b0b0b0;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .tab-bar__item[aria-current="page"],
+  .tab-bar__item--sell {
+    color: var(--color-text-secondary);
+  }
+
+  .tab-bar__item:focus-visible {
+    outline: 2px solid var(--color-text-secondary);
+    outline-offset: -4px;
+  }
+
+  .tab-bar__icon {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 28px;
+    border-radius: 8px;
+    transition: transform 0.15s ease-out;
+  }
+
+  .tab-bar__item:active .tab-bar__icon {
+    transform: scale(0.88);
+  }
+
+  .tab-bar__item--sell .tab-bar__icon {
+    background: var(--color-button-primary);
+  }
+
+  .tab-bar__icon svg {
+    width: 24px;
+    height: 24px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .tab-bar .notification-badge {
+    top: -5px;
+    right: 0;
+  }
+
+  /* Its own transition name is what makes it slide from tab to tab. */
+  .tab-bar__mark {
+    position: absolute;
+    top: -1px;
+    width: 28px;
+    height: 3px;
+    background: var(--color-button-primary);
+    view-transition-name: tab-mark;
+  }
+
+  /* Room to scroll the end of the page clear of the bar. */
+  body:has(> .tab-bar) {
+    padding-bottom: var(--tab-bar-height);
+  }
+
+  /* The header is empty until the login check finishes. Holding its space
+     stops the page jumping down when it fills in. */
+  #header {
+    min-height: 80px;
+    background: var(--color-background-secondary);
+    view-transition-name: site-header;
+  }
+
+  /* Alerts and Account moved to the tab bar, so the top row keeps the bag.
+     Hide the <li>, not the link, or its flex gap is left behind. */
+  .small-screen-nav li:not(:has(.cart-link)) {
+    display: none;
+  }
+
+  /* Opens above the bar; !important beats the inline spot notifications.js
+     works out for the desktop bell. */
+  .notification-panel {
+    inset: auto 16px calc(var(--tab-bar-height) + 8px) !important;
+    width: auto;
+  }
+
+  .notification-panel.active {
+    animation: panel-in 0.2s ease-out;
+  }
+}
+
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 /* Hero Section */
 
 /* Mobile styles */
@@ -3341,17 +3473,6 @@ footer .rights {
   }
 
   
-
-  /* Profile already has a path via the hamburger menu's slide-out list,
-     but the bell and the cart don't have an equally prominent equivalent,
-     so they stay visible here instead of hiding with the rest of the
-     small-screen-nav row. Hiding the <li> (not just the link) matters
-     here -- the <ul> is a flex row with gap, so a hidden link inside a
-     still-visible <li> was leaving a blank gapped slot that starved the
-     search box of width. */
-  .small-screen-nav-container li:has(a[aria-label="User profile"]) {
-    display: none;
-  }
 
   .navbar {
     display: flex;

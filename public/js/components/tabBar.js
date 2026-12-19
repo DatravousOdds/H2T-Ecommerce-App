@@ -1,0 +1,79 @@
+// Bottom tab bar for phones (styles and the 768px cutoff live in style2.css).
+//
+// No imports, on purpose. The real header and the login state both wait for
+// Firebase, so anything drawn after it vanishes and pops back in on every page
+// change. Pages load this file with blocking="render", which puts the bar and
+// the last header in the first paint.
+
+const path = location.pathname;
+const SHOP_PATHS = ["/shop", "/mens", "/women", "/accessories", "/collectibles", "/releases", "/brands"];
+const isShop = SHOP_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+
+// Inline SVG rather than Font Awesome, whose script loads after the first paint.
+const tab = ({ label, href, icon, current = false, className = "", badge = "" }) => `
+  <a href="${href}" class="tab-bar__item ${className}" ${current ? 'aria-current="page"' : ""}>
+    ${current ? '<span class="tab-bar__mark"></span>' : ""}
+    <span class="tab-bar__icon">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>
+      ${badge}
+    </span>
+    ${label}
+  </a>`;
+
+const bar = document.createElement("nav");
+bar.className = "tab-bar";
+bar.setAttribute("aria-label", "Quick navigation");
+
+const draw = (signedIn) => {
+  bar.innerHTML = [
+    tab({
+      label: "Home", href: "/", current: path === "/",
+      icon: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    }),
+    tab({
+      label: "Shop", href: "/shop", current: isShop,
+      icon: "M10 5a2 2 0 1 1 2 2v2l8.4 6.3a1.5 1.5 0 0 1-.9 2.7h-15a1.5 1.5 0 0 1-.9-2.7L12 9",
+    }),
+    tab({ label: "Sell", href: "/seller", className: "tab-bar__item--sell", icon: "M12 5v14M5 12h14" }),
+    // notifications.js opens its panel from .notification-link and fills the
+    // badge; the href is where the tap goes if that hasn't loaded yet.
+    signedIn && tab({
+      label: "Alerts", href: "/profile?tab=notification", className: "notification-link",
+      icon: "M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20.5a2.2 2.2 0 0 0 4 0",
+      badge: '<span class="notification-badge" aria-label="Unread notifications">0</span>',
+    }),
+    tab({
+      label: signedIn ? "Account" : "Log in", href: signedIn ? "/profile" : "/login", current: path === "/profile",
+      icon: "M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7",
+    }),
+  ].filter(Boolean).join("");
+};
+
+// Last known login state, so the first draw is almost always right. It only
+// picks which tabs show; logout() clears it along with the rest of localStorage.
+let drawnSignedIn = localStorage.getItem("signedIn") === "1";
+draw(drawnSignedIn);
+document.body.append(bar);
+
+// Stand in with the previous page's header until nav.js fills in the real one.
+// inert because none of its buttons are wired up yet.
+const header = document.getElementById("header");
+const lastHeader = sessionStorage.getItem("lastHeader");
+if (header && lastHeader) {
+  header.innerHTML = lastHeader;
+  header.inert = true;
+}
+
+// Called by nav.js right after it fills in the real header.
+export const headerReady = () => {
+  header.inert = false;
+  sessionStorage.setItem("lastHeader", header.innerHTML);
+};
+
+// Called by nav.js once the real login check is done.
+export const setTabBarSignedIn = (signedIn) => {
+  localStorage.setItem("signedIn", signedIn ? "1" : "0");
+  if (signedIn === drawnSignedIn) return;
+  drawnSignedIn = signedIn;
+  draw(signedIn);
+};

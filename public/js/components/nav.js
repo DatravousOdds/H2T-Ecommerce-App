@@ -1,3 +1,4 @@
+import { headerReady, setTabBarSignedIn } from "./tabBar.js";
 import { logout, checkUserStatus } from "../auth/auth.js";
 import { getCartCount } from "../core/global.js";
 import { setupSearch } from "../pages/search.js";
@@ -256,8 +257,6 @@ const LoggedOutNav = () => ({
   rightSide: `
     <div class="small-screen-nav-container">
       <ul class="small-screen-nav">
-        <!-- Keep this label different from "User profile": style2.css hides
-             that label's <li> at 430px and below, which would hide login on phones. -->
         <li>
           <a href="/login" class="nav-link" aria-label="Log in">
             <i class="fa-solid fa-user"></i>
@@ -476,6 +475,7 @@ const newNav =  async () => {
 
   // check sessionStorage
   const user = await checkUserStatus();
+  setTabBarSignedIn(Boolean(user));
 
   // if user is logined show menu with profile icon without login & signout button
   if (user) {
@@ -490,10 +490,11 @@ const newNav =  async () => {
       desktopBellItem
     );
 
+    headerReady();
     setupEventListeners(nav);
     setupLogoutHandlers(nav);
     setupSearch(nav);
-    setupNotifications(nav);
+    setupNotifications();
     setupQrScanner(nav);
 
   } else {
@@ -507,9 +508,10 @@ const newNav =  async () => {
       content.mobile
     );
 
+    headerReady();
     setupEventListeners(nav);
     setupSearch(nav);
-    setupNotifications(nav);
+    setupNotifications();
     setupQrScanner(nav);
   }
   console.log("cart update..")
