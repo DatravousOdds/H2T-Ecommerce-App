@@ -1,5 +1,6 @@
 "use strict";
 
+import { showAccountOwner } from "./accountList.js";
 import { validateForm } from "../../core/global.js";
 import { db, doc, updateDoc } from "../../api/firebase-client.js";
 import { notification, populateStatesForCountry } from "./ui-helpers.js";
@@ -131,6 +132,7 @@ export function initProfileInfo() {
         const success = await updateProfile(user.userId, updateData);
         if (success) {
           updateCachedUser({ firstName, lastName, username, shipping: { phoneNumber } });
+          showAccountOwner(await checkUserStatus());
         }
       }
     });

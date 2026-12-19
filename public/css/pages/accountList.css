@@ -1,0 +1,232 @@
+/* Account page section list. On phones it fills the screen, then gives way to
+   the section that was tapped; accountList.js sets .is-list. On larger screens
+   it is the sidebar styled in profile.css. */
+.account-back,
+.account-photo,
+.account-name,
+.tab-btn .nav-icon {
+  display: none;
+}
+
+/* The flex display in profile.css would override the [hidden] attribute. */
+.lf-wrapper li[hidden] {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .nav-wrapper {
+    flex-direction: column;
+    overflow-x: clip;
+  }
+
+  .nav-wrapper.is-list > .tab,
+  .nav-wrapper.is-list > .account-back,
+  .nav-wrapper:not(.is-list) > #left-navigation {
+    display: none;
+  }
+
+  .account-back {
+    display: flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 4px;
+    min-height: 48px;
+    margin-left: 10px;
+    padding: 4px 12px 0 0;
+    color: var(--color-text-primary);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .account-back .nav-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .nav-wrapper > .tab {
+    padding-top: 8px !important;
+  }
+
+  #left-navigation {
+    width: 100%;
+  }
+
+  #left-nav-wrapper {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 20px 20px 16px;
+    background: var(--color-background-primary);
+  }
+
+  #left-nav-wrapper .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 10px;
+    margin: 0;
+    padding: 0;
+    reading-flow: grid-order;
+  }
+
+  .lf-wrapper li,
+  .lf-wrapper li:hover,
+  .lf-wrapper li.active {
+    grid-column: 1 / -1;
+    order: 4;
+    padding: 0;
+    border-bottom: 1px solid var(--color-border-primary);
+    border-radius: 0;
+    background: none;
+    color: var(--color-text-primary);
+    font-size: 16px;
+    font-weight: 500;
+    transform: none;
+    transition: none;
+  }
+
+  .lf-wrapper li a {
+    justify-content: space-between;
+    min-height: 52px;
+    padding: 0;
+    font-size: 16px;
+  }
+
+  .lf-wrapper li i {
+    display: none;
+  }
+
+  .lf-wrapper li a::after {
+    content: "→" / "";
+    color: #666;
+  }
+
+  /* Photo, name and "View Profile". */
+  .lf-wrapper li[data-tab="profile"] {
+    order: 0;
+    margin-bottom: 16px;
+    border: 0;
+  }
+
+  .lf-wrapper li[data-tab="profile"] a {
+    display: grid;
+    grid-template-columns: 60px 1fr;
+    justify-content: start;
+    column-gap: 14px;
+    row-gap: 0;
+  }
+
+  .account-photo {
+    display: block;
+    grid-row: span 2;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e9e7e4;
+  }
+
+  .account-name {
+    display: block;
+    align-self: end;
+    font-family: var(--primary-font);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  .lf-wrapper li[data-tab="profile"] .account-label {
+    align-self: start;
+    color: #595959;
+    font-size: 15px;
+    font-weight: 400;
+  }
+
+  .lf-wrapper li[data-tab="profile"] .account-label::before {
+    content: "View ";
+  }
+
+  .lf-wrapper li[data-tab="profile"] .account-label::after {
+    content: " →" / "";
+  }
+
+  .lf-wrapper li[data-tab="profile"] a::after {
+    content: none;
+  }
+
+  /* The four sections people open most, as tiles. */
+  .lf-wrapper li:is([data-tab="purchases"], [data-tab="favorites"], [data-tab="selling"], [data-tab="certificates"]) {
+    grid-column: auto;
+    align-items: stretch;
+    order: 2;
+    margin-bottom: 10px;
+    border: 0;
+    border-radius: 8px;
+    background: #f4f3f1;
+    font-weight: 600;
+  }
+
+  .lf-wrapper li:is([data-tab="purchases"], [data-tab="favorites"], [data-tab="selling"], [data-tab="certificates"]) a {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 92px;
+    padding: 14px;
+  }
+
+  .lf-wrapper li:is([data-tab="purchases"], [data-tab="favorites"], [data-tab="selling"], [data-tab="certificates"]) a::after {
+    content: none;
+  }
+
+  .tab-btn .nav-icon {
+    display: block;
+    width: 24px;
+    height: 24px;
+  }
+
+  /* Buying tiles first, then the selling ones. */
+  .lf-wrapper li[data-tab="purchases"] {
+    order: 1;
+  }
+
+  .lf-wrapper li:is([data-tab="selling"], [data-tab="certificates"]) {
+    order: 3;
+  }
+
+  .lf-wrapper #logout-btn {
+    order: 5;
+    margin-top: 12px;
+    border: 0;
+    color: #595959;
+  }
+
+  #logout-btn a::after {
+    content: none;
+  }
+}
+
+/* Only after a tap, so it doesn't run on top of the page-to-page fade. */
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .has-moved > .tab.active {
+    animation: account-section-in 0.2s ease-out;
+  }
+
+  .has-moved.is-list > #left-navigation {
+    animation: account-list-in 0.2s ease-out;
+  }
+
+  @keyframes account-section-in {
+    from {
+      opacity: 0;
+      transform: translateX(28px);
+    }
+  }
+
+  @keyframes account-list-in {
+    from {
+      opacity: 0;
+    }
+  }
+}

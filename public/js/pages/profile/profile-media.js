@@ -2,6 +2,7 @@
 
 import { db, doc, updateDoc, ref, getStorage, app, uploadBytes, getDownloadURL } from "../../api/firebase-client.js";
 import { checkUserStatus, updateCachedUser } from "../../auth/auth.js";
+import { showAccountOwner } from "./accountList.js";
 
 const USER = await checkUserStatus();
 const storage = getStorage(app, 'gs://ecom-website-94d87');
@@ -28,6 +29,7 @@ export const updateProfilePicture = async (userId, file) => {
       lastUpdated: new Date()
     });
     updateCachedUser({ profileImage: imageUrl });
+    showAccountOwner(await checkUserStatus());
 
     console.log("Image update success!")
   } catch (error) {

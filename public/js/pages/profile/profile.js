@@ -18,6 +18,7 @@ import {
   loadPersonalInfoData,
   loadShippingInfoData
 } from "./profile-info.js";
+import { showAccountOwner } from "./accountList.js";
 import { initProfileMedia } from "./profile-media.js";
 import { initBio } from "./bio.js";
 import { initFavorites } from "../profile/favorites/favorites.js";
@@ -59,6 +60,8 @@ function loadProfileDisplayData(userData) {
   document.querySelector("#profile-picture").src = userData.profileImage || "/images/default-avatar.svg";
   document.querySelector("#profile-picture").classList.remove("hidden");
   document.querySelector(".avatar-skeleton")?.classList.add("hidden");
+
+  showAccountOwner(userData);
 
   document.querySelector("#username").textContent = `@${userData.username}`;
 

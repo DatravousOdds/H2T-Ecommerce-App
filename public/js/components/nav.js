@@ -15,9 +15,6 @@ const handleTabs = () => {
     return { switchTabs: () => {}, hasTabs: false };
   }
 
-  tabs[0]?.classList.add("active");
-  tabBtns[0]?.classList.add("active");
-
   const switchTabs = (tabId) => {
     if (!tabId) {
       console.log(`${tabId} not found`);
@@ -661,7 +658,8 @@ const setupEventListeners = (nav) => {
         // /mens, /women, etc.) navigate normally.
         if (section && hasTabs) {
           e.preventDefault();
-          switchTabs(section);
+          // The button's own click, so phones also leave the section list.
+          document.querySelector(`.tab-btn[data-tab="${section}"]`)?.click();
         }
 
         setMenuOpen(false);
