@@ -9,3 +9,4 @@ Allow: /
 Disallow: /*.html$
 
 Sitemap: https://www.hexxo.store/sitemap.xml
+Sitemap: https://www.hexxo.store/sitemap-products.xml

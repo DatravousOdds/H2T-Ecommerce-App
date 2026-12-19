@@ -141,7 +141,7 @@ const getSharedNavHTML = (rightSideContent, desktopAuthContent, mobileMenuConten
     <!-- Left section with search and logo -->
     
     <div class="search-section">
-      <a href="/" aria-label="Go to homepage"><img src="../images/Hexxo_Bg_Removed.png" class="logo-img" width="80" height="80"/></a>
+      <a href="/" aria-label="Go to homepage"><img src="/images/Hexxo_Bg_Removed.png" class="logo-img" width="80" height="80"/></a>
 
       <form class="search-form" role="search">
         <div class="input-icon-wrapper input-width-full" aria-label="Search">
@@ -318,7 +318,7 @@ const LoggedInNav = (user) => ({
         </li>
         <li>
           <a href="/profile" class="nav-link" aria-label="User profile">
-            <img src="${user.profileImage || "../images/default-avatar.svg"}" 
+            <img src="${user.profileImage || "/images/default-avatar.svg"}" 
                  alt="user profile picture" 
                  class="profile-picture" />
           </a>
@@ -335,10 +335,10 @@ const LoggedInNav = (user) => ({
   desktop: `
     <li>
       <a href="/profile" class="nav-link" aria-label="User profile">
-        <img src="${user.profileImage || "../images/default-avatar.svg"}" 
+        <img src="${user.profileImage || "/images/default-avatar.svg"}" 
              alt="user profile picture" 
              class="profile-picture" 
-             onerror="this.src='../images/default-avatar.svg'" />
+             onerror="this.src='/images/default-avatar.svg'" />
       </a>
       <div class="user-dropdown-menu">
         <div class="dropdown-header">

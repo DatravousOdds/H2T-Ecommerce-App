@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Only lists standalone content pages with a fixed URL. Product listings
-  (/products/:id) and seller profiles (/sellerProfile) are excluded:
-  they're rendered client-side from Firestore data, so a static sitemap
-  can't enumerate them. Generating that list would need a server-side job
-  that queries Firestore for active listings; out of scope for this pass.
+  Only lists standalone content pages with a fixed URL. Product listings are
+  in /sitemap-products.xml, which server.js builds from the live listings.
+  Seller profiles (/sellerProfile) are not listed anywhere yet.
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
