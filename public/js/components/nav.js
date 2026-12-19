@@ -1,4 +1,4 @@
-import { headerReady, setTabBarSignedIn } from "./tabBar.js";
+import { ICONS, headerReady, setTabBarSignedIn } from "./tabBar.js";
 import { logout, checkUserStatus } from "../auth/auth.js";
 import { getCartCount } from "../core/global.js";
 import { setupSearch } from "../pages/search.js";
@@ -160,7 +160,7 @@ const getSharedNavHTML = (rightSideContent, desktopAuthContent, mobileMenuConten
 
     <!-- Mobile menu button -->
     <button class="menu-button" aria-label="Menu" aria-expanded="false" aria-controls="slide-menu">
-      <i class="fa-solid fa-bars"></i>
+      ${ICONS.menu}
     </button>
 
     <!-- Desktop Navigation menu -->
@@ -259,12 +259,12 @@ const LoggedOutNav = () => ({
       <ul class="small-screen-nav">
         <li>
           <a href="/login" class="nav-link" aria-label="Log in">
-            <i class="fa-solid fa-user"></i>
+            ${ICONS.person}
           </a>
         </li>
         <li>
           <a href="#" class="nav-link cart-link" id="cartBtn" aria-label="Shopping cart">
-            <i class="fa-solid fa-bag-shopping"></i>
+            ${ICONS.bag}
             <span class="cart-amount" id="cart-amout" aria-label="Cart items">0</span>
           </a>
         </li>
@@ -311,7 +311,7 @@ const LoggedInNav = (user) => ({
       <ul class="small-screen-nav">
         <li>
           <a href="#notifications" class="nav-link notification-link" aria-label="Notifications">
-            <i class="fa-solid fa-bell"></i>
+            ${ICONS.bell}
             <span class="notification-badge" aria-label="Unread notifications">0</span>
           </a>
         </li>
@@ -324,7 +324,7 @@ const LoggedInNav = (user) => ({
         </li>
         <li>
           <a href="#" class="nav-link cart-link" id="cartBtn" aria-label="Shopping cart">
-            <i class="fa-solid fa-bag-shopping"></i>
+            ${ICONS.bag}
             <span class="cart-amount" id="cart-amount" aria-label="Cart items">0</span>
           </a>
         </li>

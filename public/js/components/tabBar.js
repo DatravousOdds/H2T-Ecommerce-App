@@ -10,11 +10,23 @@ const SHOP_PATHS = ["/shop", "/mens", "/women", "/accessories", "/collectibles",
 const isShop = SHOP_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
 // Inline SVG rather than Font Awesome, whose script loads after the first paint.
+// nav.js uses these for the small-screen header too, so both bars match.
+const svg = (d) => `<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+export const ICONS = {
+  home: svg("M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"),
+  shop: svg("M10 5a2 2 0 1 1 2 2v2l8.4 6.3a1.5 1.5 0 0 1-.9 2.7h-15a1.5 1.5 0 0 1-.9-2.7L12 9"),
+  plus: svg("M12 5v14M5 12h14"),
+  bell: svg("M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20.5a2.2 2.2 0 0 0 4 0"),
+  person: svg("M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"),
+  bag: svg("M5 8h14l1 12.5H4zM8.5 11V7a3.5 3.5 0 0 1 7 0v4"),
+  menu: svg("M4 7h16M4 12h16M4 17h16"),
+};
+
 const tab = ({ label, href, icon, current = false, className = "", badge = "" }) => `
   <a href="${href}" class="tab-bar__item ${className}" ${current ? 'aria-current="page"' : ""}>
     ${current ? '<span class="tab-bar__mark"></span>' : ""}
     <span class="tab-bar__icon">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon}"/></svg>
+      ${icon}
       ${badge}
     </span>
     ${label}
@@ -28,23 +40,23 @@ const draw = (signedIn) => {
   bar.innerHTML = [
     tab({
       label: "Home", href: "/", current: path === "/",
-      icon: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+      icon: ICONS.home,
     }),
     tab({
       label: "Shop", href: "/shop", current: isShop,
-      icon: "M10 5a2 2 0 1 1 2 2v2l8.4 6.3a1.5 1.5 0 0 1-.9 2.7h-15a1.5 1.5 0 0 1-.9-2.7L12 9",
+      icon: ICONS.shop,
     }),
-    tab({ label: "Sell", href: "/seller", className: "tab-bar__item--sell", icon: "M12 5v14M5 12h14" }),
+    tab({ label: "Sell", href: "/seller", className: "tab-bar__item--sell", icon: ICONS.plus }),
     // notifications.js opens its panel from .notification-link and fills the
     // badge; the href is where the tap goes if that hasn't loaded yet.
     signedIn && tab({
       label: "Alerts", href: "/profile?tab=notification", className: "notification-link",
-      icon: "M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20.5a2.2 2.2 0 0 0 4 0",
+      icon: ICONS.bell,
       badge: '<span class="notification-badge" aria-label="Unread notifications">0</span>',
     }),
     tab({
       label: signedIn ? "Account" : "Log in", href: signedIn ? "/profile" : "/login", current: path === "/profile",
-      icon: "M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM4 21c0-4.4 3.6-7 8-7s8 2.6 8 7",
+      icon: ICONS.person,
     }),
   ].filter(Boolean).join("");
 };

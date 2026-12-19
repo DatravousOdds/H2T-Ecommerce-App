@@ -737,6 +737,10 @@ button.white {
   margin-right: 1rem;
 }
 
+.small-screen-nav li {
+  display: flex; /* no text baseline, so the icons line up */
+}
+
 .small-screen-nav .nav-link {
   color:  var(--nav-link-color) !important;
   text-decoration: none;
@@ -748,8 +752,16 @@ button.white {
   opacity: 0.8;
 }
 
-.small-screen-nav .nav-link i {
-  font-size: 1.5rem;
+/* Line icons shared by the small-screen header and the tab bar (tabBar.js). */
+.nav-icon {
+  display: block;
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .small-screen-nav .cart-link {
@@ -826,14 +838,9 @@ button.white {
     background: var(--color-button-primary);
   }
 
-  .tab-bar__icon svg {
+  .tab-bar .nav-icon {
     width: 24px;
     height: 24px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   .tab-bar .notification-badge {
@@ -859,9 +866,93 @@ button.white {
   /* The header is empty until the login check finishes. Holding its space
      stops the page jumping down when it fills in. */
   #header {
-    min-height: 80px;
+    min-height: 64px;
     background: var(--color-background-secondary);
     view-transition-name: site-header;
+  }
+
+  /* Phone header. #header in front so these beat the tablet rules further
+     down. Logo, QR, bag and menu are each a 44px tap target. */
+  #header .navbar {
+    height: 64px !important;
+    padding: 0 6px !important;
+  }
+
+  #header .search-section {
+    gap: 4px;
+  }
+
+  #header .search-section > a,
+  #header .qr-scan-btn,
+  #header .cart-link,
+  #header .menu-button {
+    display: grid !important;
+    place-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* The file has wide empty margins, so it is drawn larger than its box to
+     get a 34px mark, and nudged because the mark sits high in the file. */
+  #header .logo-img {
+    height: 52px;
+    max-width: none;
+    transform: translateY(2px);
+  }
+
+  #header .search-form {
+    flex: 1;
+    max-width: none;
+  }
+
+  #header .input-icon-wrapper {
+    max-width: none;
+    border-radius: 8px;
+  }
+
+  #header .input-icon-wrapper:focus-within {
+    box-shadow: 0 0 0 2px var(--color-text-secondary);
+  }
+
+  #header .search-input {
+    height: 44px;
+    padding: 0 44px 0 40px;
+    background: #222;
+    color: var(--color-text-secondary);
+    font-size: 16px; /* under 16px, iPhones zoom the page on focus */
+  }
+
+  #header .search-input::placeholder,
+  #header .input-icon-wrapper .icon-element,
+  #header .qr-scan-btn {
+    color: #b0b0b0;
+    opacity: 1;
+  }
+
+  #header .qr-scan-btn {
+    right: 0;
+  }
+
+  #header .small-screen-nav {
+    margin: 0;
+    padding: 0;
+  }
+
+  #header .cart-amount {
+    top: 3px;
+    right: 1px;
+  }
+
+  /* Nearly full width, so a name and photo fit, not just the search box's width. */
+  #header .search-results-panel {
+    position: fixed;
+    top: 72px;
+    left: 1rem;
+    right: 1rem;
+    width: auto;
   }
 
   /* Alerts and Account moved to the tab bar, so the top row keeps the bag.
@@ -3411,31 +3502,7 @@ footer .rights {
   }
 }
 
-/* Screen for smartphones */
-@media (max-width: 575.98px) {
-  .search-section {
-    gap: 0.5rem;
-  }
-
-  .search-form {
-    max-width: none;
-  }
-
-  .small-screen-nav {
-    padding-left: 0.5rem;
-    margin-right: 0;
-    gap: 0.75rem;
-  }
-
-  .logo-img {
-    height: 40px;
-  }
-}
-
 @media (max-width: 430px) {
-  /* New Navbar */
-  /* Mobile navbar styles for 390px width */
-
   /* Category Carousel */
   .category-carousel {
     overflow-x: auto;
@@ -3474,51 +3541,6 @@ footer .rights {
 
   
 
-  .navbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0.75rem 1rem;
-    background: #000000;
-    height: 60px;
-  }
-
-  /* Search section */
-  .search-section {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    flex-direction: row;
-    flex: 1;
-  }
-
-  .search-input {
-    width: 100%;
-    height: 40px;
-    padding: 8px 8px 8px 40px;
-    border-radius: 8px;
-    border: none;
-    background:  var(--color-background-primary);
-    font-size: 14px;
-  }
-
-  .search-input::placeholder {
-    color: #757575;
-  }
-
-  /* The trigger input has to stay narrow here to leave room for the cart
-     and menu icons, but the results panel doesn't -- it's an absolutely
-     positioned overlay, so breaking it out to a fixed viewport width
-     (instead of matching search-form's ~140px) is what actually gives
-     product name + image enough room on small screens. */
-  .search-results-panel {
-    position: fixed;
-    left: 1rem;
-    right: 1rem;
-    width: auto;
-    top: 68px;
-  }
-
   .search-button {
     position: absolute;
     left: 0.5rem;
@@ -3529,24 +3551,6 @@ footer .rights {
     border: none;
     cursor: pointer;
     padding: 5px;
-  }
-
-  /* Logo */
-  .logo-img {
-    height: 30px;
-    width: auto;
-  }
-
-  /* Menu button */
-  .menu-button {
-    display: flex;
-    border: none;
-    background: none;
-    color:  var(--color-text-secondary);
-    font-size: 24px;
-    padding: 5px;
-    margin-left: 0.5rem;
-    cursor: pointer;
   }
 
   /* Hide regular nav list on mobile */
