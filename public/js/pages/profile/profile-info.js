@@ -188,7 +188,6 @@ export function initProfileInfo() {
   }
 
   initEditSaveCancel();
-  initTabNavigation();
 }
 
 function initEditSaveCancel() {
@@ -392,36 +391,3 @@ function initEditSaveCancel() {
     });
   });
 }
-
-function activateTab(tabId) {
-  const tab = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-  const content = document.getElementById(tabId);
-  if (!tab || !content) return;
-
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.classList.remove("active");
-  });
-
-  document.querySelectorAll(".tab").forEach((c) => {
-    c.classList.remove("active");
-  });
-
-  tab.classList.add("active");
-  content.classList.add("active");
-
-  localStorage.setItem("activeTab", tabId);
-}
-
-function initTabNavigation() {
-  const allTabs = document.querySelectorAll(".tab-btn");
-
-  allTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      activateTab(tab.getAttribute("data-tab"));
-    });
-  });
-
-  // No ?tab= read here -- nav.js's handleTabs()/switchTabs() already does
-  // this deep-link on load for these same .tab-btn/.tab elements.
-}
-
