@@ -1,6 +1,7 @@
 "use strict";
 
 import { db, collection, getDocs } from "../../../api/firebase-client.js";
+import { escapeHtml } from "../../../core/escapeHtml.js";
 
 
 /**
@@ -24,16 +25,16 @@ function favoriteCardHTML(favorite) {
   const imageUrl = favorite.images?.[0]?.url || "/images/HypebeastBG.jpeg";
 
   return `
-    <div class="pro" role="listitem" data-listing-id="${favorite.id}">
+    <div class="pro" role="listitem" data-listing-id="${escapeHtml(favorite.id)}">
       <div class="product-image">
-        <div class="liked" data-remove-favorite="${favorite.id}">
+        <div class="liked" data-remove-favorite="${escapeHtml(favorite.id)}">
           <i class="fa-solid fa-heart"></i>
         </div>
-        <img src="${imageUrl}" class="image-custom" alt="${favorite.productName || ""}" />
+        <img src="${escapeHtml(imageUrl)}" class="image-custom" alt="${escapeHtml(favorite.productName || "")}" />
       </div>
       <div class="des">
         <div class="price-description">
-          <p class="product-name">${favorite.productName || "Untitled listing"}</p>
+          <p class="product-name">${escapeHtml(favorite.productName || "Untitled listing")}</p>
           <h5>$${Number(favorite.listingPrice || 0).toFixed(2)}</h5>
         </div>
       </div>

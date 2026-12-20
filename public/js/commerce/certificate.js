@@ -1,4 +1,5 @@
 import { checkUserStatus } from "../auth/auth.js";
+import { escapeHtml } from "../core/escapeHtml.js";
 
 const sessionParams = new URLSearchParams(window.location.search);
 const orderId = sessionParams.get("orderId");
@@ -12,7 +13,7 @@ function formatDate(timestampMs) {
 function displayError(message) {
     cardEl.innerHTML = `
         <div class="certificate-error">
-            <p>${message}</p>
+            <p>${escapeHtml(message)}</p>
         </div>
     `;
 }
@@ -23,13 +24,13 @@ function displayCertificate(data) {
         <h1 class="certificate-title">Certificate of Authenticity</h1>
         <p class="certificate-subtitle">Issued by the Hexxo Authentication Team</p>
 
-        <p class="certificate-item-name">${data.itemName}</p>
-        ${data.itemBrand ? `<p class="certificate-item-brand">${data.itemBrand}</p>` : ""}
+        <p class="certificate-item-name">${escapeHtml(data.itemName)}</p>
+        ${data.itemBrand ? `<p class="certificate-item-brand">${escapeHtml(data.itemBrand)}</p>` : ""}
 
         <dl class="certificate-fields">
             <div class="certificate-field">
                 <dt>Order ID</dt>
-                <dd>${data.orderId}</dd>
+                <dd>${escapeHtml(data.orderId)}</dd>
             </div>
             <div class="certificate-field">
                 <dt>Authenticated On</dt>

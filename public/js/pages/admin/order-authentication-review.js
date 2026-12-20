@@ -2,6 +2,7 @@
 
 import { checkUserStatus } from "../../auth/auth.js";
 import { auth } from "../../api/firebase-client.js";
+import { escapeHtml } from "../../core/escapeHtml.js";
 
 const listEl = document.getElementById("review-list");
 const guardEl = document.getElementById("not-authorized");
@@ -20,11 +21,11 @@ function formatSubmittedDate(item) {
 
 function reviewCard(item) {
   const images = item.photoUrls
-    .map((url, index) => `<img src="${url}" alt="Authentication photo" data-image-index="${index}" />`)
+    .map((url, index) => `<img src="${escapeHtml(url)}" alt="Authentication photo" data-image-index="${index}" />`)
     .join("");
 
   return `
-    <article class="review-card" data-order-id="${item.orderId}">
+    <article class="review-card" data-order-id="${escapeHtml(item.orderId)}">
       <div class="review-card-header">
         <div class="review-card-heading">
           <h3>#${item.orderId.slice(-8)}</h3>
@@ -32,7 +33,7 @@ function reviewCard(item) {
         </div>
         <span class="status-badge status-submitted">submitted</span>
       </div>
-      <p class="default-paragraph"><strong>${item.itemName}</strong>${item.itemBrand ? ` (${item.itemBrand})` : ""} &mdash; $${item.subtotal}</p>
+      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong>${item.itemBrand ? ` (${escapeHtml(item.itemBrand)})` : ""} &mdash; $${item.subtotal}</p>
       <div class="review-images">${images}</div>
       <textarea class="review-notes" placeholder="Notes (required if failing)"></textarea>
       <div class="review-actions">

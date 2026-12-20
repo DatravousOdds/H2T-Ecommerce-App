@@ -2,6 +2,7 @@
 
 import { checkUserStatus } from "../../auth/auth.js";
 import { auth } from "../../api/firebase-client.js";
+import { escapeHtml } from "../../core/escapeHtml.js";
 
 const listEl = document.getElementById("review-list");
 const disputesListEl = document.getElementById("disputes-list");
@@ -40,12 +41,6 @@ const CARRIER_TRACKING_URL_BUILDERS = {
   fedex_walleted: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}`,
 };
 
-// Carrier status (ShipStation), item names and self-ship tracking numbers
-// (sellers) aren't ours -- escaped before they go into innerHTML.
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => (
-  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
-));
-
 function trackingInfoHTML(item) {
   if (!item.trackingNumber) return "";
 
@@ -59,7 +54,7 @@ function trackingInfoHTML(item) {
 
 function reviewCard(item) {
   const images = item.photoUrls
-    .map((url, index) => `<img src="${url}" alt="Delivery confirmation photo" data-image-index="${index}" />`)
+    .map((url, index) => `<img src="${escapeHtml(url)}" alt="Delivery confirmation photo" data-image-index="${index}" />`)
     .join("");
 
   return `
@@ -71,10 +66,10 @@ function reviewCard(item) {
         </div>
         <span class="status-badge status-submitted">submitted</span>
       </div>
-      <p class="default-paragraph"><strong>${item.itemName}</strong> &mdash; Buyer: ${item.buyerEmail || item.buyerId}</p>
+      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; Buyer: ${escapeHtml(item.buyerEmail || item.buyerId)}</p>
       ${trackingInfoHTML(item)}
       <div class="delivery-confirmation-rating">${ratingStars(item.rating)}</div>
-      ${item.comment ? `<p class="default-paragraph">"${item.comment}"</p>` : ""}
+      ${item.comment ? `<p class="default-paragraph">"${escapeHtml(item.comment)}"</p>` : ""}
       <div class="review-images">${images}</div>
       <div class="review-actions">
         <button type="button" class="approve-btn" data-action="approve">Approve</button>
@@ -107,7 +102,7 @@ function renderConfirmations(items) {
 
 function disputeCard(item) {
   const images = item.photoUrls
-    .map((url, index) => `<img src="${url}" alt="Dispute photo" data-image-index="${index}" />`)
+    .map((url, index) => `<img src="${escapeHtml(url)}" alt="Dispute photo" data-image-index="${index}" />`)
     .join("");
 
   return `
@@ -119,9 +114,9 @@ function disputeCard(item) {
         </div>
         <span class="status-badge status-disputed">disputed</span>
       </div>
-      <p class="default-paragraph"><strong>${item.itemName}</strong> &mdash; Buyer: ${item.buyerEmail || item.buyerId} &mdash; $${item.saleAmount}</p>
+      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; Buyer: ${escapeHtml(item.buyerEmail || item.buyerId)} &mdash; $${item.saleAmount}</p>
       ${trackingInfoHTML(item)}
-      <p class="default-paragraph">"${item.comment}"</p>
+      <p class="default-paragraph">"${escapeHtml(item.comment)}"</p>
       <div class="review-images">${images}</div>
       <div class="dispute-return-shipping-field">
         <label for="return-shipping-cost-${item.orderId}">Return shipping cost (only used if upheld)</label>
@@ -218,8 +213,8 @@ function failedPayoutCard(item) {
         </div>
         <span class="status-badge status-failed">failed</span>
       </div>
-      <p class="default-paragraph"><strong>${item.itemName}</strong> &mdash; $${item.amount}</p>
-      <p class="default-paragraph">Reason: ${item.payoutHoldReason}${item.lastError ? ` (${item.lastError})` : ""}</p>
+      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; $${item.amount}</p>
+      <p class="default-paragraph">Reason: ${escapeHtml(item.payoutHoldReason)}${item.lastError ? ` (${escapeHtml(item.lastError)})` : ""}</p>
       <div class="review-actions">
         <button type="button" class="approve-btn" data-action="retry">Retry Payout</button>
       </div>

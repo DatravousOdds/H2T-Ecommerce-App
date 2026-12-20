@@ -1,5 +1,6 @@
 import { db, doc, getDoc, auth, getStorage, ref, uploadString, getDownloadURL } from '../api/firebase-client.js';
 import { formatFirebaseDate, getUserProfile } from '../core/global.js';
+import { escapeHtml } from '../core/escapeHtml.js';
 
 const storage = getStorage();
 const urlParams = new URLSearchParams(window.location.search);
@@ -50,25 +51,25 @@ const authTemplates = {
         const details = data.productDetails?.details || {};
 
         return `<div class="image-wrapper">
-            <img src="${primaryImage?.url || ''}" alt="${details.Brand || 'Submitted item'}">
+            <img src="${escapeHtml(primaryImage?.url || '')}" alt="${escapeHtml(details.Brand || 'Submitted item')}">
         </div>
         <div class="prod-details">
             <p class="details-title">ITEM</p>
             <div class="prod-specs">
-                <p>${details.Brand || '--'}</p>
+                <p>${escapeHtml(details.Brand || '--')}</p>
                 <div>
-                    <p class="prod-size">Size ${details.Size || '--'}</p>
-                    <p class="color">${details.Color || '--'}</p>
+                    <p class="prod-size">Size ${escapeHtml(details.Size || '--')}</p>
+                    <p class="color">${escapeHtml(details.Color || '--')}</p>
                 </div>
             </div>
             <div class="auth-info">
                 <div class="submitted-by">
                     <div class="auth-label">Submitted by</div>
-                    <div class="auth-value">@${sellerProfile?.username || "unknown"}</div>
+                    <div class="auth-value">@${escapeHtml(sellerProfile?.username || "unknown")}</div>
                 </div>
                 <div class="auth-tier">
                     <div class="auth-label">Authenticator</div>
-                    <div class="auth-value">${data.tierSelection.type}</div>
+                    <div class="auth-value">${escapeHtml(data.tierSelection.type)}</div>
                 </div>
                 <div class="turnaround-time">
                     <div class="auth-label">Turnaround</div>
@@ -87,14 +88,14 @@ const authTemplates = {
         const commentsBlock = data.reviewerNotes
             ? `<div class="auth-wrapper" id="authComments">
                     <h2 class="auth-header">Comments</h2>
-                    <p>${data.reviewerNotes}</p>
+                    <p>${escapeHtml(data.reviewerNotes)}</p>
                 </div>`
             : "";
 
         const photos = (data.images || [])
             .map((image, i) => `
                 <div class="img-wrapper">
-                    <img src="${image.url}" alt="Submitted photo ${i + 1} of ${data.details?.Brand || "item"}">
+                    <img src="${escapeHtml(image.url)}" alt="Submitted photo ${i + 1} of ${escapeHtml(data.details?.Brand || "item")}">
                 </div>`)
             .join("");
 
@@ -186,7 +187,7 @@ function populateCertificate(data, sellerProfile) {
 
     const certPhotos = document.getElementById('certPhotos');
     certPhotos.innerHTML = (data.images || [])
-        .map((image, i) => `<img src="${image.url}" alt="Item photo ${i + 1}">`)
+        .map((image, i) => `<img src="${escapeHtml(image.url)}" alt="Item photo ${i + 1}">`)
         .join('');
 }
 

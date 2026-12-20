@@ -1,5 +1,6 @@
 import { removeFromCart, calculateSubtotal, decrementCartCount, getCartItems } from "../core/global.js";
 import { checkUserStatus } from "../auth/auth.js";
+import { escapeHtml, safeIcon } from "../core/escapeHtml.js";
 
 // var, not let: on iOS Safari, Firebase's onAuthStateChanged callback (routed
 // through IndexedDB persistence) can resolve and call back into this module
@@ -8,20 +9,20 @@ import { checkUserStatus } from "../auth/auth.js";
 var currentUser = null;
 
 const cartTemplate = (item) => 
-`<div class="cart-item" data-id="${currentUser ? item.id : item.listingId}">
+`<div class="cart-item" data-id="${escapeHtml(currentUser ? item.id : item.listingId)}">
         <div class="seller-profile">
-          <img src="${item.sellerPicture || '/images/default-avatar.svg'}" alt="" class="seller-profile-picture">
+          <img src="${escapeHtml(item.sellerPicture || '/images/default-avatar.svg')}" alt="" class="seller-profile-picture">
           <a href="#" class="seller-name">
-            <span>${item.sellerName}</span>
+            <span>${escapeHtml(item.sellerName)}</span>
           </a>
         </div>
         <div class="product-info-wrapper">
-          <img src="${item.image}" />
+          <img src="${escapeHtml(item.image)}" />
         <div class="cart-item-info">
           <div class="cart-product-info">
-            <p class="cart-item-brand">${item.brand}</p>
-            <p class="cart-item-name">${item.productName}</p>
-            <p class="cart-item-size">Size: ${item.size}</p>
+            <p class="cart-item-brand">${escapeHtml(item.brand)}</p>
+            <p class="cart-item-name">${escapeHtml(item.productName)}</p>
+            <p class="cart-item-size">Size: ${escapeHtml(item.size)}</p>
             <p class="cart-item-price">$${item.listingPrice.toFixed(2)}</p>
           </div>
           
@@ -34,14 +35,14 @@ const cartTemplate = (item) =>
 </div>`;
 
 const authTemplate = (item) =>
-`<div class="cart-item cart-item--auth" data-id="${currentUser ? item.id : item.authRequestId}">
+`<div class="cart-item cart-item--auth" data-id="${escapeHtml(currentUser ? item.id : item.authRequestId)}">
         <div class="product-info-wrapper">
-          <img src="${item.primaryImage}" />
+          <img src="${escapeHtml(item.primaryImage)}" />
         <div class="cart-item-info">
           <div class="cart-product-info">
-            <p class="cart-item-brand">${item.category}</p>
-            <p class="cart-item-name">${item.productName}</p>
-            <p class="cart-item-tier">${item.tier?.icon ?? ''} ${item.tier?.name ?? ''} Tier</p>
+            <p class="cart-item-brand">${escapeHtml(item.category)}</p>
+            <p class="cart-item-name">${escapeHtml(item.productName)}</p>
+            <p class="cart-item-tier">${safeIcon(item.tier?.icon)} ${escapeHtml(item.tier?.name ?? '')} Tier</p>
             <p class="cart-item-price">$${item.cost.toFixed(2)}</p>
           </div>
         </div>

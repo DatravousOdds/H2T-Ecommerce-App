@@ -1,5 +1,6 @@
 import { checkUserStatus } from "../auth/auth.js";
 import { formatFirebaseDate } from "../core/global.js";
+import { escapeHtml, safeIcon } from "../core/escapeHtml.js";
 const sessionParams = new URLSearchParams(window.location.search);
 const paymentIntent =  sessionParams.get("payment_intent");
 const redirectStatus = sessionParams.get("redirect_status");
@@ -112,7 +113,7 @@ function displayAuthConfirmation(item, cardDetails) {
                         <hr>
                         <div class="details">
                             <dt id="orderDate">Request Id:</dt>
-                            <dd id="orderId">${item.authRequestId}</dd>
+                            <dd id="orderId">${escapeHtml(item.authRequestId)}</dd>
                         </div>
                     </div>
                 </div>
@@ -135,12 +136,12 @@ function displayAuthConfirmation(item, cardDetails) {
                     <div class="order-summary">
                         <div class="order-item">
                             <div class="product-info-wrapper">
-                                <img src="${item.primaryImage}" alt="Product image" />
+                                <img src="${escapeHtml(item.primaryImage)}" alt="Product image" />
 
                                 <div class="cart-product-info">
-                                    <p class="cart-item-brand">${item.category}</p>
-                                    <p class="cart-item-name">${item.productName}</p>
-                                    <p class="cart-item-size">${item.tier?.icon || ''} ${item.tier?.name || ''} Tier</p>
+                                    <p class="cart-item-brand">${escapeHtml(item.category)}</p>
+                                    <p class="cart-item-name">${escapeHtml(item.productName)}</p>
+                                    <p class="cart-item-size">${safeIcon(item.tier?.icon)} ${escapeHtml(item.tier?.name || '')} Tier</p>
                                 </div>
 
                             </div>
@@ -201,7 +202,7 @@ function displayOrderConfirmation(orderData) {
                     <h2 class="detail-header"><i class="fa-solid fa-circle-check"></i> Your order was placed!</h2>
                     <div class="" id="orderDetails">
                         <div class="order-content">
-                            <strong><p>An order confirmation. will be sent to <span class="email">${orderData.buyerEmail}</span></p></strong>
+                            <strong><p>An order confirmation. will be sent to <span class="email">${escapeHtml(orderData.buyerEmail)}</span></p></strong>
                             ${orderData.fulfillmentStatus === 'pending_authentication'
                                 ? `<strong><p>This item will be authenticated before it ships -- we'll notify you once the review is complete.</p></strong>`
                                 : `<strong><p>We will update order with tracking number once it has been shipped by seller</p></strong>`
@@ -214,7 +215,7 @@ function displayOrderConfirmation(orderData) {
                         </div>
                         <div class="details">
                             <dt id="">Order Id:</dt>
-                            <dd id="orderId">${orderData.id}</dd>
+                            <dd id="orderId">${escapeHtml(orderData.id)}</dd>
                         </div>
                     </div>
                 </div>
@@ -227,7 +228,7 @@ function displayOrderConfirmation(orderData) {
                         
                         <div class="details">
                             <dt>Shipping To:</dt>
-                            <dd id="toAddress">${formatBuyerShippingAddress(user)}</dd>
+                            <dd id="toAddress">${escapeHtml(formatBuyerShippingAddress(user))}</dd>
                         </div>
                         <hr>
                         <div class="details">
@@ -257,12 +258,12 @@ function displayOrderConfirmation(orderData) {
                     <div class="order-summary">
                         <div class="order-item">
                             <div class="product-info-wrapper">
-                                <img src="${orderData.item.image}" alt="Product image" />
+                                <img src="${escapeHtml(orderData.item.image)}" alt="Product image" />
                             
                                 <div class="cart-product-info">
-                                    <p class="cart-item-brand">${orderData.item.brand}</p>
-                                    <p class="cart-item-name">${orderData.item.name}</p>
-                                    <p class="cart-item-size">Size: ${orderData.item.size}</p>
+                                    <p class="cart-item-brand">${escapeHtml(orderData.item.brand)}</p>
+                                    <p class="cart-item-name">${escapeHtml(orderData.item.name)}</p>
+                                    <p class="cart-item-size">Size: ${escapeHtml(orderData.item.size)}</p>
                                     <p class="cart-item-price">$${orderData.item.originalPrice}</p>
                                 </div>
                             
@@ -272,9 +273,9 @@ function displayOrderConfirmation(orderData) {
                             <div class="seller-profile">
                                 <p>SOLD BY</p>
                                 <div class="sell-info">
-                                    <img src="${item.sellerPicture}" alt="" class="seller-profile-picture">
+                                    <img src="${escapeHtml(item.sellerPicture)}" alt="" class="seller-profile-picture">
                                     <a href="#" class="seller-name">
-                                        <span>${item.sellerName}</span>
+                                        <span>${escapeHtml(item.sellerName)}</span>
                                     </a>
                                 </div>
                                 
@@ -317,7 +318,7 @@ function displayOrderConfirmation(orderData) {
                 </div>
                 <div class="cta-buttons">
                         <button type="button" onclick="window.print()" class="printOrderBtn">Print receipt</button>
-                        <button type="button" onclick="window.location.href='/track-order?orderId=${orderData.id}'">Track order</button>
+                        <button type="button" onclick="window.location.href='/track-order?orderId=${encodeURIComponent(orderData.id)}'">Track order</button>
                 </div>
             </div>
     `

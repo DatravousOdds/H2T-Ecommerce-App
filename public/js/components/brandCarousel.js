@@ -8,6 +8,7 @@
 import { fetchUpcomingBrands } from "../core/upcomingBrands.js";
 import { POPULAR_BRANDS } from "../core/popularBrands.js";
 import { brandLogoUrl } from "../core/brandLogos.js";
+import { escapeHtml } from "../core/escapeHtml.js";
 
 // Home carousels show at most this many brand cards, then an end card that
 // links to the full list. Applied at render rather than in the data, because
@@ -20,11 +21,6 @@ function slugify(name) {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 }
 
-function escapeHtml(value) {
-  const div = document.createElement("div");
-  div.textContent = value;
-  return div.innerHTML;
-}
 
 function brandHref(name) {
   return `/shop/?brand=${encodeURIComponent(slugify(name))}`;

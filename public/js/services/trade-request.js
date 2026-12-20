@@ -1,6 +1,7 @@
 
 import { db, doc, getDoc, getDocs, collection, query, where } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
+import { escapeHtml } from '../core/escapeHtml.js';
 
 
 let yourSelectedItems = [];
@@ -338,26 +339,26 @@ function displaySelectedUser(user) {
         <div class="user-avatar">
               <img
                 src="/images/default-avatar.svg" 
-                alt=${username}
+                alt="${escapeHtml(username)}"
                 width="60"
                 height="60"
               >
         </div>
         <div class="user-stats">
             <div class="user-id">
-              <h3 class="user-name">${username}</h3>
+              <h3 class="user-name">${escapeHtml(username)}</h3>
               <span class="verified-badge" title="Verified user">
                 ${isVerified ? '<i class="fa-solid fa-circle-check"></i>' : ""} 
               </span>
-              <span class="user-at">@${username}</span>
+              <span class="user-at">@${escapeHtml(username)}</span>
             </div>
             <div class="user-info">
               <div class="rating" title="Average rating">
                 <i class="fa-solid fa-star" aria-hidden="true"></i>
-                <span>${rating}</span>
+                <span>${escapeHtml(rating)}</span>
               </div>
               <div class="user-trades">
-                <p>${totalTrades} trades</p>
+                <p>${escapeHtml(totalTrades)} trades</p>
               </div>
               <div class="user-start-date">
                 <p>Since ${joinYear}</p>
@@ -399,19 +400,19 @@ function displayYourInventory(items) {
     card.innerHTML = `
     <div class="item-image-container">
       <img
-        src="${item.images[0]}"
-        alt="${item.productName}"
+        src="${escapeHtml(item.images[0])}"
+        alt="${escapeHtml(item.productName)}"
         width="100px"
         height="100px"
         class="item-image"
       />
       </div>
       <div class="available-item-info">
-        <h3 class="item-name">${item.productName}</h3>
-        <p class="item-sku">${item.productSku}</p>
-        <p class="item-size">Size: ${item.size}</p>
-        <p class="item-value">Value: $${item.estimatedValue}</p>
-        <p class="item-condition">Condition: ${item.condition}</p>
+        <h3 class="item-name">${escapeHtml(item.productName)}</h3>
+        <p class="item-sku">${escapeHtml(item.productSku)}</p>
+        <p class="item-size">Size: ${escapeHtml(item.size)}</p>
+        <p class="item-value">Value: $${escapeHtml(item.estimatedValue)}</p>
+        <p class="item-condition">Condition: ${escapeHtml(item.condition)}</p>
         <p class="item-box"><i class="fa-solid fa-check"></i> Original Box Included</p>
         <div class="item-auth">
           <i class="fa-solid fa-circle-check"></i>
@@ -450,19 +451,19 @@ function displayTheirInventory(items) {
     card.innerHTML = `
     <div class="item-image-container">
       <img
-        src="${item.images[0]}"
-        alt="${item.productName}"
+        src="${escapeHtml(item.images[0])}"
+        alt="${escapeHtml(item.productName)}"
         width="100px"
         height="100px"
         class="item-image"
       />
       </div>
       <div class="available-item-info">
-        <h3 class="item-name">${item.productName}</h3>
-        <p class="item-sku">${item.productSku}</p>
-        <p class="item-size">Size: ${item.size}</p>
-        <p class="item-value">Value: $${item.estimatedValue}</p>
-        <p class="item-condition">Condition: ${item.condition}</p>
+        <h3 class="item-name">${escapeHtml(item.productName)}</h3>
+        <p class="item-sku">${escapeHtml(item.productSku)}</p>
+        <p class="item-size">Size: ${escapeHtml(item.size)}</p>
+        <p class="item-value">Value: $${escapeHtml(item.estimatedValue)}</p>
+        <p class="item-condition">Condition: ${escapeHtml(item.condition)}</p>
         <p class="item-box"><i class="fa-solid fa-check"></i> Original Box Included</p>
         <div class="item-auth">
           <i class="fa-solid fa-circle-check"></i>

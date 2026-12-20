@@ -3,6 +3,7 @@ import { checkUserStatus } from '../auth/auth.js';
 import { loadProducts, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
+import { escapeHtml } from '../core/escapeHtml.js';
 
 initCartDrawer();
 
@@ -26,8 +27,8 @@ const loadMoreBtn = document.getElementById("loadMoreBtn");
 
 const releasesProductTemplate = (data) => {
   const releaseDateMarkup = (data.releaseMonth && data.releaseDay)
-    ? `<div class="release-month">${data.releaseMonth}</div>
-       <div class="release-day">${data.releaseDay}</div>`
+    ? `<div class="release-month">${escapeHtml(data.releaseMonth)}</div>
+       <div class="release-day">${escapeHtml(data.releaseDay)}</div>`
     : `<div class="release-coming-soon">Coming Soon</div>`;
 
   return `
@@ -39,7 +40,7 @@ const releasesProductTemplate = (data) => {
       </div>
 
       <img
-        src="${data.images[0].url}"
+        src="${escapeHtml(data.images[0].url)}"
         class="image-custom"
         alt=""
         loading="lazy"
@@ -50,7 +51,7 @@ const releasesProductTemplate = (data) => {
     <!-- product details -->
     <div class="des">
       <p class="product-name">
-        ${data.productName}
+        ${escapeHtml(data.productName)}
       </p>
     </div>
     <!-- product details -->

@@ -1435,8 +1435,8 @@ function displayReviewData(data) {
     <div class="item-details">
       ${Object.entries(data.productDetails.details).map(([key,value]) => `
         <div class="detail-row">
-          <div class="item-label">${key}</div>
-          <div class="item-value">${value}</div>
+          <div class="item-label">${escapeHtml(key)}</div>
+          <div class="item-value">${escapeHtml(value)}</div>
         </div>
         `
         ).join('')}

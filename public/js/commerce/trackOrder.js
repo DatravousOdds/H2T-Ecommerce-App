@@ -1,5 +1,6 @@
 import { checkUserStatus } from '../auth/auth.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
+import { escapeHtml } from '../core/escapeHtml.js';
 
 initCartDrawer();
 
@@ -181,27 +182,27 @@ function buildOrderSummaryHTML(order, sellerProfile) {
         ? `
             <div class="tracking-row">
                 <i class="fa-solid fa-truck"></i>
-                <span>Tracking Number: <strong>${order.trackingNumber}</strong></span>
+                <span>Tracking Number: <strong>${escapeHtml(order.trackingNumber)}</strong></span>
             </div>
-            ${order.shippingCarrier ? `<div>Shipping Carrier: ${formatCarrierName(order.shippingCarrier)}</div>` : ''}
+            ${order.shippingCarrier ? `<div>Shipping Carrier: ${escapeHtml(formatCarrierName(order.shippingCarrier))}</div>` : ''}
             ${buildCarrierTrackingHTML(order)}
         `
         : `<div class="tracking-row"><i class="fa-solid fa-truck"></i><span>Not yet shipped</span></div>`;
 
     return `
         <div class="product-info-wrapper">
-            <img src="${image}" alt="${item.name || 'Item'}" />
+            <img src="${escapeHtml(image)}" alt="${escapeHtml(item.name || 'Item')}" />
             <div class="product-info">
-                <p class="product-name">${item.name || 'Item'}</p>
-                ${item.size ? `<p class="product-meta">Size: ${item.size}</p>` : ''}
+                <p class="product-name">${escapeHtml(item.name || 'Item')}</p>
+                ${item.size ? `<p class="product-meta">Size: ${escapeHtml(item.size)}</p>` : ''}
                 <p class="product-price">$${formatItemPrice(order)}</p>
             </div>
         </div>
 
-        <a class="seller-profile" href="/sellerProfile?id=${order.sellerId}">
-            <img class="seller-profile-picture" src="${sellerProfile.profileImage || '/images/default-avatar.svg'}" alt="" />
+        <a class="seller-profile" href="/sellerProfile?id=${encodeURIComponent(order.sellerId)}">
+            <img class="seller-profile-picture" src="${escapeHtml(sellerProfile.profileImage || '/images/default-avatar.svg')}" alt="" />
             <div>
-                <p class="seller-name">@${sellerProfile.username || 'Seller'}</p>
+                <p class="seller-name">@${escapeHtml(sellerProfile.username || 'Seller')}</p>
                 ${ratingHTML}
             </div>
         </a>
@@ -211,12 +212,6 @@ function buildOrderSummaryHTML(order, sellerProfile) {
         </div>
     `;
 }
-
-// Everything below comes from the carrier via ShipStation, not from us --
-// escaped before it goes into innerHTML.
-const escapeHtml = (value) => String(value).replace(/[&<>"']/g, ch => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-));
 
 // Live carrier status written onto prepaid-label orders by
 // /webhooks/shipstation (trackingStatusDescription, estimatedDeliveryDate,
