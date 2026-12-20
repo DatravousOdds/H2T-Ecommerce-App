@@ -1,5 +1,5 @@
 .content-header {
-  margin: 1rem 2rem;
+  margin: 1rem 24px;
 }
 
 .review-list {
@@ -103,7 +103,7 @@
 }
 
 .review-empty h2 {
-  margin: 8px 0 4px;
+  padding: 8px 0 4px;
   font-size: var(--fs-h4);
   color: var(--color-text-primary);
 }
@@ -152,6 +152,13 @@
   width: 220px;
 }
 
+/* The browser's own arrow ignores padding and sits against the border */
+.review-toolbar select {
+  appearance: none;
+  padding-right: 36px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23070707' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center;
+}
+
 /* forms.css removes the focus outline globally, so show focus on the border */
 .review-toolbar input[type="search"]:focus,
 .review-toolbar select:focus,
@@ -160,7 +167,7 @@
 }
 
 .review-no-match {
-  margin: 0 0 12px;
+  padding-bottom: 12px;
   color: #6b7280;
 }
 
@@ -407,7 +414,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 0 0 8px;
+  padding-bottom: 8px;
   font-size: 1.25rem;
 }
 
@@ -418,10 +425,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Padding, not margin: global.css sets margin: 0 !important on every heading */
 .review-panel-section h3,
 .review-panel-section label {
   display: block;
-  margin: 0 0 8px;
+  padding-bottom: 8px;
   font-size: 0.8125rem;
   font-weight: 600;
   color: #6b7280;
