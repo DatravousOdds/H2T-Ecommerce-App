@@ -1,10 +1,11 @@
 // Account page on phones: a list of every section, or one section with a link
 // back to the list. The address decides which, so the phone's Back button,
 // refresh and links like /profile?tab=purchases all work. Larger screens keep
-// the list beside the section (styles in css/pages/accountList.css).
+// the list beside the section (styles in css/pages/accountList.css), but the
+// address still follows, because turning a phone sideways makes it a larger screen.
 //
-// No imports, and loaded with blocking="render" like tabBar.js: nav.js also
-// opens the section in the address, but only after the login check.
+// No imports, and loaded with blocking="render" like tabBar.js, so the right
+// section is in the first paint instead of waiting for the login check.
 
 const page = document.querySelector(".nav-wrapper");
 const backLink = page.querySelector(".account-back");
@@ -45,9 +46,9 @@ page.querySelector("#left-nav-wrapper").addEventListener("click", (e) => {
   if (!section || newTab(e)) return;
   e.preventDefault();
 
-  if (phone.matches && section !== sectionInAddress()) {
+  if (section !== sectionInAddress()) {
     const url = `/profile?tab=${section.dataset.tab}`;
-    if (isList()) history.pushState({ fromList: true }, "", url);
+    if (phone.matches && isList()) history.pushState({ fromList: true }, "", url);
     else history.replaceState(history.state, "", url);
   }
 
@@ -73,24 +74,24 @@ document.addEventListener("click", (e) => {
 });
 
 addEventListener("popstate", () => {
-  if (!phone.matches) return;
   const section = sectionInAddress();
   // A plain "#" link inside a section also lands here, with nothing to change.
   if (section && !isList() && section.classList.contains("active")) return;
   // A click, not show(), so admin.js still loads its numbers on first open.
   if (section) section.click();
-  else showList();
+  else if (phone.matches) showList();
+  else show(null);
 });
 
 // The photo and name at the top of the list.
 export const showAccountOwner = ({ firstName, lastName, username, profileImage }) => {
   const name = [firstName, lastName].filter(Boolean).join(" ") || (username && `@${username}`);
-  if (name) page.querySelector(".account-name").textContent = name;
+  page.querySelector(".account-name").textContent = name || "My profile";
   page.querySelector(".account-photo").src = profileImage || "/images/default-avatar.svg";
 };
 
 show(sectionInAddress());
 
-// auth.js keeps the profile here after the first load, and logout clears it.
-const savedProfile = Object.keys(sessionStorage).find((key) => key.startsWith("profile_"));
-if (savedProfile) showAccountOwner(JSON.parse(sessionStorage.getItem(savedProfile)));
+// auth.js saves both. A tab can hold profiles from more than one person.
+const savedProfile = sessionStorage.getItem(`profile_${localStorage.getItem("userId")}`);
+if (savedProfile) showAccountOwner(JSON.parse(savedProfile));

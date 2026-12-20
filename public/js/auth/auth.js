@@ -33,6 +33,10 @@ var authCheckPromise = null;
 // Fetch user profile with caching
 const fetchUserProfile = async (user) => {
   try {
+    // Which saved profile is the current one, for accountList.js. In localStorage
+    // because logging out in one tab has to count in every tab.
+    localStorage.setItem("userId", user.uid);
+
     // Check sessionStorage first
     const cachedProfile = sessionStorage.getItem(`profile_${user.uid}`);
     if (cachedProfile) {
@@ -116,6 +120,7 @@ export function checkUserStatus() {
         } else {
           // console.log("No user authenticated");
           cachedUser = false;
+          localStorage.removeItem("userId");
           resolve(null);
         }
 

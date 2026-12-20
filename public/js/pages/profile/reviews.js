@@ -146,7 +146,8 @@ export function initReviews() {
     }
   });
 
-  seeAllReviewsBtn?.addEventListener("click", () => {
+  seeAllReviewsBtn?.addEventListener("click", (e) => {
+    e.preventDefault();
     reviewModal.style.display = "flex";
     document.body.style.overflow = "hidden";
   });

@@ -5,47 +5,6 @@ import { setupSearch } from "../pages/search.js";
 import { setupNotifications } from "../pages/notifications.js";
 import { setupQrScanner } from "./qrScanner.js";
 
-// Function to handle tabs submenu navigation
-const handleTabs = () => {
-  const tabBtns = document.querySelectorAll(".tab-btn");
-  const tabs = document.querySelectorAll(".tab");
-
-  if (!tabs.length || !tabBtns.length) {
-    console.log("Tab elements not found");
-    return { switchTabs: () => {}, hasTabs: false };
-  }
-
-  const switchTabs = (tabId) => {
-    if (!tabId) {
-      console.log(`${tabId} not found`);
-      return;
-    }
-
-    const targetTab = document.getElementById(tabId);
-    const targetBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-
-    if (!targetTab || !targetBtn) {
-      console.warn(`Tab elements for ${tabId} not found`);
-      return;
-    }
-
-    tabs.forEach((t) => t?.classList.remove("active"));
-    tabBtns.forEach((btn) => btn?.classList.remove("active"));
-
-    targetTab.classList.add("active");
-    targetBtn.classList.add("active");
-  };
-
-  tabBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tab = btn.getAttribute("data-tab");
-      if (tab) switchTabs(tab);
-    });
-  });
-
-  return { switchTabs, hasTabs: true };
-};
-
 // ============================================
 // SHARED NAV STRUCTURE - Used by both states
 // ============================================
@@ -634,40 +593,19 @@ const setupEventListeners = (nav) => {
     });
   });
 
-  // Tab navigation
-  try {
-    const { switchTabs, hasTabs } = handleTabs();
+  nav.querySelectorAll(".submenu a").forEach((link) => {
+    link.addEventListener("click", (e) => {
+      // On the Account page, switch sections without a reload (see
+      // accountList.js). Everywhere else the link's own address does the work.
+      const section = document.querySelector(`.tab-btn[data-tab="${link.dataset.section}"]`);
+      if (section) {
+        e.preventDefault();
+        section.click();
+      }
 
-    // The account dropdown/submenu links to /profile?tab=<id> so it works
-    // as a real navigation from any page. On profile.html itself,
-    // handleTabs() finds the tab elements and this activates the
-    // requested one; on every other page it's a harmless no-op.
-    const requestedTab = new URLSearchParams(window.location.search).get("tab");
-    if (requestedTab) switchTabs(requestedTab);
-
-    const submenuLinks = nav.querySelectorAll(".submenu a") || [];
-
-    submenuLinks.forEach((link) => {
-      link.addEventListener("click", (e) => {
-        const section = link.getAttribute("data-section");
-
-        // Only intercept when tabs already exist on this page (i.e. we're
-        // already on profile.html) -- switch instantly instead of forcing
-        // a reload. Everywhere else, don't preventDefault: let the link's
-        // real href (e.g. /profile?tab=selling from another page, or
-        // /mens, /women, etc.) navigate normally.
-        if (section && hasTabs) {
-          e.preventDefault();
-          // The button's own click, so phones also leave the section list.
-          document.querySelector(`.tab-btn[data-tab="${section}"]`)?.click();
-        }
-
-        setMenuOpen(false);
-      });
+      setMenuOpen(false);
     });
-  } catch (error) {
-    console.error("Error setting up tab navigation:", error);
-  }
+  });
 };
 
 
