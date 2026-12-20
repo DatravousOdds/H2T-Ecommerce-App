@@ -2276,7 +2276,13 @@ button:disabled {
   background-color: #F2F2F2;
 }
 .lf-wrapper li a {
-  padding: 10px 20px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 0 10px 20px;
+  color: inherit;
+  text-decoration: none;
 }
 
 .profile-section {
@@ -8252,33 +8258,6 @@ details h3 {
     flex-direction: column;
   }
 
-  #left-navigation {
-    width: 100%;
-  }
-
-  #left-nav-wrapper {
-    width: 100%;
-    height: auto;
-    padding: 0.5rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  #left-nav-wrapper::-webkit-scrollbar {
-    display: none;
-  }
-
-  #left-nav-wrapper .tabs {
-    display: flex;
-    gap: 0.5rem;
-  }
-
-  .lf-wrapper li {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
   .profile-section {
     flex-direction: column;
     max-width: 100%;
@@ -10152,33 +10131,6 @@ input:checked + .slider:before {
     flex-direction: column;
   }
 
-  #left-navigation {
-    width: 100%;
-  }
-
-  #left-nav-wrapper {
-    width: 100%;
-    height: auto;
-    padding: 0.5rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  #left-nav-wrapper::-webkit-scrollbar {
-    display: none;
-  }
-
-  #left-nav-wrapper .tabs {
-    display: flex;
-    gap: 0.5rem;
-  }
-
-  .lf-wrapper li {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
   .profile-section {
     flex-direction: column;
     max-width: 100%;
@@ -10414,6 +10366,10 @@ input:checked + .slider:before {
   }
 
   .lf-wrapper li a {
+    min-height: 49px;
+  }
+
+  .lf-wrapper li i {
     font-size: 24px;
   }
 

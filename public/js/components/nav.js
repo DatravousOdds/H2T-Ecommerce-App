@@ -15,9 +15,6 @@ const handleTabs = () => {
     return { switchTabs: () => {}, hasTabs: false };
   }
 
-  tabs[0]?.classList.add("active");
-  tabBtns[0]?.classList.add("active");
-
   const switchTabs = (tabId) => {
     if (!tabId) {
       console.log(`${tabId} not found`);
@@ -55,7 +52,7 @@ const handleTabs = () => {
 // The five items below used to be hardcoded directly into the slide-menu
 // markup after the auth-specific content. Pulling them into named fragments
 // lets each nav state (logged out / logged in / admin) assemble its own
-// item order instead of always getting Home/Shop/Services/Sell/Help stuck
+// item order instead of always getting Home/Shop/Sell/Authentication/Help stuck
 // at the end in a fixed sequence -- see LoggedInNav's admin ordering below.
 const mobileHomeItem = `
   <li>
@@ -83,26 +80,12 @@ const mobileShopItem = `
   </li>
 `;
 
-const mobileServicesItem = `
-  <li class="menu-dropdown">
-    <button class="menu-item dropdown-trigger">
+const mobileAuthenticationItem = `
+  <li>
+    <a href="/authenticate" class="menu-item">
       <i class="fa-solid fa-shield-alt"></i>
-      <span>Services</span>
-      <i class="fa-solid fa-chevron-right"></i>
-    </button>
-    <ul class="submenu">
-      <li><a href="/authenticate">Authentication</a></li>
-      <li>
-        <a class="is-disabled" aria-disabled="true">
-          Trade-in <span class="coming-soon-badge">Coming Soon</span>
-        </a>
-      </li>
-      <li>
-        <a class="is-disabled" aria-disabled="true">
-          Sell to Us <span class="coming-soon-badge">Coming Soon</span>
-        </a>
-      </li>
-    </ul>
+      <span>Authentication</span>
+    </a>
   </li>
 `;
 
@@ -296,7 +279,7 @@ const LoggedOutNav = () => ({
     ${mobileHomeItem}
     ${mobileShopItem}
     ${mobileSellItem}
-    ${mobileServicesItem}
+    ${mobileAuthenticationItem}
     ${mobileDivider}
     ${mobileHelpItem}
   `
@@ -457,7 +440,7 @@ const LoggedInNav = (user) => ({
       ${mobileHomeItem}
       ${mobileShopItem}
       ${mobileSellItem}
-      ${mobileServicesItem}
+      ${mobileAuthenticationItem}
       ${mobileDivider}
       ${user.isAdmin ? adminItems : ""}
       ${mobileHelpItem}
@@ -675,7 +658,8 @@ const setupEventListeners = (nav) => {
         // /mens, /women, etc.) navigate normally.
         if (section && hasTabs) {
           e.preventDefault();
-          switchTabs(section);
+          // The button's own click, so phones also leave the section list.
+          document.querySelector(`.tab-btn[data-tab="${section}"]`)?.click();
         }
 
         setMenuOpen(false);

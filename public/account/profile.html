@@ -4,6 +4,7 @@
   <!-- Google tag (gtag.js), skipped when the browser sends Global Privacy Control -->
   <script type="module" src="/js/core/analytics.js"></script>
   <script type="module" src="/js/components/tabBar.js" blocking="render"></script>
+  <script type="module" src="/js/pages/profile/accountList.js" blocking="render"></script>
     <meta charset="UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17,6 +18,7 @@
     <link rel="stylesheet" href="css/main.css" />
     <link rel="stylesheet" href="css/style2.css" />
     <link rel="stylesheet" href="css/profile.css" />
+    <link rel="stylesheet" href="css/pages/accountList.css" />
     <link rel="stylesheet" href="css/pages/certificates.css" />
     <link rel="stylesheet" href="css/pages/adminDashboard.css" />
     <link rel="stylesheet" href="css/global.css" />
@@ -60,42 +62,78 @@
 
     <section class="section-p1">
       <div class="nav-wrapper">
+        <a class="account-back" href="/profile">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4.5 7.5 12l7.5 7.5"/></svg>Account
+        </a>
         <div id="left-navigation" class="tabs">
           <div id="left-nav-wrapper" class="lf-wrapper">
             <ul class="tabs">
-              <li class="tab-btn" data-tab="profile">
-                <a href="#"><i class="fa-solid fa-user"></i></a>Profile
+              <li class="tab-btn active" data-tab="profile">
+                <a href="/profile?tab=profile">
+                  <i class="fa-solid fa-user"></i>
+                  <img class="account-photo" src="/images/default-avatar.svg" alt="" />
+                  <span class="account-name">My profile</span>
+                  <span class="account-label">Profile</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="payment-information">
-                <a href="#"><i class="fa-solid fa-wallet"></i></a>Payment
-                Information
+                <a href="/profile?tab=payment-information">
+                  <i class="fa-solid fa-wallet"></i>
+                  <span class="account-label">Payment Information</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="selling">
-                <a href="#"><i class="fa-solid fa-hand-holding-dollar"></i></a
-                >Seller Dashboard
+                <a href="/profile?tab=selling">
+                  <i class="fa-solid fa-hand-holding-dollar"></i>
+                  <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11.5V20h15v-8.5M3 9l2-5h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0z"/></svg>
+                  <span class="account-label">Seller Dashboard</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="favorites">
-                <a href="#"><i class="fa-solid fa-bookmark"></i></a>Favorites
+                <a href="/profile?tab=favorites">
+                  <i class="fa-solid fa-bookmark"></i>
+                  <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17L12 16l-6 4.5z"/></svg>
+                  <span class="account-label">Favorites</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="notification">
-                <a href="#"><i class="fa-solid fa-bell"></i></a>Notifications
+                <a href="/profile?tab=notification">
+                  <i class="fa-solid fa-bell"></i>
+                  <span class="account-label">Notifications</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="purchases">
-                <a href="#"><i class="fa-solid fa-sack-dollar"></i></a>Purchases
+                <a href="/profile?tab=purchases">
+                  <i class="fa-solid fa-sack-dollar"></i>
+                  <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l1 12.5H4zM8.5 11V7a3.5 3.5 0 0 1 7 0v4"/></svg>
+                  <span class="account-label">Purchases</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="certificates">
-                <a href="#"><i class="fa-solid fa-certificate"></i></a>Certificates
+                <a href="/profile?tab=certificates">
+                  <i class="fa-solid fa-certificate"></i>
+                  <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.3 7.8-8 9-4.7-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></svg>
+                  <span class="account-label">Certificates</span>
+                </a>
               </li>
               <li class="tab-btn" data-tab="settings">
-                <a href="#"><i class="fa-solid fa-gear"></i></a>Settings
+                <a href="/profile?tab=settings">
+                  <i class="fa-solid fa-gear"></i>
+                  <span class="account-label">Settings</span>
+                </a>
               </li>
               <!-- Shown by admin.js only when the signed-in user has the admin claim -->
               <li class="tab-btn" data-tab="admin" id="admin-tab-btn" hidden>
-                <a href="#"><i class="fa-solid fa-chart-line"></i></a>Admin
+                <a href="/profile?tab=admin">
+                  <i class="fa-solid fa-chart-line"></i>
+                  <span class="account-label">Admin</span>
+                </a>
               </li>
               <li class="tab-btn" id="logout-btn">
-                <a href="#"><i class="fa-solid fa-right-from-bracket"></i></a
-                >Log out
+                <a href="#">
+                  <i class="fa-solid fa-right-from-bracket"></i>
+                  <span class="account-label">Log out</span>
+                </a>
               </li>
             </ul>
           </div>

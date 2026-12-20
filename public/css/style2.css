@@ -689,15 +689,6 @@ button.white {
   font-size: 14px;
 }
 
-.submenu li a.is-disabled {
-  color: #999;
-  cursor: not-allowed;
-}
-
-.submenu li a.is-disabled:hover {
-  color: #999;
-}
-
 .submenu.active {
   display: block;
 }
@@ -807,6 +798,7 @@ button.white {
     font-weight: 600;
     line-height: 1.2;
     text-decoration: none;
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -830,8 +822,14 @@ button.white {
     transition: transform 0.15s ease-out;
   }
 
+  /* Presses in at once and eases back out. */
+  .tab-bar__item:active {
+    color: var(--color-text-secondary);
+  }
+
   .tab-bar__item:active .tab-bar__icon {
     transform: scale(0.88);
+    transition-duration: 0s;
   }
 
   .tab-bar__item--sell .tab-bar__icon {
