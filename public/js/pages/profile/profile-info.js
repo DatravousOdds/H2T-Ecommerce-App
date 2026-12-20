@@ -181,6 +181,7 @@ export function initProfileInfo() {
               zipCode: shippingData.postalCode
             }
           });
+          showAccountOwner(await checkUserStatus());
         }
       }
     });

@@ -85,12 +85,12 @@ addEventListener("popstate", () => {
 // The photo and name at the top of the list.
 export const showAccountOwner = ({ firstName, lastName, username, profileImage }) => {
   const name = [firstName, lastName].filter(Boolean).join(" ") || (username && `@${username}`);
-  if (name) page.querySelector(".account-name").textContent = name;
+  page.querySelector(".account-name").textContent = name || "My profile";
   page.querySelector(".account-photo").src = profileImage || "/images/default-avatar.svg";
 };
 
 show(sectionInAddress());
 
-// auth.js keeps the profile here after the first load, and logout clears it.
-const savedProfile = Object.keys(sessionStorage).find((key) => key.startsWith("profile_"));
-if (savedProfile) showAccountOwner(JSON.parse(sessionStorage.getItem(savedProfile)));
+// auth.js saves both. A tab can hold profiles from more than one person.
+const savedProfile = sessionStorage.getItem(`profile_${localStorage.getItem("userId")}`);
+if (savedProfile) showAccountOwner(JSON.parse(savedProfile));

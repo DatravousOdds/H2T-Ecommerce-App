@@ -156,6 +156,8 @@ async function loadProfileData() {
       // await loadYearFilters(userData);
       // loadStatements(userData, currentYear);
       // loadTaxDocuments(userData, currentYear);
+    } else {
+      showAccountOwner({});
     }
   } catch (error) {
     console.error("Error happened when loading userData from auth.js", error);
