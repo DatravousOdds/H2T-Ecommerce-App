@@ -16,6 +16,7 @@
 @media (max-width: 768px) {
   .nav-wrapper {
     flex-direction: column;
+    gap: 0;
     overflow-x: clip;
   }
 
@@ -66,14 +67,12 @@
     column-gap: 10px;
     margin: 0;
     padding: 0;
-    reading-flow: grid-order;
   }
 
   .lf-wrapper li,
   .lf-wrapper li:hover,
   .lf-wrapper li.active {
     grid-column: 1 / -1;
-    order: 4;
     padding: 0;
     border-bottom: 1px solid var(--color-border-primary);
     border-radius: 0;
@@ -103,7 +102,6 @@
 
   /* Photo, name and "View Profile". */
   .lf-wrapper li[data-tab="profile"] {
-    order: 0;
     margin-bottom: 16px;
     border: 0;
   }
@@ -160,7 +158,6 @@
   .lf-wrapper li:is([data-tab="purchases"], [data-tab="favorites"], [data-tab="selling"], [data-tab="certificates"]) {
     grid-column: auto;
     align-items: stretch;
-    order: 2;
     margin-bottom: 10px;
     border: 0;
     border-radius: 8px;
@@ -186,17 +183,7 @@
     height: 24px;
   }
 
-  /* Buying tiles first, then the selling ones. */
-  .lf-wrapper li[data-tab="purchases"] {
-    order: 1;
-  }
-
-  .lf-wrapper li:is([data-tab="selling"], [data-tab="certificates"]) {
-    order: 3;
-  }
-
   .lf-wrapper #logout-btn {
-    order: 5;
     margin-top: 12px;
     border: 0;
     color: #595959;
