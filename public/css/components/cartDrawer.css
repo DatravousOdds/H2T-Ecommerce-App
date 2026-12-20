@@ -43,6 +43,7 @@
 }
 
 .cart-drawer-body {
+    flex: 1;
     display: flex;
     flex-direction: column;
     scrollbar-width: thin;
@@ -101,10 +102,9 @@
 
 .cart-drawer-footer {
     background-color: #fff;
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    flex-shrink: 0;
+    /* Cancels the drawer's padding so the top border runs edge to edge. */
+    margin: 0 -1rem -1rem;
     border-top: 1px solid rgba(0,0,0,0.12);
     display: flex;
     flex-direction: column;
@@ -136,6 +136,12 @@
     border-radius: 0.25rem;
     transition: background-color 0.15s ease;
 
+}
+
+/* Undoes the % height and negative margin cart.css puts on .checkout-btn. */
+.cart-drawer-footer .checkout-btn {
+    height: auto;
+    margin: 0;
 }
 
 .checkout-btn:hover {

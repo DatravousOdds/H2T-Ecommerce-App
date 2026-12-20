@@ -1103,20 +1103,6 @@
     font-size: var(--font-base);
 }
 
-.cart-drawer-footer {
-    background-color: #fff;
-    position: fixed;
-    bottom: 0;
-    border-top: 1px solid rgba(0,0,0,0.12);
-    width: 100%;
-    max-width: 470px;
-    display: flex;
-    flex-direction: column;
-    padding: 1rem 0;
-    gap: 0.75rem;
-
-}
-
 .cart-subtotal {
     display: flex;
     align-items: center;
@@ -1513,11 +1499,6 @@
        the review modal shares the same overlay and should stay centred. */
     .modal-overlay:has(.offer-modal.active, .offer-sent.active) {
         align-items: flex-end;
-    }
-
-    .cart-drawer-footer {
-       max-width: 100%; 
-       padding: 1rem;
     }
 
     .offer-modal,
