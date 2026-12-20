@@ -344,6 +344,8 @@ async function init() {
     return;
   }
 
+  document.getElementById("review-queues").hidden = false;
+
   wireActions();
   try {
     await loadReviewScreen();

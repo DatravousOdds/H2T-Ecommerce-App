@@ -203,6 +203,8 @@ async function init() {
     return;
   }
 
+  document.getElementById("review-queues").hidden = false;
+
   initImageCarousel();
   wireActions();
   await loadReviewScreen();

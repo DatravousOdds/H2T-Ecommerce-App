@@ -33,6 +33,14 @@
         <p class="subheader">Buyer-submitted confirmations awaiting payout approval</p>
       </header>
 
+      <!-- hidden until the admin check passes -->
+      <nav id="review-queues" class="review-queues" aria-label="Admin review queues" hidden>
+        <a href="/admin/authentication-review.html">Authentication</a>
+        <a href="/admin/delivery-confirmation-review.html" aria-current="page">Delivery Confirmation</a>
+        <a href="/admin/order-authentication-review.html">Order Authentication</a>
+        <a href="/admin/brand-review.html">Brands</a>
+      </nav>
+
       <section id="not-authorized" class="review-guard" style="display: none">
         <p>You don't have access to this page.</p>
       </section>

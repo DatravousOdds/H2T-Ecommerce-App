@@ -33,13 +33,77 @@
         <p class="subheader">Requests awaiting a human decision</p>
       </header>
 
+      <!-- hidden until the admin check passes, same as the stat tiles -->
+      <nav id="review-queues" class="review-queues" aria-label="Admin review queues" hidden>
+        <a href="/admin/authentication-review.html" aria-current="page">Authentication</a>
+        <a href="/admin/delivery-confirmation-review.html">Delivery Confirmation</a>
+        <a href="/admin/order-authentication-review.html">Order Authentication</a>
+        <a href="/admin/brand-review.html">Brands</a>
+      </nav>
+
       <section id="not-authorized" class="review-guard" style="display: none">
         <p>You don't have access to this page.</p>
+      </section>
+
+      <!-- hidden until the admin check passes, so non-admins never see the tiles -->
+      <dl id="review-stats" class="review-stats" hidden>
+        <div class="review-stat">
+          <dt>Waiting on review</dt>
+          <dd data-stat="total">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Submitted</dt>
+          <dd data-stat="submitted">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Pending review</dt>
+          <dd data-stat="pending_review">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Needs manual review</dt>
+          <dd data-stat="needs_manual_review">--</dd>
+        </div>
+      </dl>
+
+      <!-- hidden until there are requests to list -->
+      <section id="review-queue" class="review-queue" hidden>
+        <div class="review-toolbar">
+          <h2>Queue</h2>
+          <input id="review-search" type="search" placeholder="Request # or seller" aria-label="Search requests" />
+          <select id="review-status-filter" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="submitted">Submitted</option>
+            <option value="pending_review">Pending review</option>
+            <option value="needs_manual_review">Needs manual review</option>
+          </select>
+        </div>
+        <p id="review-no-match" class="review-no-match" role="status" hidden>No requests match your search.</p>
+        <div class="review-table-wrap">
+          <table class="review-table">
+            <thead>
+              <tr>
+                <th scope="col">Request</th>
+                <th scope="col">Seller</th>
+                <th scope="col">Item</th>
+                <th scope="col">Match</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="review-col-action">Action</th>
+              </tr>
+            </thead>
+            <tbody id="review-rows"></tbody>
+          </table>
+        </div>
       </section>
 
       <section id="review-list" class="review-list">
         <p class="default-paragraph">Loading requests...</p>
       </section>
+
+      <!-- One shared side panel; JS fills it with the request that was clicked -->
+      <dialog id="review-panel" class="review-panel" aria-label="Request details">
+        <button type="button" class="review-panel-close" aria-label="Close">&times;</button>
+        <div id="review-panel-body"></div>
+      </dialog>
     </main>
 
     <section id="newsletter" class="">

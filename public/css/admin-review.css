@@ -10,6 +10,569 @@
   max-width: 960px;
 }
 
+/* ---- Authentication review: queue tabs ---- */
+
+/* overflow-x lets the four links scroll sideways on a phone instead of wrapping */
+.review-queues {
+  display: flex;
+  gap: 4px;
+  margin: 0 24px 12px;
+  max-width: 912px;
+  border-bottom: 1px solid var(--color-border-primary);
+  overflow-x: auto;
+}
+
+/* display: flex would otherwise beat the hidden attribute */
+.review-queues[hidden] {
+  display: none;
+}
+
+.review-queues a {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 2px solid transparent;
+  color: #6b7280;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.review-queues a:hover {
+  color: var(--color-text-primary);
+}
+
+/* aria-current marks the page for screen readers and drives the active style */
+.review-queues a[aria-current="page"] {
+  border-bottom-color: var(--color-button-primary);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+/* ---- Authentication review: stat tiles + empty state ---- */
+
+/* Same gutters and max-width as .review-list so the tiles and queue share edges */
+.review-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 8px 24px 0;
+  max-width: 960px;
+}
+
+/* display: grid would otherwise beat the hidden attribute */
+.review-stats[hidden] {
+  display: none;
+}
+
+.review-stat {
+  background: #fafafa;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.review-stat dt {
+  font-size: 0.8125rem;
+  color: #6b7280;
+}
+
+.review-stat dd {
+  margin: 4px 0 0;
+  font-family: var(--primary-font);
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-empty {
+  border: 1px dashed var(--color-border-primary);
+  border-radius: 12px;
+  padding: 48px 24px;
+  text-align: center;
+  color: #6b7280;
+}
+
+.review-empty .bi {
+  font-size: 2rem;
+  color: var(--color-status-success);
+}
+
+.review-empty h2 {
+  margin: 8px 0 4px;
+  font-size: var(--fs-h4);
+  color: var(--color-text-primary);
+}
+
+.review-empty p {
+  margin: 0;
+  font-size: var(--fs-body-sm);
+}
+
+/* ---- Authentication review: queue table ---- */
+
+.review-queue {
+  padding: 16px 24px 0;
+  max-width: 960px;
+}
+
+.review-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.review-toolbar h2 {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: var(--fs-h4);
+}
+
+/* [type="search"] is needed for specificity: the global rule in
+   components/forms.css (input:not(...)) would otherwise win and make the
+   box grey, borderless and 500px wide. */
+.review-toolbar input[type="search"],
+.review-toolbar select {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.review-toolbar input[type="search"] {
+  width: 220px;
+}
+
+/* forms.css removes the focus outline globally, so show focus on the border */
+.review-toolbar input[type="search"]:focus,
+.review-toolbar select:focus,
+.review-panel .review-notes:focus {
+  border-color: var(--color-text-primary);
+}
+
+.review-no-match {
+  margin: 0 0 12px;
+  color: #6b7280;
+}
+
+/* The phone layout sets display: grid on rows, which would beat [hidden] */
+.review-table tr[hidden] {
+  display: none;
+}
+
+/* overflow-x keeps a too-wide table scrolling inside its box, not the page */
+.review-table-wrap {
+  border: 1px solid var(--color-border-primary);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.review-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.review-table th {
+  padding: 12px 16px;
+  text-align: left;
+  background: #fafafa;
+  color: #6b7280;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.review-table td {
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border-primary);
+  vertical-align: middle;
+}
+
+.review-table .review-col-action {
+  text-align: right;
+}
+
+.review-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.review-num {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.review-meta {
+  display: block;
+  color: #6b7280;
+  font-size: 0.8125rem;
+}
+
+.review-muted {
+  color: #6b7280;
+}
+
+.review-thumb {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: #f5f5f5;
+  object-fit: cover;
+}
+
+.review-table .status-badge {
+  white-space: nowrap;
+}
+
+/* 44px tall so it is a comfortable touch target */
+.review-open-btn {
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  color: var(--color-text-primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.review-open-btn:hover {
+  border-color: var(--color-text-primary);
+}
+
+/* Phones: six columns can't fit, so each row becomes a card. The header row
+   is hidden visually but stays in the DOM for screen readers. */
+@media (max-width: 700px) {
+  .review-table-wrap {
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  .review-toolbar h2,
+  .review-toolbar input[type="search"],
+  .review-toolbar select {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+  }
+
+  .review-table,
+  .review-table td {
+    display: block;
+  }
+
+  .review-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .review-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .review-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "seller status"
+      "item item"
+      "req match"
+      "act act";
+    gap: 12px;
+    padding: 16px;
+    border: 1px solid var(--color-border-primary);
+    border-radius: 12px;
+  }
+
+  .review-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .review-c-req { grid-area: req; }
+  .review-c-seller { grid-area: seller; }
+  .review-c-item { grid-area: item; }
+  .review-c-match { grid-area: match; text-align: right; }
+  .review-c-status { grid-area: status; align-self: center; }
+  .review-c-act { grid-area: act; }
+
+  /* a <button> shrinks to its text even as a flex box, so set the width */
+  .review-c-act .review-open-btn {
+    width: 100%;
+  }
+}
+
+/* ---- Authentication review: side panel ---- */
+
+/* A native <dialog> pinned to the right edge. The browser supplies the focus
+   trap, Escape-to-close and the backdrop. No transform here: it would make the
+   photo carousel's position: fixed relative to the panel, not the screen. */
+.review-panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(480px, 100%);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  background: #fff;
+  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.12);
+}
+
+.review-panel::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+/* A flex column (only while open, so the closed dialog stays hidden) lets
+   the card fill the panel height and pin its buttons to the bottom. */
+.review-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#review-panel-body {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Sticky so it stays reachable while scrolling. The negative bottom margin
+   lets the header sit beside it instead of below it. */
+.review-panel-close {
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+  display: block;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  margin: 8px 8px -52px auto;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Everything below is scoped to .review-panel: the other admin pages reuse
+   .review-card and .review-actions and must keep their current look. */
+.review-panel .review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  flex: 1 0 auto;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.875rem;
+}
+
+/* Negative side margins stretch the divider line to the panel edges;
+   the right padding keeps the title clear of the close button. */
+.review-panel-head {
+  margin: 0 -24px;
+  padding: 20px 64px 16px 24px;
+  border-bottom: 1px solid var(--color-border-primary);
+}
+
+.review-panel-head h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+}
+
+/* A long username has no spaces, so let it break instead of running
+   under the close button */
+.review-panel-head .review-cell > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.review-panel-section h3,
+.review-panel-section label {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.review-panel-section label {
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+}
+
+.review-panel .review-images {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  overflow: visible;
+}
+
+.review-photo {
+  border: 0;
+  border-radius: 8px;
+  background: none;
+}
+
+.review-panel .review-images img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.review-panel .review-match {
+  margin: 0;
+  background: none;
+  border: 1px solid var(--color-border-primary);
+}
+
+.review-match-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.review-match-text p {
+  margin: 0;
+}
+
+.review-match-text a {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.review-panel .run-match-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* On a phone the match text gets squeezed, so the button drops to its own row */
+@media (max-width: 480px) {
+  .review-panel .review-match {
+    flex-wrap: wrap;
+  }
+
+  .review-panel .run-match-btn {
+    flex: 1 1 100%;
+  }
+}
+
+.review-panel-details {
+  margin: 0;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+}
+
+.review-panel-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 12px;
+}
+
+.review-panel-details div + div {
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.review-panel-details dt {
+  color: #6b7280;
+}
+
+.review-panel-details dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.review-panel .review-notes {
+  display: block;
+  min-height: 84px;
+  background: #fff; /* the global form style would make it grey */
+  margin: 0 0 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  resize: vertical;
+}
+
+/* Decision buttons stay pinned to the bottom however long the details are.
+   margin-top: auto pushes them down when the content is short. */
+.review-panel .review-actions {
+  position: sticky;
+  bottom: 0;
+  flex-wrap: nowrap;
+  margin: auto -24px 0;
+  padding: 16px 24px 24px;
+  background: #fff;
+  border-top: 1px solid var(--color-border-primary);
+}
+
+.review-panel .review-actions button {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+}
+
+.review-panel .review-actions .approve-btn {
+  background: var(--color-status-success);
+  border-color: var(--color-status-success);
+  color: #fff;
+}
+
+.review-panel .review-actions .needs-info-btn {
+  background: #fff;
+  border-color: var(--color-border-primary);
+  color: var(--color-text-primary);
+}
+
+.review-panel .review-actions .reject-btn {
+  background: #fff;
+  border-color: #b91c1c;
+  color: #b91c1c;
+}
+
 .review-guard {
   padding: 48px 24px;
   text-align: center;
@@ -86,10 +649,6 @@
   height: 32px;
   border-radius: 50%;
   object-fit: cover;
-}
-
-.review-seller-username {
-  font-weight: 600;
 }
 
 .review-images {
@@ -331,6 +890,7 @@
 }
 
 .review-actions button:disabled,
+.review-panel .run-match-btn:disabled,
 .brand-review-link-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
