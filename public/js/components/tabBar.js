@@ -115,9 +115,13 @@ addEventListener("pagereveal", (e) => {
 });
 addEventListener("click", async (e) => {
   if (!fade || e.target !== document.documentElement) return;
+  const { finished } = fade;
   fade.skipTransition();
-  await fade.finished;
-  document.elementFromPoint(e.clientX, e.clientY)?.closest("a, button")?.click();
+  fade = null;
+  await finished;
+  // Not .click(), which SVG icons don't have.
+  const { clientX, clientY } = e;
+  document.elementFromPoint(clientX, clientY)?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX, clientY }));
 });
 
 // iPhones only show the pressed style (:active) on elements with a touch listener.
