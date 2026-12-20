@@ -15,6 +15,7 @@ import {
   uploadBytes,
   getDownloadURL,
 } from "../../../../api/firebase-client.js";
+import { escapeHtml } from "../../../../core/escapeHtml.js";
 
 // Populated by refreshOrders -- the click-delegation handler
 // in wireOrderActions() looks orders up here by docId rather than
@@ -102,12 +103,12 @@ function orderRow(order) {
       </td>
       <td>
         <div class="customer-info">
-          <span class="customer-name">${order.buyerEmail || "--"}</span>
+          <span class="customer-name">${escapeHtml(order.buyerEmail || "--")}</span>
         </div>
       </td>
       <td>
         <div class="items-info">
-          <span class="items">${order.item?.name || "--"}${order.item?.brand ? " (" + order.item.brand + ")" : ""}</span>
+          <span class="items">${escapeHtml(order.item?.name || "--")}${order.item?.brand ? ` (${escapeHtml(order.item.brand)})` : ""}</span>
         </div>
       </td>
       <td>

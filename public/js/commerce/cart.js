@@ -4,6 +4,7 @@ import { db } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
 import { removeFromCart, decrementCartCount, getCartItems } from '../core/global.js';
+import { escapeHtml, safeIcon } from '../core/escapeHtml.js';
 
 renderCartSkeletons();
 
@@ -121,21 +122,21 @@ function productBagItemMarkup(item) {
             <div class="item-wrapper">
                 <div class="item-info">
                   <div class="seller-info">
-                    <img src="${item.sellerPicture}" alt="Seller profile photo">
+                    <img src="${escapeHtml(item.sellerPicture)}" alt="Seller profile photo">
                     <div class="seller-at">
-                      <p>${item.sellerName}</p>
-                      <p>@${item.sellerName}</p>
+                      <p>${escapeHtml(item.sellerName)}</p>
+                      <p>@${escapeHtml(item.sellerName)}</p>
                     </div>
                   </div>
-                  <img src="${item.image}" class="product-img" alt="Nike Air Jordan 1 sneaker">
+                  <img src="${escapeHtml(item.image)}" class="product-img" alt="Nike Air Jordan 1 sneaker">
                 </div>
                 <div class="item-description">
-                  <p>${item.brand} ${item.productName}</p>
+                  <p>${escapeHtml(item.brand)} ${escapeHtml(item.productName)}</p>
                   <div class="item-price">
-                    ${item.retailPrice ? `<p class="retail-price">$${item.retailPrice}`: ''}
+                    ${item.retailPrice ? `<p class="retail-price">$${escapeHtml(item.retailPrice)}`: ''}
                     <p class="listing-price">$${item.listingPrice.toFixed(2)}</p>
                   </div>
-                  <p>Size ${item.size}</p>
+                  <p>Size ${escapeHtml(item.size)}</p>
                   <p>Brand New</p>
                   <div class="button-container">
                     <button class="delete-product" id="deleteProduct">
@@ -163,13 +164,13 @@ function authBagItemMarkup(item) {
                   <div class="seller-info">
                     <div class="seller-at">
                       <p>Authentication Service</p>
-                      <p>${item.tier?.icon || ''} ${item.tier?.name || ''} Tier</p>
+                      <p>${safeIcon(item.tier?.icon)} ${escapeHtml(item.tier?.name || '')} Tier</p>
                     </div>
                   </div>
-                  <img src="${item.primaryImage}" class="product-img" alt="${item.productName}">
+                  <img src="${escapeHtml(item.primaryImage)}" class="product-img" alt="${escapeHtml(item.productName)}">
                 </div>
                 <div class="item-description">
-                  <p>${item.productName} &mdash; ${item.category}</p>
+                  <p>${escapeHtml(item.productName)} &mdash; ${escapeHtml(item.category)}</p>
                   <div class="item-price">
                     <p class="listing-price">$${item.cost.toFixed(2)}</p>
                   </div>

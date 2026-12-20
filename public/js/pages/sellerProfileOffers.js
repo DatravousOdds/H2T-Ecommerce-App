@@ -3,6 +3,7 @@
 import { checkUserStatus } from "../auth/auth.js";
 import { getUserProfile } from "../core/global.js";
 import { initCartDrawer } from "../components/cartDrawer.js";
+import { escapeHtml } from "../core/escapeHtml.js";
 
 const sellerId = new URLSearchParams(window.location.search).get("id");
 
@@ -107,11 +108,11 @@ function offerCardTemplate(offer, viewerRole) {
   const respondable = canRespond(offer, viewerRole);
 
   return `
-    <div class="offer-conversation-card" data-offer-id="${offer.id}">
-      <img src="${offer.productImage || "/images/HypebeastBG.jpeg"}" alt="${offer.productName}" loading="lazy" />
+    <div class="offer-conversation-card" data-offer-id="${escapeHtml(offer.id)}">
+      <img src="${escapeHtml(offer.productImage || "/images/HypebeastBG.jpeg")}" alt="${escapeHtml(offer.productName)}" loading="lazy" />
       <div class="offer-conversation-details">
-        <p class="offer-conversation-product">${offer.productName}</p>
-        <p class="offer-conversation-amount">$${offer.offerAmount}</p>
+        <p class="offer-conversation-product">${escapeHtml(offer.productName)}</p>
+        <p class="offer-conversation-amount">$${escapeHtml(offer.offerAmount)}</p>
         <span class="offer-status-badge ${offerStatusBadgeClass(offer)}">${offerStatusText(offer)}</span>
         ${respondable ? `
           <div class="offer-status-actions">

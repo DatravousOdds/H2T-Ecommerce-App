@@ -1,13 +1,14 @@
 import { checkUserStatus } from '../auth/auth.js'
 import { db, collection, getDocs } from '../api/firebase-client.js'
+import { escapeHtml } from '../core/escapeHtml.js';
 
 
 const tradeCardHTML = (userImg, userAlt,username, userVerified, userAt,rating, startDate, activeItemsCount, totalTrades ) => `
         <div class="user-card-header">
                         <div class="user-pic">
                             <img
-                                src="${userImg}" 
-                                alt=${userAlt}
+                                src="${escapeHtml(userImg)}"
+                                alt="${escapeHtml(userAlt)}"
                                 width="60"
                                 height="60"
                                 
@@ -18,11 +19,11 @@ const tradeCardHTML = (userImg, userAlt,username, userVerified, userAt,rating, s
                     
                     <div class="user-details">
                         <div class="user-id">
-                            <h3 class="user-name">${username}</h3>
+                            <h3 class="user-name">${escapeHtml(username)}</h3>
                             <span class="verified-badge" title="Verified user">
                                ${userVerified ? '<i class="fa-solid fa-circle-check"></i>' : ""} 
                             </span>
-                            <span class="user-at">@${userAt}</span>
+                            <span class="user-at">@${escapeHtml(userAt)}</span>
                     </div>
 
                         
@@ -30,10 +31,10 @@ const tradeCardHTML = (userImg, userAlt,username, userVerified, userAt,rating, s
                         <div class="user-info">
                             <div class="rating" title="Average rating">
                                 <i class="fa-solid fa-star" aria-hidden="true"></i>
-                                <span>${rating}</span>
+                                <span>${escapeHtml(rating)}</span>
                             </div>
                             <div class="user-trades">
-                                <p>${totalTrades} trades</p>
+                                <p>${escapeHtml(totalTrades)} trades</p>
                             </div>
                             <div class="user-start-date">
                                 <p>Since ${startDate}</p>
@@ -42,7 +43,7 @@ const tradeCardHTML = (userImg, userAlt,username, userVerified, userAt,rating, s
                         <div class="user-items">
                             <p class="items-count">
                                 <i class="fa-solid fa-box" aria-hidden="true"></i>
-                                ${activeItemsCount} active items
+                                ${escapeHtml(activeItemsCount)} active items
                             </p>
                         </div>
         </div>

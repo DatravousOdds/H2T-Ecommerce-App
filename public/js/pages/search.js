@@ -1,6 +1,7 @@
 "use strict";
 
 import { db, collection, getDocs, query, where } from "../api/firebase-client.js";
+import { escapeHtml } from "../core/escapeHtml.js";
 
 /**
  * Firestore has no native "contains" / substring search -- only exact
@@ -51,11 +52,11 @@ function resultRowHTML(listing) {
 
   return `
     <a class="search-result-item" href="/shop/product.html?id=${listing.id}">
-      <img src="${imageUrl}" alt="${listing.productName || ""}" class="search-result-image" />
+      <img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(listing.productName || "")}" class="search-result-image" />
       <div class="search-result-info">
-        <p class="search-result-name">${listing.productName || "Untitled listing"}</p>
+        <p class="search-result-name">${escapeHtml(listing.productName || "Untitled listing")}</p>
         <p class="search-result-meta">
-          ${listing.brand || "Unknown brand"}${listing.condition ? ` &middot; ${listing.condition}` : ""}
+          ${escapeHtml(listing.brand || "Unknown brand")}${listing.condition ? ` &middot; ${escapeHtml(listing.condition)}` : ""}
         </p>
       </div>
     </a>
@@ -70,7 +71,7 @@ function renderResults(panel, results, term) {
   }
 
   if (results.length === 0) {
-    panel.innerHTML = `<p class="search-no-results">No results for "${term}"</p>`;
+    panel.innerHTML = `<p class="search-no-results">No results for "${escapeHtml(term)}"</p>`;
     panel.classList.add("active");
     return;
   }

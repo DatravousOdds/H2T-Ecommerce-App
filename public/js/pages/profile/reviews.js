@@ -1,6 +1,7 @@
 "use strict";
 
 import { notification, formatTimestamp, formatFollowers } from "./ui-helpers.js";
+import { escapeHtml } from "../../core/escapeHtml.js";
 
 // ---------------------------------------------------------------------------
 // Data load
@@ -80,7 +81,7 @@ const REPLY_CARD_TEMPLATE = (pfp, username, replyText, timestamp) => `
       <div class="user-image-wrapper">
         <img
           class="user-review-img"
-          src="${pfp}"
+          src="${escapeHtml(pfp)}"
           alt="user-image"
           width="50"
           height="50"
@@ -88,13 +89,13 @@ const REPLY_CARD_TEMPLATE = (pfp, username, replyText, timestamp) => `
       </div>
       <div class="username-and-rating">
         <div class="username-wrapper">
-          <h3 class="username">${username}</h3>
+          <h3 class="username">${escapeHtml(username)}</h3>
           <span class="seller-badge">Seller</span>
         </div>
       </div>
     </div>
     <div class="reply-actions">
-      <time class="rating-timestamp" datetime="${timestamp}">
+      <time class="rating-timestamp" datetime="${escapeHtml(timestamp)}">
         ${formatTimestamp(timestamp)}
       </time>
     <div class="reply-dropdown-btn">
@@ -115,11 +116,11 @@ const REPLY_CARD_TEMPLATE = (pfp, username, replyText, timestamp) => `
     </div>
   </header>
   <p class="review-details">
-    ${replyText}
+    ${escapeHtml(replyText)}
   </p>
   <div class="edit-form-wrapper hidden">
     <form class="edit-form">
-      <textarea>${replyText}</textarea>
+      <textarea>${escapeHtml(replyText)}</textarea>
       <div class="edit-btn-wrapper">
         <button type="button" class="cancel-edit">Cancel</button>
         <button type="submit">Save</button>

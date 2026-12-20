@@ -8,6 +8,7 @@ import {
   query,
   where,
 } from "../../../../api/firebase-client.js";
+import { escapeHtml } from "../../../../core/escapeHtml.js";
 
 const currentUser = await checkUserStatus();
 
@@ -59,10 +60,10 @@ function requestRow(id, request) {
         <span class="date">${submittedDate ? submittedDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "--"}</span>
       </td>
       <td>
-        <span class="items">${itemLabel(request.productDetails)}</span>
+        <span class="items">${escapeHtml(itemLabel(request.productDetails))}</span>
       </td>
       <td>
-        <span>${request.tierSelection?.type || "--"}</span>
+        <span>${escapeHtml(request.tierSelection?.type || "--")}</span>
       </td>
       <td>
         <span class="status-badge ${display.badge}">${display.label}</span>

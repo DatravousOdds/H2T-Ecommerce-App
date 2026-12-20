@@ -1,5 +1,6 @@
 import { showLoader } from '../components/pageLoader.js';
 import { openScanner } from '../components/qrScanner.js';
+import { escapeHtml } from '../core/escapeHtml.js';
 
 const params = new URLSearchParams(window.location.search);
 const code = params.get('code');
@@ -32,7 +33,7 @@ const checkingCodeContent = (code) => `
         <h1 class="text-upper lh-loose">Checking your code</h1>
         <p class="subheading">Matching QR code to Hexxo rewards</p>
         <hr />
-        <p class="text-upper redeem-text">Code <span id="codeInput">${code}</span></p>
+        <p class="text-upper redeem-text">Code <span id="codeInput">${escapeHtml(code)}</span></p>
     </div>
 `;
 
@@ -40,7 +41,7 @@ const enableCodeContent = (brand) => `
     <div class="modal-content text-center">
         <div class="modal-header">
             <i class="fa-solid fa-circle-check qr-icon enabled"></i>
-            <h2 class="text-upper">${brand ? `${brand} x Hexxo`: "Hexxo"}</h2>
+            <h2 class="text-upper">${brand ? `${escapeHtml(brand)} x Hexxo`: "Hexxo"}</h2>
             <h1 class="text-upper">Reward enabled</h1>
             <p>Free authentication on your first purchase</p>
         </div>
@@ -55,9 +56,9 @@ const expiredCodeContent = (code, brand) => `
     <div class="modal-content text-center">
         <div class="modal-header">
             <i class="fa-solid fa-circle-exclamation qr-icon expired"></i>
-            <p class="expired-code">Code ${code}</p>
+            <p class="expired-code">Code ${escapeHtml(code)}</p>
             <h1 class="text-upper">This code has expired</h1>
-            <p>Codes from ${brand} are valid for 30 days. You can still create your account - a new code can be added any time</p>
+            <p>Codes from ${escapeHtml(brand)} are valid for 30 days. You can still create your account - a new code can be added any time</p>
         </div>
         <div class="modal-footer">
             <button class="btn btn-primary">

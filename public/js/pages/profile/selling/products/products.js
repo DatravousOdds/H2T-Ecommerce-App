@@ -11,6 +11,7 @@ import {
   updateDoc,
   where,
 } from "../../../../api/firebase-client.js";
+import { escapeHtml } from "../../../../core/escapeHtml.js";
 
 const currentUser = await checkUserStatus();
 
@@ -78,7 +79,7 @@ function statusBadgeClass(status) {
 
 function productNameLink(listing) {
   const fallback = listing.status === "draft" ? "Untitled draft" : "Untitled listing";
-  return `<a class="product-name" href="/shop/product.html?id=${encodeURIComponent(listing.id)}">${listing.productName || fallback}</a>`;
+  return `<a class="product-name" href="/shop/product.html?id=${encodeURIComponent(listing.id)}">${escapeHtml(listing.productName || fallback)}</a>`;
 }
 
 function allProductsRow(listing) {
@@ -86,15 +87,15 @@ function allProductsRow(listing) {
     <tr class="product-row" data-product-id="${listing.id}">
       <td>
         <div class="product-info">
-          <img src="${firstImageUrl(listing)}" alt="${listing.productName || ""}" class="product-image" loading="lazy" />
+          <img src="${escapeHtml(firstImageUrl(listing))}" alt="${escapeHtml(listing.productName || "")}" class="product-image" loading="lazy" />
           <div class="product-details">
             ${productNameLink(listing)}
-            <p class="product-type">${listing.category || "--"}</p>
+            <p class="product-type">${escapeHtml(listing.category || "--")}</p>
           </div>
         </div>
       </td>
-      <td><span class="listing-badge ${statusBadgeClass(listing.status)}">${listing.status || "active"}</span></td>
-      <td>${listing.condition || "--"}</td>
+      <td><span class="listing-badge ${escapeHtml(statusBadgeClass(listing.status))}">${escapeHtml(listing.status || "active")}</span></td>
+      <td>${escapeHtml(listing.condition || "--")}</td>
       <td>--</td>
       <td>$${Number(listing.listingPrice || 0).toFixed(2)}</td>
       <td>${listing.availableForTrade ? "$" + Number(listing.listingPrice || 0).toFixed(2) : "--"}</td>
@@ -119,18 +120,18 @@ function activeProductsRow(listing) {
     <tr class="product-row" data-product-id="${listing.id}">
       <td>
         <div class="product-info">
-          <img src="${firstImageUrl(listing)}" alt="${listing.productName || ""}" class="product-image" loading="lazy" />
+          <img src="${escapeHtml(firstImageUrl(listing))}" alt="${escapeHtml(listing.productName || "")}" class="product-image" loading="lazy" />
           <div class="product-details">
             ${productNameLink(listing)}
             <p class="product-sku">ID: ${listing.id.slice(0, 8)}</p>
           </div>
         </div>
       </td>
-      <td><span class="category-badge">${listing.category || "--"}</span></td>
-      <td>${listing.size ? "US " + listing.size : "--"}</td>
+      <td><span class="category-badge">${escapeHtml(listing.category || "--")}</span></td>
+      <td>${listing.size ? "US " + escapeHtml(listing.size) : "--"}</td>
       <td>
         <div class="condition-info">
-          <span class="condition-badge new">${listing.condition || "--"}</span>
+          <span class="condition-badge new">${escapeHtml(listing.condition || "--")}</span>
         </div>
       </td>
       <td>
@@ -184,7 +185,7 @@ function outOfStockRow(listing) {
           ${productNameLink(listing)}
         </div>
       </td>
-      <td><span class="category-badge">${listing.category || "--"}</span></td>
+      <td><span class="category-badge">${escapeHtml(listing.category || "--")}</span></td>
       <td><span class="date">${formatListedDate(listing.createdAt)}</span></td>
       <td><span class="last-price">$${Number(listing.listingPrice || 0).toFixed(2)}</span></td>
       <td>--</td>
@@ -211,7 +212,7 @@ function draftRow(listing) {
       <td>
         <div class="product-info">
           <div class="product-image-container">
-            <img src="${firstImageUrl(listing)}" alt="${listing.productName || ""}" class="product-image" loading="lazy" />
+            <img src="${escapeHtml(firstImageUrl(listing))}" alt="${escapeHtml(listing.productName || "")}" class="product-image" loading="lazy" />
             <span class="draft-badge">Draft</span>
           </div>
           <div class="product-details">
@@ -228,7 +229,7 @@ function draftRow(listing) {
       <td>${listMissingFields(listing)}</td>
       <td><span class="date">${formatListedDate(listing.createdAt)}</span></td>
       <td><span class="date">${formatListedDate(listing.createdAt)}</span></td>
-      <td><span class="category-badge">${listing.category || "--"}</span></td>
+      <td><span class="category-badge">${escapeHtml(listing.category || "--")}</span></td>
       <td><span class="draft-price">$${Number(listing.listingPrice || 0).toFixed(2)}</span></td>
       <td>
         <div class="action-buttons">

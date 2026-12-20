@@ -2,6 +2,7 @@
 
 import { checkUserStatus } from "../../../../auth/auth.js";
 import { auth, collection, doc, db, getDocs, query, where } from "../../../../api/firebase-client.js";
+import { escapeHtml } from "../../../../core/escapeHtml.js";
 
 const PAYOUT_SETUP_COPY = {
   not_started: {
@@ -268,7 +269,7 @@ function activityItemHTML(order, { expanded }) {
         </div>
         <div class="activity-content">
           <p class="activity-title">New Order Received</p>
-          <p class="default-paragraph activity-detail">${itemName}${brand}</p>
+          <p class="default-paragraph activity-detail">${escapeHtml(itemName + brand)}</p>
           ${orderNumberLine}
           <p class="activity-time default-paragraph">${formatRelativeTime(order.createdAt)}</p>
         </div>

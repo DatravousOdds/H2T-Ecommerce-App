@@ -5,6 +5,7 @@ import { initCartDrawer } from '../components/cartDrawer.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { fetchSalesPrices } from '../components/priceChart.js';
 import { isAuthenticationEligible } from '../core/authenticationEligibility.js';
+import { escapeHtml } from '../core/escapeHtml.js';
 
 // Authenticity panel + badge copy, keyed by the listing's status. "eligible"
 // is mandatory Tier 1 authentication enforced server-side at checkout: seller
@@ -326,14 +327,14 @@ async function displayReviews() {
 
                 <div class="active-comment">
                   <div class="comment">
-                    <p>${reviewData.description}</p>
+                    <p>${escapeHtml(reviewData.description)}</p>
                   </div>
                   <div class="user-pfp" style="display: flex">
                     <div class="user">
-                      <img src=${reviewData.reviewerPhoto || '/images/default-avatar.svg' } alt="${reviewData.altImage}" loading="lazy" />
+                      <img src="${escapeHtml(reviewData.reviewerPhoto || '/images/default-avatar.svg')}" alt="${escapeHtml(reviewData.altImage)}" loading="lazy" />
                     </div>
                     <div class="user-name">
-                      <a href="#">${reviewData.reviewerUsername}</a>
+                      <a href="#">${escapeHtml(reviewData.reviewerUsername)}</a>
                     </div>
                   </div>
                 </div>`;
@@ -487,7 +488,7 @@ async function displayProductDetails() {
         const isCollectibles = data.category === 'collectibles';
         const sizeOrBrand = isCollectibles ? data.brand : data.size;
         sizeLabel.textContent = isCollectibles ? 'Brand:' : 'Size:';
-        sizes.innerHTML = `<button class="size-btn">${sizeOrBrand}</button>`;
+        sizes.innerHTML = `<button class="size-btn">${escapeHtml(sizeOrBrand)}</button>`;
 
         // categoryMeta only carries 'men'/'women' for gendered categories
         // (Sneakers/Shoes/Apparel) -- see seller.js's category dropdown
@@ -502,7 +503,7 @@ async function displayProductDetails() {
         // #conditionGroup handles the lowercase condition select values
         // (seller.html's <select id="condition"> stores "new", "like new", etc).
         conditionGroup.innerHTML = data.condition
-            ? `<button class="size-btn">${data.condition}</button>`
+            ? `<button class="size-btn">${escapeHtml(data.condition)}</button>`
             : '';
 
         genderOption.style.display = genderLetter ? '' : 'none';
@@ -530,9 +531,9 @@ async function setBreadcrumb() {
     breadcrumb.innerHTML = `
         <li><a href="/">Home</a></li>
         <li>></li>
-        <li><a href="${categoryMetaRoute}">${data.categoryMeta}</a></li>
+        <li><a href="${categoryMetaRoute}">${escapeHtml(data.categoryMeta)}</a></li>
         <li>></li>
-        <li><a href="${categoryMetaRoute}?category=${data.category}"><strong>${data.category}</strong></a></li>
+        <li><a href="${categoryMetaRoute}?category=${encodeURIComponent(data.category)}"><strong>${escapeHtml(data.category)}</strong></a></li>
     `
 }
 
@@ -555,11 +556,11 @@ async function setOfferModalData() {
     offerBody.innerHTML = '';
     offerBody.innerHTML = `
         <div class="offer-info">
-          <img src=${productMainImage.url} alt="" loading="lazy">
+          <img src="${escapeHtml(productMainImage.url)}" alt="" loading="lazy">
           <div class="product-info">
-            <p class="product-brand">${data.productName}</p>
-            <p class="product-size">Size: ${data.size}</p>
-            <p class="product-price">$${data.listingPrice}</p>
+            <p class="product-brand">${escapeHtml(data.productName)}</p>
+            <p class="product-size">Size: ${escapeHtml(data.size)}</p>
+            <p class="product-price">$${escapeHtml(data.listingPrice)}</p>
           </div>
         </div>
         <div class="offer-input">
@@ -706,7 +707,7 @@ async function renderBuyerOfferStatus() {
 
     panel.style.display = 'block';
     panel.innerHTML = `
-        <p class="offer-status-text">${offerStatusLabel(offer)}</p>
+        <p class="offer-status-text">${escapeHtml(offerStatusLabel(offer))}</p>
         ${canRespond ? `
             <div class="offer-status-actions">
                 <button type="button" class="offer-accept-btn" id="buyerAcceptBtn">Accept</button>
@@ -776,8 +777,8 @@ async function renderSellerOffersPanel(sellerId) {
 
     panel.style.display = 'block';
     list.innerHTML = offers.map((offer) => `
-        <div class="seller-offer-row" data-offer-id="${offer.id}">
-            <p class="seller-offer-amount">$${offer.offerAmount}</p>
+        <div class="seller-offer-row" data-offer-id="${escapeHtml(offer.id)}">
+            <p class="seller-offer-amount">$${escapeHtml(offer.offerAmount)}</p>
             <p class="seller-offer-turn">${offer.turn === "seller" ? "Awaiting your response" : "Waiting on buyer"}</p>
             ${offer.turn === "seller" ? `
                 <div class="offer-status-actions">
@@ -1103,7 +1104,7 @@ function displayProducts(products) {
       const sizeOrBrand = isCollectibles ? productData.brand : productData.size;
       const sizeConditionHTML = sizeOrBrand
         ? `<p class="pro-meta">
-            ${isCollectibles ? sizeOrBrand : `Size ${sizeOrBrand}`}${productData.condition ? ` | ${productData.condition}` : ''}
+            ${escapeHtml(isCollectibles ? sizeOrBrand : `Size ${sizeOrBrand}`)}${productData.condition ? ` | ${escapeHtml(productData.condition)}` : ''}
           </p>`
         : '';
 
@@ -1143,9 +1144,9 @@ function displayProducts(products) {
                 </div>
 
                 <img
-                  src="${productData.images[0].url}"
+                  src="${escapeHtml(productData.images[0].url)}"
                   class="image-custom"
-                  alt="${productData.productName}"
+                  alt="${escapeHtml(productData.productName)}"
                   loading="lazy"
                 />
               </div>
@@ -1155,7 +1156,7 @@ function displayProducts(products) {
               <div class="des">
                 <div class="price-description">
                   <p class="product-name">
-                    ${productData.productName}
+                    ${escapeHtml(productData.productName)}
                   </p>
 
                   ${sizeConditionHTML}

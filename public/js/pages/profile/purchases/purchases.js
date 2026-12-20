@@ -2,6 +2,7 @@
 
 
 import { auth, db, collection, getDocs, query, where, getStorage, ref, uploadString, getDownloadURL } from "../../../api/firebase-client.js";
+import { escapeHtml } from "../../../core/escapeHtml.js";
 
 const storage = getStorage();
 const MAX_DELIVERY_CONFIRMATION_PHOTOS = 5;
@@ -82,9 +83,9 @@ function purchaseCardHTML(order) {
         </div>
 
         <div class="product-info">
-          <img src="${image}" alt="${itemName}" />
+          <img src="${escapeHtml(image)}" alt="${escapeHtml(itemName)}" />
           <div class="details">
-            <h3>${itemName}</h3>
+            <h3>${escapeHtml(itemName)}</h3>
             <p>Quantity: 1</p>
             <p>Price: $${price}</p>
           </div>
@@ -102,9 +103,9 @@ function purchaseCardHTML(order) {
       <!-- Desktop View -->
       <div class="desktop-view">
         <div class="product-section">
-          <img src="${image}" alt="${itemName}" />
+          <img src="${escapeHtml(image)}" alt="${escapeHtml(itemName)}" />
           <div class="details">
-            <h3>${itemName}</h3>
+            <h3>${escapeHtml(itemName)}</h3>
             <p class="order-number">Order #${(order.id || "").slice(-10)}</p>
             <div class="price-quantity">
               <span>Quantity: 1</span>
@@ -218,14 +219,14 @@ function buildOrderDetailsHTML(order) {
   const total = subtotal + shippingCost + tax;
 
   const sizeRow = order.item?.size
-    ? `<p class="default-paragraph product-size">Size: ${order.item.size}</p>`
+    ? `<p class="default-paragraph product-size">Size: ${escapeHtml(order.item.size)}</p>`
     : "";
 
   // shippingAddress is the seller's ship-from location, not the buyer's
   // delivery address -- labeled for what it actually is rather than shown
   // as if it were the buyer's own address.
   const shipFromRow = order.shippingAddress
-    ? `<p class="shipping-recipient">Ships from: ${order.shippingAddress}</p>`
+    ? `<p class="shipping-recipient">Ships from: ${escapeHtml(order.shippingAddress)}</p>`
     : "";
 
   const trackingSection = order.trackingNumber
@@ -313,10 +314,10 @@ function buildOrderDetailsHTML(order) {
     html: `
       <div class="order-products-container">
         <div class="order-item">
-          <img class="product-img" src="${image}" alt="${itemName}" />
+          <img class="product-img" src="${escapeHtml(image)}" alt="${escapeHtml(itemName)}" />
         </div>
         <div class="order-item-info">
-          <h3 class="default-paragraph product-name">${itemName}</h3>
+          <h3 class="default-paragraph product-name">${escapeHtml(itemName)}</h3>
           ${sizeRow}
           <p class="default-paragraph product-quantity">Quantity: 1</p>
           <p class="default-paragraph product-price">Price: $${subtotal.toFixed(2)}</p>

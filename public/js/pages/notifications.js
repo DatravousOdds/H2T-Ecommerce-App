@@ -12,6 +12,7 @@ import {
   updateDoc,
 } from "../api/firebase-client.js";
 import { checkUserStatus } from "../auth/auth.js";
+import { escapeHtml } from "../core/escapeHtml.js";
 
 /**
  * notifications/{userId}/items/{notificationId}, written server-side by
@@ -83,13 +84,13 @@ function notificationRowHTML(notification) {
   const unreadClass = notification.read ? "" : "unread";
 
   return `
-    <a class="notification-item ${unreadClass}" href="${notification.link || "#"}" data-id="${notification.id}">
+    <a class="notification-item ${unreadClass}" href="${escapeHtml(notification.link || "#")}" data-id="${escapeHtml(notification.id)}">
       <div class="notification-icon">
         <i class="fa-solid ${icon}"></i>
       </div>
       <div class="notification-info">
-        <p class="notification-title">${notification.title || ""}</p>
-        <p class="notification-message">${notification.message || ""}</p>
+        <p class="notification-title">${escapeHtml(notification.title || "")}</p>
+        <p class="notification-message">${escapeHtml(notification.message || "")}</p>
         <p class="notification-time">${formatRelativeTime(notification.createdAt)}</p>
       </div>
     </a>

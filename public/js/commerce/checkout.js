@@ -1,5 +1,6 @@
 import { collection, getDocs, db } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
+import { escapeHtml, safeIcon } from '../core/escapeHtml.js';
 const stripe = Stripe("pk_live_51TfzCeClJc0GzijRcUvKdnm7dCkWSNuBzQMI3hgeoJsQ97IXaDCQtrLZCyuVVXiPZOWpyfGD2jfj13IpIJeQwy3X00GHsIsrzz");
 
 // Checkout intentionally skips the full nav.js component (search, cart,
@@ -101,7 +102,7 @@ function displayCheckoutError(message) {
     if (!wrapper) return;
     wrapper.innerHTML = `
         <div class="checkout-error">
-            <p>${message || "We couldn't load this checkout. Please try again."}</p>
+            <p>${escapeHtml(message || "We couldn't load this checkout. Please try again.")}</p>
             <a href="/products">Back to shopping</a>
         </div>
     `;
@@ -512,21 +513,21 @@ function displayOrderDetails(item) {
     cartItem.classList.add('cart-item');
     cartItem.innerHTML = `
         <div class="product-info-wrapper">
-                <img src=${item.image} />
+                <img src="${escapeHtml(item.image)}" />
                <div class="cart-item-info">
-                 <div class="cart-product-info" data-listingId="${item.listingId}">
-                   <p class="cart-item-brand">${item.brand}</p>
-                   <p class="cart-item-name">${item.productName}</p>
-                   <p class="cart-item-size">Size: ${item.size}</p>
+                 <div class="cart-product-info" data-listingId="${escapeHtml(item.listingId)}">
+                   <p class="cart-item-brand">${escapeHtml(item.brand)}</p>
+                   <p class="cart-item-name">${escapeHtml(item.productName)}</p>
+                   <p class="cart-item-size">Size: ${escapeHtml(item.size)}</p>
                    <p class="cart-item-price">$${item.listingPrice.toFixed(2)}</p>
                  </div>
                  
                </div> 
                </div>
-              <div class="seller-profile" data-id="${item.sellerId}">
-                <img src="${item.sellerPicture || '/images/default-avatar.svg'}" alt="" class="seller-profile-picture">
+              <div class="seller-profile" data-id="${escapeHtml(item.sellerId)}">
+                <img src="${escapeHtml(item.sellerPicture || '/images/default-avatar.svg')}" alt="" class="seller-profile-picture">
                 <a href="#" class="seller-name">
-                  <span>${item.sellerName}</span>
+                  <span>${escapeHtml(item.sellerName)}</span>
                 </a>
               </div>
     `;
@@ -547,12 +548,12 @@ function displayAuthOrderDetails(item) {
     cartItem.classList.add('cart-item');
     cartItem.innerHTML = `
         <div class="product-info-wrapper">
-                <img src=${item.primaryImage} />
+                <img src="${escapeHtml(item.primaryImage)}" />
                <div class="cart-item-info">
-                 <div class="cart-product-info" data-authRequestId="${item.authRequestId}">
-                   <p class="cart-item-brand">${item.category}</p>
-                   <p class="cart-item-name">${item.productName}</p>
-                   <p class="cart-item-size">${item.tier?.icon || ''} ${item.tier?.name || ''} Tier</p>
+                 <div class="cart-product-info" data-authRequestId="${escapeHtml(item.authRequestId)}">
+                   <p class="cart-item-brand">${escapeHtml(item.category)}</p>
+                   <p class="cart-item-name">${escapeHtml(item.productName)}</p>
+                   <p class="cart-item-size">${safeIcon(item.tier?.icon)} ${escapeHtml(item.tier?.name || '')} Tier</p>
                    <p class="cart-item-price">$${item.price.toFixed(2)}</p>
                  </div>
                </div>
