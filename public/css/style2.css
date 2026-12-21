@@ -1010,10 +1010,15 @@ button.white {
   }
 
   /* Phone header. #header in front so these beat the tablet rules further
-     down. Logo, QR, bag and menu are each a 44px tap target. */
+     down. Logo, QR and bag are each a 44px tap target. */
   #header .navbar {
     height: 64px !important;
-    padding: 0 0 0 6px !important;
+    padding: 0 8px 0 6px !important;
+  }
+
+  /* The tab bar replaces the menu. */
+  #header .menu-button {
+    display: none !important;
   }
 
   #header .search-section {
@@ -1022,8 +1027,7 @@ button.white {
 
   #header .search-section > a,
   #header .qr-scan-btn,
-  #header .cart-link,
-  #header .menu-button {
+  #header .cart-link {
     display: grid !important;
     place-content: center;
     flex: none;
@@ -1033,14 +1037,10 @@ button.white {
     padding: 0;
   }
 
-  /* Nudges the two icons 4px towards each other, so the gaps before, between
-     and after them are all 16px while the tap targets stay 44px. */
+  /* Nudges the bag 4px right, so the gaps before and after it are both 16px
+     while its tap target stays 44px. */
   #header .cart-link {
     padding-left: 8px;
-  }
-
-  #header .menu-button {
-    padding-right: 8px;
   }
 
   /* The file has wide empty margins, so it is drawn larger than its box to

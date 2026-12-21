@@ -9,9 +9,10 @@ const { chromium, webkit } = require("playwright");
 
 const PUBLIC = path.join(__dirname, "../public");
 const SITE = "http://account.test";
-const PAGES = { "/": "index.html", "/profile": "account/profile.html", "/shop/": "shop/shop.html", "/mens": "shop/mens.html" };
+const PAGES = { "/": "index.html", "/profile": "account/profile.html", "/shop/": "shop/shop.html", "/mens": "shop/mens.html", "/contact": "static/contact.html" };
 const PHONE = { width: 390, height: 844 };
 const SIDEWAYS = { width: 844, height: 390 };
+const TABLET = { width: 1024, height: 768 };
 const COMPUTER = { width: 1440, height: 900 };
 const BOB = { uid: "bob", firstName: "Bob", lastName: "Jones", username: "bob" };
 const AMY = { firstName: "Amy", lastName: "Earlier", username: "amy" };
@@ -28,7 +29,7 @@ const fakeFirebase = (person, holdLogin) => {
     Timestamp: "{ now: () => ({ toDate: () => new Date() }), fromDate: (date) => ({ toDate: () => date }) }",
   };
   return `const person = ${JSON.stringify(person)};
-    const user = person && { uid: person.uid, email: "test@example.test", getIdToken: async () => "x", getIdTokenResult: async () => ({ claims: {} }) };
+    const user = person && { uid: person.uid, email: "test@example.test", getIdToken: async () => "x", getIdTokenResult: async () => ({ claims: { admin: person.admin } }) };
     const none = { docs: [], empty: true, size: 0, forEach() {} };
     export const app = {}, db = {}, auth = { currentUser: user };
     export const persistenceReady = ${holdLogin ? "new Promise((done) => (window.finishLogin = done))" : "Promise.resolve()"};
@@ -237,7 +238,7 @@ const checks = {
     await shows(page, "/profile?tab=settings settings");
   },
   async "the slide-out menu switches sections without a reload"(browser) {
-    const page = await open(browser, PHONE);
+    const page = await open(browser, TABLET);
     await page.goto(`${SITE}/profile`);
     await headerReady(page);
     await page.evaluate(() => { window.sameLoad = true; document.querySelector('#header .submenu a[data-section="favorites"]').click(); });
@@ -289,6 +290,53 @@ const checks = {
     await page.evaluate(() => document.querySelector("#see-all-reviews a").click());
     assert.ok(await page.isVisible("#reviews-modal"), "the reviews still open");
     assert.strictEqual(await page.evaluate(() => history.length), steps);
+  },
+  async "phones have the tab bar instead of the menu button"(browser) {
+    for (const person of [BOB, null]) {
+      const page = await open(browser, PHONE, { person });
+      await page.goto(`${SITE}/`);
+      await headerReady(page);
+      for (const width of [320, 390, 768]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.strictEqual(await page.isVisible(".menu-button"), false, `${width}px wide`);
+        const [before, after] = await page.evaluate(() => {
+          const bag = document.querySelector("#header .cart-link svg").getBoundingClientRect();
+          return [bag.left - document.querySelector("#header .input-icon-wrapper").getBoundingClientRect().right, innerWidth - bag.right].map(Math.round);
+        });
+        assert.strictEqual(before, after, `${width}px wide: even space on both sides of the bag`);
+      }
+      for (const viewport of [{ width: 769, height: 1024 }, TABLET]) {
+        await page.setViewportSize(viewport);
+        assert.strictEqual(await page.isVisible(".tab-bar"), false);
+        await page.click(".menu-button");
+        await page.click(".close-slide-menu");
+      }
+    }
+  },
+  async "Contact us sits above Log out on phones only"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/profile`);
+    const lastTwo = await page.$$eval("#left-nav-wrapper .account-label", (all) => all.filter((el) => el.getClientRects().length).slice(-2).map((el) => el.textContent));
+    assert.deepStrictEqual(lastTwo, ["Contact us", "Log out"]);
+    await page.setViewportSize(COMPUTER);
+    assert.strictEqual(await page.isVisible("#contact-row"), false);
+    await page.setViewportSize(PHONE);
+    await page.click("#contact-row a");
+    await page.waitForURL(`${SITE}/contact`);
+  },
+  async "admins can open every review page, even when the stats fail"(browser) {
+    const page = await open(browser, PHONE, { person: { ...BOB, admin: true } });
+    await page.goto(`${SITE}/profile`);
+    await page.click(row("admin"));
+    await page.locator("#admin-error").waitFor();
+    const links = await page.$$eval(".admin-review-links a", (all) => all.filter((a) => a.getBoundingClientRect().height >= 44).map((a) => a.getAttribute("href")));
+    assert.deepStrictEqual(links, ["authentication", "delivery-confirmation", "order-authentication", "brand"].map((name) => `/admin/${name}-review.html`));
+  },
+  async "only admins see the review pages"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/profile?tab=admin`);
+    await profileReady(page);
+    assert.strictEqual(await page.isVisible(".admin-review-links"), false);
   },
   async "the Account link sits right above its section"(browser) {
     const page = await open(browser, PHONE);
