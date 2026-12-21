@@ -13,6 +13,13 @@
   display: none;
 }
 
+/* Larger screens have it in the footer. */
+@media (min-width: 769px) {
+  .lf-wrapper #contact-row {
+    display: none;
+  }
+}
+
 @media (max-width: 768px) {
   .nav-wrapper {
     flex-direction: column;
