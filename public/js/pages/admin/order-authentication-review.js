@@ -31,8 +31,9 @@ function renderStats(items) {
 // Item names, brands and photo links come from sellers, so every value goes
 // through escapeHtml: this page runs in an admin's session.
 function itemCell(item, meta) {
+  // lazy: sellers' photos are full size, so a long list only downloads the ones near the screen.
   const thumb = item.photoUrls[0]
-    ? `<img class="review-thumb" src="${escapeHtml(item.photoUrls[0])}" alt="" />`
+    ? `<img class="review-thumb" loading="lazy" src="${escapeHtml(item.photoUrls[0])}" alt="" />`
     : `<span class="review-thumb"></span>`;
 
   return `

@@ -74,6 +74,7 @@ export async function startReviewQueue({
 
   let photos = [];
   let photoIndex = 0;
+  let photoOpener;
 
   // Inside the dialog, not <body>: a modal dialog sits in the browser's top
   // layer, so anything outside it would render underneath.
@@ -91,7 +92,19 @@ export async function startReviewQueue({
   function showPhoto(index) {
     photoIndex = (index + photos.length) % photos.length;
     viewerEl.querySelector(".carousel-image").src = photos[photoIndex];
+    if (!viewerEl.hidden) return;
+
     viewerEl.hidden = false;
+    // The photo covers the panel, so the keyboard mustn't reach the buttons behind it.
+    for (const el of panelEl.children) el.inert = el !== viewerEl;
+    viewerEl.querySelector(".carousel-close").focus();
+  }
+
+  function closePhoto() {
+    if (viewerEl.hidden) return;
+    viewerEl.hidden = true;
+    for (const el of panelEl.children) el.inert = false;
+    photoOpener.focus();
   }
 
   // The card on screen, or null when the panel is closed (its old card stays in the DOM).
@@ -165,10 +178,21 @@ export async function startReviewQueue({
     return current;
   }
 
+  function showAlreadyDecided(id) {
+    if (openCard()?.dataset.itemId === id) panelEl.close();
+    alert(`${shortId(id)} isn't waiting on a decision any more. You or another admin may have already decided it.`);
+  }
+
   async function handleAction(card, action) {
     const id = card.dataset.itemId;
     const item = itemsById.get(id);
     const notes = card.querySelector(".review-notes")?.value.trim() || "";
+
+    // A refresh can drop an item while its panel is open.
+    if (!item) {
+      showAlreadyDecided(id);
+      return;
+    }
 
     if (pendingIds.has(id) || !confirmAction(item, action, notes)) return;
 
@@ -177,9 +201,15 @@ export async function startReviewQueue({
     try {
       await sendAction(item, action, notes);
     } catch (error) {
+      // It may be decided anyway: the server's reply can get lost, or another
+      // admin got there first. Refresh to find out before saying it failed.
+      await load().catch((loadError) => console.error("Failed to refresh the queue:", loadError));
       pendingIds.delete(id);
       updateActionButtons();
-      throw error;
+      if (itemsById.has(id)) throw error;
+      console.error("Reviewer action failed:", error);
+      showAlreadyDecided(id);
+      return;
     }
     draftNotes.delete(id);
 
@@ -230,15 +260,13 @@ export async function startReviewQueue({
         return;
       }
 
-      if (event.target === viewerEl || event.target.closest(".carousel-close")) {
-        viewerEl.hidden = true;
-        return;
-      }
+      if (event.target === viewerEl || event.target.closest(".carousel-close")) return closePhoto();
       if (event.target.closest(".carousel-prev")) return showPhoto(photoIndex - 1);
       if (event.target.closest(".carousel-next")) return showPhoto(photoIndex + 1);
 
       const photoButton = event.target.closest(".review-photo");
       if (photoButton) {
+        photoOpener = photoButton;
         photos = itemsById.get(openCard().dataset.itemId)?.photoUrls || [];
         if (photos.length > 0) showPhoto(Number(photoButton.dataset.imageIndex));
         return;
@@ -265,12 +293,12 @@ export async function startReviewQueue({
     panelEl.addEventListener("cancel", (event) => {
       if (viewerEl.hidden) return;
       event.preventDefault();
-      viewerEl.hidden = true;
+      closePhoto();
     });
 
     panelEl.addEventListener("close", () => {
       // Otherwise a photo left open would cover the next item.
-      viewerEl.hidden = true;
+      closePhoto();
       restoreFocus();
     });
   }

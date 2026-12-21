@@ -40,9 +40,9 @@ const fakeFirebase = (person, isAdmin) => {
     ${exported.map((name) => `export const ${name} = ${own[name] ?? "() => ({})"};`).join("\n")}`;
 };
 
-// server.decide(id, body) can be swapped per check to fail or stall a decision.
+// server.decide(id) can be swapped per check to refuse, stall or (null) drop the reply.
 async function open(browser, { viewport = COMPUTER, person = { uid: "boss", username: "boss" }, isAdmin = true, orders = ORDERS } = {}) {
-  const server = { orders: [...orders], sent: [], listStatus: 200, decide: async () => ({ json: { success: true } }) };
+  const server = { orders: [...orders], sent: [], images: new Set(), listStatus: 200, decide: async () => ({ json: { success: true } }) };
   const dialogs = [];
   const context = await browser.newContext({ viewport });
   context.setDefaultTimeout(15000);
@@ -58,9 +58,11 @@ async function open(browser, { viewport = COMPUTER, person = { uid: "boss", user
     if (decision) {
       server.sent.push({ id: decision[1], ...request.postDataJSON() });
       const answer = await server.decide(decision[1]);
+      if (!answer) return route.abort("connectionreset");
       if (!answer.status) server.orders = server.orders.filter((order) => order.orderId !== decision[1]);
       return route.fulfill(answer);
     }
+    if (request.resourceType() === "image") server.images.add(request.url());
     const file = path.join(PUBLIC, pathname);
     if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({ status: 404, json: {} });
     return route.fulfill({ path: file });
@@ -170,6 +172,62 @@ const checks = {
     assert.match(dialogs[1], /#1111aaaa: Order is not awaiting a decision/);
     assert.ok(await panelOpen(page));
     assert.strictEqual((await rows(page)).length, 3);
+  },
+
+  async "an order that's already decided says so and leaves the list"(browser) {
+    const { page, server, dialogs } = await open(browser);
+    const decided = (id) => { server.orders = server.orders.filter((order) => order.orderId !== id); };
+    const message = /isn't waiting on a decision any more/;
+    await loaded(page);
+
+    // The server saved it, but its reply never arrived.
+    server.decide = async (id) => { decided(id); return null; };
+    await openOrder(page, "orderAaaa1111aaaa");
+    await page.click('[data-action="passed"]');
+    await until(page, () => dialogs.length === 2);
+    assert.match(dialogs[1], message);
+    assert.ok(!(await panelOpen(page)));
+    assert.deepStrictEqual(await rows(page), ["#2222bbbb", "#3333cccc"]);
+
+    // Another admin decides order 2 while its panel is open here, and a refresh drops it.
+    let finish;
+    server.decide = () => new Promise((done) => { finish = () => done({ json: { success: true } }); });
+    await openOrder(page, "orderCccc3333cccc");
+    await page.click('[data-action="passed"]');
+    await until(page, () => finish);
+    await page.click(".review-panel-close");
+    await openOrder(page, "orderBbbb2222bbbb");
+    decided("orderBbbb2222bbbb");
+    finish();
+    await page.waitForSelector(".review-empty");
+    await page.click('[data-action="passed"]');
+    await until(page, () => dialogs.length === 4);
+    assert.match(dialogs[3], /#2222bbbb isn't waiting/);
+    assert.ok(!(await panelOpen(page)));
+    assert.strictEqual(server.sent.length, 2, "nothing sent for the order that was already decided");
+  },
+
+  async "an open photo keeps the keyboard off the buttons behind it"(browser) {
+    const { page } = await open(browser);
+    await loaded(page);
+    await openOrder(page, "orderAaaa1111aaaa");
+    await page.click(".review-photo:nth-child(2)");
+    const focused = () => page.evaluate(() => document.activeElement.className);
+    assert.strictEqual(await focused(), "carousel-close");
+    const reachable = () => page.$eval('[data-action="passed"]', (button) => { button.focus(); return document.activeElement === button; });
+    assert.ok(!(await reachable()), "Pass can't be focused behind the photo");
+    await page.keyboard.press("Escape");
+    assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.imageIndex), "1", "back on the photo that was opened");
+    assert.ok(await reachable(), "Pass works again");
+  },
+
+  async "a long list doesn't download every photo at once"(browser) {
+    const orders = Array.from({ length: 150 }, (_, i) => ({ ...ORDERS[0], orderId: `order${String(i).padStart(8, "0")}`, photoUrls: [`/images/default-avatar.svg?order=${i}`] }));
+    const { page, server } = await open(browser, { orders });
+    await loaded(page);
+    await page.waitForTimeout(500);
+    const count = [...server.images].filter((url) => url.includes("?order=")).length;
+    assert.ok(count > 0 && count < 100, `${count} of 150 photos downloaded`);
   },
 
   async "a saved decision can't be sent again if the list won't refresh"(browser) {
