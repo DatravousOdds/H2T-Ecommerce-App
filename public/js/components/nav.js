@@ -84,14 +84,17 @@ const getSharedNavHTML = (rightSideContent, desktopAuthContent, mobileMenuConten
     <!-- Left section with search and logo -->
     
     <div class="search-section">
-      <a href="/" aria-label="Go to homepage"><img src="/images/Hexxo_Bg_Removed.png" class="logo-img" width="80" height="80"/></a>
+      <a href="/" aria-label="Go to homepage"><img src="/images/Hexxo_Bg_Removed.png" class="logo-img" width="1354" height="1268"/></a>
 
       <form class="search-form" role="search">
         <div class="input-icon-wrapper input-width-full" aria-label="Search">
           <input type="text" placeholder="Search" class="search-input input-with-icon" aria-label="Search Products">
           <i class="fa-solid fa-magnifying-glass icon-element"></i>
           <button type="button" class="qr-scan-btn" id="qrScanBtn" aria-label="Scan a certificate QR code">
-            <i class="fa-solid fa-qrcode"></i>
+            <svg width="14" height="16" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+              <path fill-rule="evenodd" d="M0 0h6v6H0z M2 2h2v2H2z M8 0h6v6H8z M10 2h2v2h-2z M0 8h6v6H0z M2 10h2v2H2z"/>
+              <path d="M8 8h2v2H8z M12 8h2v2h-2z M10 10h2v2h-2z M8 12h2v2H8z M12 12h2v2h-2z"/>
+            </svg>
           </button>
         </div>
       </form>
