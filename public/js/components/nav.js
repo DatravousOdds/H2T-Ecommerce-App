@@ -300,6 +300,10 @@ const LoggedInNav = (user) => ({
           <i class="fa-solid fa-hand-holding-dollar"></i>
           <span>Seller Dashboard</span>
         </a>
+        <a href="/brand-onboarding" class="dropdown-item">
+          <i class="fa-solid fa-store"></i>
+          <span>My Brand</span>
+        </a>
         <a href="/profile?tab=favorites" class="dropdown-item">
           <i class="fa-solid fa-bookmark"></i>
           <span>Favorites</span>
@@ -357,6 +361,7 @@ const LoggedInNav = (user) => ({
           <li><a data-section="profile" href="/profile?tab=profile">Profile</a></li>
           <li><a data-section="payment-information" href="/profile?tab=payment-information">Payment Information</a></li>
           <li><a data-section="selling" href="/profile?tab=selling">Seller Dashboard</a></li>
+          <li><a href="/brand-onboarding">My Brand</a></li>
           <li><a data-section="favorites" href="/profile?tab=favorites">Favorites</a></li>
           <li><a data-section="notification" href="/profile?tab=notification">Notifications</a></li>
           <li><a data-section="purchases" href="/profile?tab=purchases">Purchases</a></li>
