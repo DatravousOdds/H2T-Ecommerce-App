@@ -1,42 +1,100 @@
 "use strict";
 
-import { checkUserStatus } from "../../auth/auth.js";
-import { auth } from "../../api/firebase-client.js";
 import { escapeHtml } from "../../core/escapeHtml.js";
+import { adminRequest, formatDate, photoGrid, shortId, startReviewQueue } from "./reviewQueue.js";
 
-const listEl = document.getElementById("review-list");
-const guardEl = document.getElementById("not-authorized");
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STATUS_BADGE = `<span class="status-badge status-submitted">Submitted</span>`;
 
-// orderId -> that order's photoUrls, wrapped as { url } to reuse the
-// authentication-review carousel code unchanged (it reads images[index].url).
-let photosById = new Map();
-const carouselState = { images: [], index: 0 };
-let carouselModal;
-let carouselImageEl;
+async function fetchItems() {
+  const { items } = await adminRequest("/api/admin/order-authentications");
 
-function formatSubmittedDate(item) {
-  if (!item.submittedAt) return "--";
-  return new Date(item.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  // The server doesn't sort these. Put whoever has waited longest first.
+  return items
+    .map((item) => ({ ...item, id: item.orderId, photoUrls: item.photoUrls.filter(Boolean) }))
+    .sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
 }
 
-function reviewCard(item) {
-  const images = item.photoUrls
-    .map((url, index) => `<img src="${escapeHtml(url)}" alt="Authentication photo" data-image-index="${index}" />`)
-    .join("");
+function longestWait(items) {
+  const oldest = items.find((item) => item.submittedAt)?.submittedAt;
+  if (!oldest) return "--";
+  const days = Math.floor((Date.now() - oldest) / DAY_MS);
+  if (days < 1) return "<1 day";
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
+function renderStats(items) {
+  document.querySelector('[data-stat="total"]').textContent = items.length;
+  document.querySelector('[data-stat="oldest"]').textContent = longestWait(items);
+}
+
+// Item names, brands and photo links come from sellers, so every value goes
+// through escapeHtml: this page runs in an admin's session.
+function itemCell(item, meta) {
+  const thumb = item.photoUrls[0]
+    ? `<img class="review-thumb" src="${escapeHtml(item.photoUrls[0])}" alt="" />`
+    : `<span class="review-thumb"></span>`;
 
   return `
-    <article class="review-card" data-order-id="${escapeHtml(item.orderId)}">
-      <div class="review-card-header">
-        <div class="review-card-heading">
-          <h3>#${item.orderId.slice(-8)}</h3>
-          <span class="review-submitted-date">Submitted ${formatSubmittedDate(item)}</span>
-        </div>
-        <span class="status-badge status-submitted">submitted</span>
-      </div>
-      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong>${item.itemBrand ? ` (${escapeHtml(item.itemBrand)})` : ""} &mdash; $${item.subtotal}</p>
-      <div class="review-images">${images}</div>
-      <textarea class="review-notes" placeholder="Notes (required if failing)"></textarea>
-      <div class="review-actions">
+    <div class="review-cell">
+      ${thumb}
+      <span class="review-item-name">
+        ${escapeHtml(item.itemName)}
+        <span class="review-meta">${escapeHtml(meta)}</span>
+      </span>
+    </div>
+  `;
+}
+
+function renderRow(item) {
+  // "#" included, so an order number copied from the table finds its row.
+  const searchText = `${shortId(item.id)} ${item.id} ${item.itemName} ${item.itemBrand || ""}`.toLowerCase();
+
+  return `
+    <tr data-search="${escapeHtml(searchText)}">
+      <td class="review-c-req">
+        <span class="review-num">${escapeHtml(shortId(item.id))}</span>
+        <span class="review-meta">Submitted ${formatDate(item.submittedAt)}</span>
+      </td>
+      <td class="review-c-item">${itemCell(item, item.itemBrand)}</td>
+      <td class="review-c-match"><span class="review-num">$${escapeHtml(item.subtotal)}</span></td>
+      <td class="review-c-status">${STATUS_BADGE}</td>
+      <td class="review-c-act review-col-action">
+        <button type="button" class="review-open-btn" data-open-item="${escapeHtml(item.id)}">Review</button>
+      </td>
+    </tr>
+  `;
+}
+
+function renderCard(item) {
+  return `
+    <article class="review-card" data-item-id="${escapeHtml(item.id)}">
+      <header class="review-panel-head">
+        <h2>${escapeHtml(shortId(item.id))} ${STATUS_BADGE}</h2>
+        ${itemCell(item, `Submitted ${formatDate(item.submittedAt)}`)}
+      </header>
+
+      <section class="review-panel-section">
+        <h3>Submitted photos (${item.photoUrls.length})</h3>
+        ${photoGrid(item.photoUrls)}
+      </section>
+
+      <section class="review-panel-section">
+        <h3>Order details</h3>
+        <dl class="review-panel-details">
+          <div><dt>Brand</dt><dd>${escapeHtml(item.itemBrand || "--")}</dd></div>
+          <div><dt>Order total</dt><dd>$${escapeHtml(item.subtotal)}</dd></div>
+        </dl>
+      </section>
+
+      <section class="review-panel-section">
+        <label for="review-notes-input">Notes</label>
+        <textarea id="review-notes-input" class="review-notes"></textarea>
+        <p class="review-meta">Required if you fail the item.</p>
+      </section>
+
+      <div class="review-actions review-actions--hint">
+        <p class="review-meta">Passing charges the buyer's card. Failing cancels the order and releases the hold on the card, and can't be undone.</p>
         <button type="button" class="approve-btn" data-action="passed">Pass</button>
         <button type="button" class="reject-btn" data-action="failed">Fail</button>
       </div>
@@ -44,171 +102,30 @@ function reviewCard(item) {
   `;
 }
 
-async function fetchReviewableOrders() {
-  const response = await authorizedFetch("/api/admin/order-authentications");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Failed to load authentication requests");
-  return result.items;
-}
-
-function renderOrders(items) {
-  if (items.length === 0) {
-    listEl.innerHTML = `<p class="default-paragraph">Nothing waiting on review.</p>`;
-    return;
+function confirmAction(item, action, notes) {
+  if (action === "passed") {
+    return window.confirm(`Pass this item? The buyer's card will be charged $${item.subtotal} right away.`);
   }
-
-  photosById = new Map(items.map((item) => [item.orderId, item.photoUrls.map((url) => ({ url }))]));
-
-  listEl.innerHTML = items.map(reviewCard).join("");
-}
-
-async function authorizedFetch(url, options = {}) {
-  // Force refresh -- same reasoning as authentication-review.js: a cached
-  // token issued before the admin claim was granted won't carry it.
-  const idToken = await auth.currentUser.getIdToken(true);
-
-  return fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${idToken}`,
-      ...options.headers,
-    },
-  });
-}
-
-async function handleAction(card, action) {
-  const orderId = card.dataset.orderId;
-  const notes = card.querySelector(".review-notes").value.trim();
-
-  if (action === "failed" && !notes) {
+  if (!notes) {
     alert("Please submit a reason for failing this item!");
-    return;
+    return false;
   }
+  return window.confirm("Fail this item? The order will be cancelled immediately and the buyer's card authorization released -- this cannot be undone.");
+}
 
-  if (action === "failed" && !window.confirm("Fail this item? The order will be cancelled immediately and the buyer's card authorization released -- this cannot be undone.")) {
-    return;
-  }
-
-  const response = await authorizedFetch(`/api/admin/order-authentications/${orderId}/decision`, {
+function sendAction(item, action, notes) {
+  return adminRequest(`/api/admin/order-authentications/${encodeURIComponent(item.id)}/decision`, {
     method: "POST",
     body: JSON.stringify({ decision: action, reviewerNotes: notes || null }),
   });
-
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Action failed");
-
-  await loadReviewScreen();
 }
 
-function renderCarouselImage() {
-  const { images, index } = carouselState;
-  carouselImageEl.src = images[index]?.url || "";
-}
-
-function showNextImage() {
-  const { images } = carouselState;
-  if (images.length === 0) return;
-  carouselState.index = (carouselState.index + 1) % images.length;
-  renderCarouselImage();
-}
-
-function showPrevImage() {
-  const { images } = carouselState;
-  if (images.length === 0) return;
-  carouselState.index = (carouselState.index - 1 + images.length) % images.length;
-  renderCarouselImage();
-}
-
-function closeCarousel() {
-  carouselModal.hidden = true;
-}
-
-function openCarousel(imageEl) {
-  const card = imageEl.closest(".review-card");
-  carouselState.images = photosById.get(card.dataset.orderId) || [];
-  carouselState.index = Number(imageEl.dataset.imageIndex) || 0;
-  renderCarouselImage();
-  carouselModal.hidden = false;
-}
-
-// Built once and reused for every card, rather than one modal per order.
-function initImageCarousel() {
-  carouselModal = document.createElement("div");
-  carouselModal.className = "carousel-modal";
-  carouselModal.hidden = true;
-  carouselModal.innerHTML = `
-    <button type="button" class="carousel-close" aria-label="Close">&times;</button>
-    <button type="button" class="carousel-prev" aria-label="Previous image">&#8249;</button>
-    <img class="carousel-image" alt="Authentication photo" />
-    <button type="button" class="carousel-next" aria-label="Next image">&#8250;</button>
-  `;
-  document.body.appendChild(carouselModal);
-
-  carouselImageEl = carouselModal.querySelector(".carousel-image");
-  carouselModal.querySelector(".carousel-close").addEventListener("click", closeCarousel);
-  carouselModal.querySelector(".carousel-prev").addEventListener("click", showPrevImage);
-  carouselModal.querySelector(".carousel-next").addEventListener("click", showNextImage);
-
-  carouselModal.addEventListener("click", (event) => {
-    if (event.target === carouselModal) closeCarousel();
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (carouselModal.hidden) return;
-    if (event.key === "Escape") closeCarousel();
-    if (event.key === "ArrowRight") showNextImage();
-    if (event.key === "ArrowLeft") showPrevImage();
-  });
-}
-
-function wireActions() {
-  listEl.addEventListener("click", (event) => {
-    const image = event.target.closest(".review-images img");
-    if (image) {
-      openCarousel(image);
-      return;
-    }
-
-    const button = event.target.closest("button[data-action]");
-    if (!button) return;
-
-    const card = button.closest(".review-card");
-    handleAction(card, button.dataset.action).catch((error) => {
-      console.error("Reviewer action failed:", error);
-      alert("Action failed: " + error.message);
-    });
-  });
-}
-
-async function loadReviewScreen() {
-  const items = await fetchReviewableOrders();
-  renderOrders(items);
-}
-
-async function init() {
-  const currentUser = await checkUserStatus();
-
-  if (!currentUser) {
-    window.location.href = "/login";
-    return;
-  }
-
-  // UX-only gate -- real enforcement is GET /api/admin/order-authentications
-  // and the decision endpoint's server-side isAdmin checks.
-  const tokenResult = await auth.currentUser.getIdTokenResult(true);
-
-  if (tokenResult.claims.admin !== true) {
-    guardEl.style.display = "block";
-    listEl.style.display = "none";
-    return;
-  }
-
-  document.getElementById("review-queues").hidden = false;
-
-  initImageCarousel();
-  wireActions();
-  await loadReviewScreen();
-}
-
-init();
+startReviewQueue({
+  emptyMessage: "No orders are waiting on an authenticity check.",
+  fetchItems,
+  renderStats,
+  renderRow,
+  renderCard,
+  confirmAction,
+  sendAction,
+});
