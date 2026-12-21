@@ -60,6 +60,7 @@ if(!currentUser) {
             queryItem.authRequestId = authRequestId;
             displayAuthOrderDetails(queryItem);
         } else {
+            queryItem.listingId = listingId;
             queryItem.salesTax = data.tax;
             queryItem.marketplaceFee = data.marketplaceFee;
             // Authentication is mandatory when eligible, not a buyer choice
@@ -112,8 +113,9 @@ async function initializeCheckout() {
     // console.log("cart item:",cartItem)
     const response = await fetch("/create-checkout-session", {
         method: "POST",
-        headers: { 
+        headers: {
             "Content-Type": "application/json",
+            "Authorization": `Bearer ${currentUser.idToken}`
         },
         body: JSON.stringify( { priceData: [queryItem] } )
     })

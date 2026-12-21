@@ -382,18 +382,62 @@ textarea {
     font-variant-numeric: tabular-nums;
 }
 
-.promo-banner {
+#zeroFeePromo, #promoStatus {
     margin-bottom: 1rem;
-    padding: 12px 14px;
-    border-radius: 8px;
-    background: #fef2f2;
-    color: #333;
-    font-size: 0.875rem;
+    color: #605d62;
+    font-size: .82rem;
 }
 
-.promo-banner strong {
-    font-family: var(--primary-font);
+.seller-pass {
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 16px 12px 16px 19px;
+    border-radius: 12px;
+    color: #fff4f1;
+    background:
+        repeating-linear-gradient(118deg, transparent 0 6px, #ffffff0d 6px 7px),
+        radial-gradient(ellipse at 100% 120%, #9f242b, transparent 59%), #191619;
 }
+
+#promoTag {
+    color: #ffb2a8;
+    font: 700 .73rem/1.5 monospace;
+    letter-spacing: .06em;
+}
+
+#promoHeadline {
+    display: block;
+    margin: 8px 0;
+    color: white;
+    font: 700 clamp(1.3rem, 4.6vw, 1.85rem)/1.1 'Space Grotesk', sans-serif;
+    letter-spacing: -.035em;
+}
+
+.seller-pass svg {
+    flex: none;
+    width: min(32%, 140px);
+    transform: rotate(-12deg);
+    filter: drop-shadow(2px 6px 1px #0005);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .seller-pass svg { animation: seller-stamp .48s ease-out; }
+    @keyframes seller-stamp {
+        from { transform: scale(1.3) rotate(10deg); opacity: 0; }
+        65% { transform: scale(.92) rotate(-15deg); }
+    }
+}
+
+#zeroFeePromo summary {
+    padding: 10px 0;
+    font-weight: 600;
+}
+
+#regularFee { color: #686469; }
+#breakdownFee.waived { color: #00764b; font-weight: 700; }
 
 .price-breakdown {
     display: flex;
@@ -409,6 +453,8 @@ textarea {
 
 .price-breakdown div {
     display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
     justify-content: space-between;
 }
 

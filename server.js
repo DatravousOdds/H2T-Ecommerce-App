@@ -70,11 +70,9 @@ const DELIVERY_CONFIRMATION_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
 const PROMO_BUYER_DISCOUNT_COUNT = 5
 const PROMO_BUYER_DISCOUNT_RATE = 0.01
 
-// 2027 zero-seller-fee promo -- sellerPromos/{uid} docs are written only by
-// scripts/snapshotZeroFee2027.js. "2027" is Pacific time, same as that
-// script's cutoff.
-const ZERO_FEE_2027_START_MS = Date.parse("2027-01-01T08:00:00Z")
-const ZERO_FEE_2027_END_MS = Date.parse("2028-01-01T08:00:00Z")
+const { START_MS: ZERO_FEE_2027_START_MS, END_MS: ZERO_FEE_2027_END_MS,
+  createZeroFeeSnapshot } = require("./services/zeroFee2027");
+const zeroFeeSnapshot = createZeroFeeSnapshot({ db, admin });
 
 // Affiliate commission for a shop's code (codes collection), separate from
 // and uncapped unlike the signup perks above -- tiered by that shop's total
@@ -1655,6 +1653,7 @@ app.get("/login", (req, res) => {
 
 // seller route
 app.get("/seller", (req, res) => {
+  if (zeroFeeSnapshot.scheduledFor) res.set("X-Seller-Promo-Start", zeroFeeSnapshot.scheduledFor);
   res.sendFile(path.join(staticPth, "seller/seller.html"));
 });
 
@@ -4310,7 +4309,7 @@ app.get('/states', async (req, res) => {
 
 
 // checkout
-app.post("/create-checkout-session", async (req, res) => {
+app.post("/create-checkout-session", verifyAuth, async (req, res) => {
   const { priceData } = req.body;
   console.log("session data:", priceData)
   try {
@@ -4324,10 +4323,14 @@ app.post("/create-checkout-session", async (req, res) => {
     // eligible item must not be able to, so this can't depend on anything
     // the client provides, not even as one half of an AND.
     let authenticationRequested = false;
-    if (!isAuthPayment && item.listingId) {
-      const listingSnap = await db.collection("listings").doc(item.listingId).get();
-      const listing = listingSnap.data();
-      authenticationRequested = !!listing && isAuthenticationEligible(listing);
+    let listing, pricing;
+    if (!isAuthPayment) {
+      if (!item.listingId) return res.status(400).json({ error: "Listing required" });
+      listing = (await db.collection("listings").doc(item.listingId).get()).data();
+      if (!listing) return res.status(404).json({ error: "Listing not found" });
+      if (listing.userId === req.token.uid) return res.status(400).json({ error: "Cannot buy your own listing" });
+      authenticationRequested = isAuthenticationEligible(listing);
+      pricing = await computePromoPricing(listing, req.token.uid);
     }
 
     // Authentication payments carry no seller/listing/shipping -- tagging
@@ -4336,7 +4339,7 @@ app.post("/create-checkout-session", async (req, res) => {
     const metadata = isAuthPayment
       ? {
           item_type: 'authentication',
-          buyer_id: item.buyerId,
+          buyer_id: req.token.uid,
           buyer_email: item.buyerEmail,
           auth_request_id: item.authRequestId,
           item: JSON.stringify({
@@ -4347,9 +4350,9 @@ app.post("/create-checkout-session", async (req, res) => {
           })
         }
       : {
-          buyer_id: item.buyerId,
+          buyer_id: req.token.uid,
           buyer_email: item.buyerEmail,
-          seller_id: item.sellerId,
+          seller_id: listing.userId,
           listing_id: item.listingId,
           // Always 0 -- the buyer is never charged for shipping (see
           // /order-summary and /tax/calculate). A Hexxo prepaid label's cost
@@ -4358,18 +4361,17 @@ app.post("/create-checkout-session", async (req, res) => {
           shipping_cost: 0,
           shipping_from: item.shippingFrom,
           authentication_requested: String(authenticationRequested),
-          item: JSON.stringify({
+          ...listingPaymentMetadata({
             name: item.productName,
             size: item.size,
             brand: item.brand,
-            image: item.image,
-            salesTax: parseFloat(item.salesTax),
-            marketplaceFee: parseFloat(item.marketplaceFee)
-          })
+            image: item.image
+          }, pricing, 0)
         };
 
+    const amount = isAuthPayment ? item.price : (pricing.listingPrice + pricing.marketplaceFee).toFixed(2);
     const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(item.price * 100),
+      amount: Math.round(amount * 100),
       currency: 'usd',
       payment_method_types: ['card'],
       // Authentication-opted orders authorize the card without capturing --
@@ -4417,29 +4419,61 @@ app.get('/checkout/session', async (req, res) => {
     
 })
 
-// Applies referral perks (seller fee waiver + buyer discount) to a listing
-// purchase, when the seller/buyer have promo uses left on their profile.
-// Called from both /order-summary (the buyer's preview) and /tax/calculate
-// (the call that actually sets the PaymentIntent's charged amount) so the
-// quoted total and the charged total can't drift apart.
-//
-// marketplaceFee is the buyer-side fee; sellerFee is what comes out of the
-// seller's payout. They're equal except under the 2027 promo, which only
-// waives the seller side -- on the first capCents of a seller's 2027 sales,
-// with the fee still charged on any part of a sale past the cap.
-async function computePromoPricing(listing, buyerId) {
+// Listing estimates and checkout both read the seller's current allowance.
+// Only successful payment consumes it, in the order transaction below.
+async function getSellerPromotion(sellerId) {
   const now = Date.now();
   const in2027 = now >= ZERO_FEE_2027_START_MS && now < ZERO_FEE_2027_END_MS;
-
-  const [sellerProfileSnap, buyerProfileSnap, sellerPromoSnap] = await Promise.all([
-    db.collection('userProfiles').doc(listing.userId).get(),
-    db.collection('userProfiles').doc(buyerId).get(),
-    in2027 ? db.collection('sellerPromos').doc(listing.userId).get() : null
+  const [profile, promo] = await Promise.all([
+    db.collection('userProfiles').doc(sellerId).get(),
+    in2027 ? zeroFeeSnapshot.getPromo(sellerId) : null
   ]);
+  const seller = profile.data();
+  const codeWaiver = !!(seller?.promoCodeValid && seller.sellerFeeWaiversRemaining > 0);
+  let remainingCents = 0;
+  if (!codeWaiver && promo?.exists) {
+    const { capCents, waivedSalesCents } = promo.data();
+    if (!Number.isSafeInteger(capCents) || capCents < 0 ||
+        !Number.isSafeInteger(waivedSalesCents) || waivedSalesCents < 0) {
+      throw new Error('Invalid promo allowance');
+    }
+    remainingCents = Math.max(0, capCents - waivedSalesCents);
+  }
+  return { codeWaiver, remainingCents, enrollmentOpen: now < ZERO_FEE_2027_START_MS };
+}
 
-  const sellerProfile = sellerProfileSnap.exists ? sellerProfileSnap.data() : null;
-  const promoFeeWaived = !!(sellerProfile?.promoCodeValid && sellerProfile.sellerFeeWaiversRemaining > 0);
+app.get('/seller/promotion', verifyAuth, async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  try {
+    res.json(await getSellerPromotion(req.token.uid));
+  } catch (error) {
+    console.error('Seller promotion lookup failed:', error.message);
+    res.status(503).json({ error: 'Could not check seller promotion' });
+  }
+});
 
+// Use the same quote when opening checkout and when the address finalizes tax.
+function listingPaymentMetadata(item, pricing, salesTax) {
+  return {
+    item: JSON.stringify({
+      ...item, salesTax,
+      marketplaceFee: Number(pricing.marketplaceFee.toFixed(2)),
+      sellerFee: Number(pricing.sellerFee.toFixed(2)),
+      listingPrice: Number(pricing.listingPrice.toFixed(2)),
+      originalPrice: pricing.originalPrice,
+      promoDiscountApplied: pricing.promoDiscountApplied
+    }),
+    promo_fee_waived: String(pricing.promoFeeWaived),
+    promo_discount_applied: String(pricing.promoDiscountApplied),
+    zero_fee_2027_waived_cents: String(pricing.zeroFee2027WaivedCents)
+  };
+}
+
+async function computePromoPricing(listing, buyerId) {
+  const [{ codeWaiver: promoFeeWaived, remainingCents }, buyerProfileSnap] = await Promise.all([
+    getSellerPromotion(listing.userId),
+    db.collection('userProfiles').doc(buyerId).get()
+  ]);
   const buyerProfile = buyerProfileSnap.exists ? buyerProfileSnap.data() : null;
   const promoDiscountApplied = !!(buyerProfile?.promoCodeValid && buyerProfile.buyerDiscountRemaining > 0);
 
@@ -4448,18 +4482,17 @@ async function computePromoPricing(listing, buyerId) {
     : listing.listingPrice;
 
   const marketplaceFee = promoFeeWaived ? 0 : MARKETPLACE_FEE_RATE * listingPrice;
-  let sellerFee = marketplaceFee;
-  let zeroFee2027WaivedCents = 0;
+  // Legacy codes waive both sides. The 2027 allowance only covers seller fees.
+  // The webhook allocates against the two-decimal price stored in metadata.
+  const priceCents = Math.round(Number(listingPrice.toFixed(2)) * 100);
+  const zeroFee2027WaivedCents = Math.min(priceCents, remainingCents);
+  // Match the payment transaction's cent rounding on partial waivers.
+  const sellerFee = zeroFee2027WaivedCents > 0
+    ? Math.round((priceCents - zeroFee2027WaivedCents) * MARKETPLACE_FEE_RATE) / 100
+    : marketplaceFee;
 
-  // The old code waiver (both sides, 0 fee) goes first if a seller still has one.
-  if (!promoFeeWaived && sellerPromoSnap?.exists) {
-    const { capCents, waivedSalesCents } = sellerPromoSnap.data();
-    const priceCents = Math.round(listingPrice * 100);
-    zeroFee2027WaivedCents = Math.min(priceCents, Math.max(0, capCents - waivedSalesCents));
-    sellerFee = MARKETPLACE_FEE_RATE * (priceCents - zeroFee2027WaivedCents) / 100;
-  }
-
-  return { listingPrice, marketplaceFee, sellerFee, zeroFee2027WaivedCents, promoFeeWaived, promoDiscountApplied };
+  return { listingPrice, originalPrice: listing.listingPrice, marketplaceFee, sellerFee,
+    zeroFee2027WaivedCents, promoFeeWaived, promoDiscountApplied };
 }
 
 app.post("/order-summary", verifyAuth, async(req, res) => {
@@ -4568,7 +4601,11 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
       return res.status(400).json({ success: false, message: "You can't purchase your own listing" });
     }
 
-    const { listingPrice, marketplaceFee, sellerFee, zeroFee2027WaivedCents, promoFeeWaived, promoDiscountApplied } = await computePromoPricing(listing, req.token.uid);
+    if (paymentIntent.metadata.listing_id !== listingId || paymentIntent.metadata.seller_id !== listing.userId) {
+      return res.status(400).json({ success: false, message: "Payment does not match listing" });
+    }
+    const pricing = await computePromoPricing(listing, req.token.uid);
+    const { listingPrice, marketplaceFee } = pricing;
 
     // Same reasoning as /order-summary -- the buyer never pays the courier
     // rate, so this stays 0 regardless of shipping method.
@@ -4601,22 +4638,6 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
     const total = parseFloat((marketplaceFee + delivery + tax + listingPrice).toFixed(2));
 
     const currentItem = JSON.parse(paymentIntent.metadata.item);
-    currentItem.salesTax = parseFloat(tax.toFixed(2));
-    // Overwrites whatever marketplaceFee the client echoed back at
-    // /create-checkout-session -- this recomputed, promo-aware value is
-    // what the order record (and its buyer/seller-facing breakdown) ends
-    // up showing, matching what total actually charges.
-    currentItem.marketplaceFee = parseFloat(marketplaceFee.toFixed(2));
-    currentItem.sellerFee = parseFloat(sellerFee.toFixed(2));
-    // listingPrice was never persisted onto the order before -- confirm.js
-    // fell back to a stale sessionStorage snapshot taken before checkout,
-    // which doesn't reflect a promo discount applied here. originalPrice +
-    // promoDiscountApplied let the confirmation page show the same discount
-    // line checkout.js does, off the same authoritative source.
-    currentItem.listingPrice = parseFloat(listingPrice.toFixed(2));
-    currentItem.originalPrice = listing.listingPrice;
-    currentItem.promoDiscountApplied = promoDiscountApplied;
-
     // name/phone are carried alongside the address fields here (rather than
     // as separate metadata keys) since buildOrderDataFromPaymentIntent just
     // JSON.parses this whole blob into buyerShippingAddress -- that's what
@@ -4626,15 +4647,7 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
       metadata: {
         tax_calculation_id: calculation.id,
         shipping_to: JSON.stringify({ ...address, name, phone }),
-        item: JSON.stringify(currentItem),
-        // Read by handlePaymentIntentSucceeded to decide whether to spend
-        // one of the seller's/buyer's promo uses -- set once here, at the
-        // point that actually determined what got charged, rather than
-        // re-checking eligibility again at capture time (which could have
-        // changed in between).
-        promo_fee_waived: String(promoFeeWaived),
-        promo_discount_applied: String(promoDiscountApplied),
-        zero_fee_2027_waived_cents: String(zeroFee2027WaivedCents)
+        ...listingPaymentMetadata(currentItem, pricing, tax)
       }
     });
 
@@ -5972,5 +5985,6 @@ app.use((req, res) => {
 const port = process.env.PORT || 3030;
 
 app.listen(port, () => {
+  zeroFeeSnapshot.schedule();
   console.log(`listening on port ${port}.......`);
 });

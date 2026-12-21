@@ -504,7 +504,7 @@ productCategory.addEventListener("change", () => {
 
 // Last, so a panel error can't stop List it or Save draft from being wired. After
 // this the panel repaints only on input/change/click and photo src changes.
-initListingSummary(readListingDraft, imageGridContainer);
+initListingSummary(readListingDraft, imageGridContainer, currentUser?.idToken);
 
 
 
