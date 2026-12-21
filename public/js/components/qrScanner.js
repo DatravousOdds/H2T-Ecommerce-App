@@ -9,41 +9,13 @@ const HTML5_QRCODE_SRC = "https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.
 let html5QrcodeLoadPromise = null;
 let scannerInstance = null;
 
-// Injected once at module load rather than relying on a <link> added to
-// every page's <head> -- this module runs off nav.js on every page in the
-// app, and this codebase's per-page stylesheet links are inconsistent
-// enough (several pages have been found missing CSS a shared component
-// needed) that a self-contained style block is the reliable option here.
+// Keep the modal styles available wherever the scanner is opened.
 function injectStyles() {
   if (document.getElementById("qrScannerStyles")) return;
 
   const style = document.createElement("style");
   style.id = "qrScannerStyles";
   style.textContent = `
-    .qr-scan-btn {
-      position: absolute;
-      right: 10px;
-      top: 50%;
-      transform: translateY(-50%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: none;
-      border: none;
-      padding: 4px;
-      cursor: pointer;
-      color: #757575;
-      font-size: 1rem;
-    }
-
-    .qr-scan-btn:hover {
-      color: #333333;
-    }
-
-    .search-input.input-with-icon {
-      padding-right: 40px !important;
-    }
-
     .qr-scanner-modal {
       display: none;
       position: fixed;
