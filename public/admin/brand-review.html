@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="../css/components/newsletter.css" />
     <link rel="stylesheet" href="../css/components/footer.css" />
     <link rel="stylesheet" href="../css/admin-review.css" />
-    <!-- For the homepage card preview on the image tabs -->
-    <link rel="stylesheet" href="../css/components/brandCarousel.css" />
     <link rel="stylesheet" href="../css/components/cartDrawer.css"/>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300..700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../css/components/brandCarousel.css" />
+    <link rel="stylesheet" href="../css/brand-review.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
     <script src="https://kit.fontawesome.com/854f8a6196.js" crossorigin="anonymous"></script>
     <link rel="icon" type="image/png" href="/images/Hexxo_Bg_Removed.png" />
     <meta charset="UTF-8" />
@@ -27,39 +27,55 @@
         <nav aria-label="Main Navigation"></nav>
       </section>
 
-      <header class="content-header">
-        <h1>Brand Review</h1>
-        <p class="subheader">Review Upcoming Brand applications and their images, and manage which brands are live</p>
-      </header>
-
-      <!-- hidden until the admin check passes -->
-      <nav id="review-queues" class="review-queues" aria-label="Admin review queues" hidden>
+      <nav id="review-queues" aria-label="Admin review queues" hidden>
         <a href="/admin/authentication-review.html">Authentication</a>
-        <a href="/admin/delivery-confirmation-review.html">Delivery Confirmation</a>
-        <a href="/admin/order-authentication-review.html">Order Authentication</a>
+        <a href="/admin/delivery-confirmation-review.html">Delivery confirmation</a>
+        <a href="/admin/order-authentication-review.html">Order authentication</a>
         <a href="/admin/brand-review.html" aria-current="page">Brands</a>
       </nav>
-
-      <!-- Toggle buttons rather than ARIA tabs: each one just reloads the list
-           below for a different status. brand-review.js keeps aria-pressed. -->
-      <nav class="brand-review-tabs" id="review-tabs" aria-label="Application status">
-        <button type="button" data-status="pending_review" aria-pressed="true">New applications</button>
-        <button type="button" data-status="assets_submitted" aria-pressed="false">Images to review</button>
-        <button type="button" data-status="published" aria-pressed="false">Live</button>
-        <button type="button" data-status="unpublished" aria-pressed="false">Not featured</button>
-      </nav>
-
-      <section id="not-authorized" class="review-guard" style="display: none">
-        <p>You don't have access to this page.</p>
-      </section>
-
-      <!-- Result of the last decision (including "email didn't send"
-           warnings). Replaces the alert() the other review pages use. -->
-      <p id="review-message" class="brand-review-message" role="status" hidden></p>
-
-      <section id="review-list" class="review-list">
-        <p class="default-paragraph">Loading applications...</p>
-      </section>
+      <div class="brand-workspace">
+        <h1>Brand review</h1>
+        <p>Review applications and images, and manage which brands appear in the store.</p>
+        <section id="not-authorized" class="review-guard" hidden>
+          <p>You don't have access to this page.</p>
+        </section>
+        <div class="brand-layout" hidden>
+          <aside id="review-tabs" aria-label="Brand queues">
+            <h2>Needs review</h2>
+            <button data-status="pending_review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14l4-10h10l4 10v6H3z M3 14h5l2 3h4l2-3h5"/></svg>New applications<span>–</span></button>
+            <button data-status="assets_submitted"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h15v13H6z M3 8v12h14 M6 15l5-5 3 3 2-2 5 5 M16 8h.1"/></svg>Images to review<span>–</span></button>
+            <h2>Store visibility</h2>
+            <button data-status="published"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11 M9 21v-6h6v6 M2 9l3-6h14l3 6a3.33 3.33 0 0 1-6.66 0 3.34 3.34 0 0 1-6.68 0A3.33 3.33 0 0 1 2 9z"/></svg>Live<span>–</span></button>
+            <button data-status="unpublished"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18 M10 5a12 12 0 0 1 12 7l-3 4 M6 6a16 16 0 0 0-4 6q5 10 15 6 M10 10a3 3 0 0 0 4 4"/></svg>Not featured<span>–</span></button>
+          </aside>
+          <section id="review-list" class="review-list" aria-label="Brands" aria-live="polite"></section>
+        </div>
+        <div id="review-message" role="status" hidden>
+          <span></span>
+          <button id="undo-visibility" hidden>Undo</button>
+          <button id="dismiss-message" aria-label="Dismiss notification">×</button>
+        </div>
+        <template id="brand-empty">
+          <div class="brand-empty">
+            <svg class="shop" viewBox="0 0 144 106" fill="none" aria-hidden="true">
+              <circle cx="72" cy="54" r="49" fill="var(--review-fill)"/>
+              <g stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M21 89h102M11 89h4m114 0h4"/>
+              <rect x="38" y="40" width="68" height="49" fill="var(--color-background-primary)"/>
+              <path d="M46 55h26v23H46zM81 55h17v34H81z" fill="var(--review-fill)"/>
+              <path d="m52 67 6-6m-3 11 9-9" stroke="var(--color-text-muted)" stroke-width="1.5"/>
+              <path d="M85 72v3M44 78h30"/>
+              <path d="M32 39l10-18h60l10 18v3a8 8 0 0 1-16 0 8 8 0 0 1-16 0 8 8 0 0 1-16 0 8 8 0 0 1-16 0 8 8 0 0 1-16 0z" fill="var(--color-background-primary)"/>
+              <path d="M32 39l10-18h12l-6 18v3a8 8 0 0 1-16 0zM64 39l2-18h12l2 18v3a8 8 0 0 1-16 0zM96 39l-6-18h12l10 18v3a8 8 0 0 1-16 0z" fill="var(--color-button-primary)"/>
+              <path d="M32 39h80"/>
+              <path d="M21 26v10m-5-5h10m91-20v12m-6-6h12m3 37v6m-3-3h6" stroke="var(--color-button-primary)"/>
+              </g></svg>
+            <h2></h2>
+            <p></p>
+            <button class="btn btn-primary" data-status="unpublished">View unfeatured brands →</button>
+          </div>
+        </template>
+      </div>
     </main>
 
     <footer></footer>
