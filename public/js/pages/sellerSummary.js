@@ -1,16 +1,20 @@
 // Mirrors server.js MARKETPLACE_FEE_RATE.
-// shortcut: hand-copied rate, serve it from the server if it ever varies per seller.
 const SELLER_FEE_RATE = 0.07;
 
-export function estimateTakeHome(priceText) {
+export function estimateTakeHome(priceText, promotion = {}) {
     // Same parse collectListingInfo saves as listingPrice.
     const price = parseFloat(priceText);
     const priceCents = Math.round(price * 100);
     // Also rejects NaN, ±Infinity and "1e308"-style prices too large for exact cents.
     if (!Number.isSafeInteger(priceCents) || priceCents < 1) return null;
 
-    // Same toFixed(2) rounding the server charges with; rounding priceCents * rate is off by 1 cent on some prices.
-    const feeCents = Math.round(parseFloat((SELLER_FEE_RATE * price).toFixed(2)) * 100);
+    // Partial sales use the capture transaction's cent rounding. Standard
+    // sales retain the original checkout toFixed rounding.
+    let feeCents = Math.round(Number((SELLER_FEE_RATE * price).toFixed(2)) * 100);
+    if (promotion.codeWaiver) feeCents = 0;
+    else if (promotion.remainingCents > 0) {
+        feeCents = Math.round(Math.max(0, priceCents - promotion.remainingCents) * SELLER_FEE_RATE);
+    }
 
     return { priceCents, feeCents, netCents: priceCents - feeCents };
 }
@@ -23,7 +27,44 @@ function setText(id, text) {
     if (el.textContent !== text) el.textContent = text;
 }
 
-export function initListingSummary(readDraft, photoGrid) {
+function renderPromotion(promo, priceText, estimate) {
+    const { codeWaiver, remainingCents, enrollmentOpen } = promo;
+    const active = codeWaiver || remainingCents > 0;
+    const { priceCents = 0, feeCents = 0 } = estimate ?? {};
+    const partial = !codeWaiver && remainingCents > 0 && priceCents > remainingCents;
+    const regular = active && estimate ? estimateTakeHome(priceText).feeCents : feeCents;
+    const savings = regular - feeCents;
+
+    document.getElementById('zeroFeePromo').hidden = !active && !enrollmentOpen;
+    document.getElementById('promoFeeRow').hidden = !active;
+    document.getElementById('processingNote').hidden = !active;
+    document.getElementById('regularFee').hidden = savings <= 0;
+    document.getElementById('breakdownFee').classList.toggle('waived', active);
+    setText('regularFee', formatCents(regular));
+    setText('feeLabel', partial ? "Seller fee (7% on " + formatCents(priceCents - remainingCents) + ")" :
+        active ? "Seller fee (0%)" : "Seller fee (7%)");
+    setText('breakdownFee', (feeCents ? '−' : '') + formatCents(feeCents));
+
+    if (!active && !enrollmentOpen) return;
+    setText('promoTag', codeWaiver ? '✓ PROMO CODE APPLIED' : active ? '✓ 2027 SELLER PROMO' : '2027 SELLER PROMO');
+    setText('promoHeadline', partial ? 'Reduced seller fee' : active ? '0% seller fee' : '0% seller fees in 2027');
+    setText('promoStamp', partial ? 'PARTIAL' : 'FEES');
+    setText('promoSavings', !active ? 'List by Dec 31 to qualify on your first $10,000 in 2027 sales.' :
+        estimate ? 'You save ' + formatCents(savings) + ' on this sale.' : 'Applied automatically at checkout.');
+    if (codeWaiver) {
+        setText('promoSummary', 'How the waiver works');
+        setText('promoTerms', 'Your promo code covers the seller fee on your next eligible sale.');
+    } else {
+        setText('promoSummary', active ? formatCents(remainingCents) + ' in fee-free sales left' : 'How to qualify');
+        setText('promoTerms', active ?
+            'The 7% fee applies only to sales above your $10,000 allowance. Your remaining balance is checked at checkout.' :
+            'Publish at least one listing by December 31, 2026, Pacific time. The waiver starts January 1, 2027. Payment processing fees still apply.');
+    }
+}
+
+export function initListingSummary(readDraft, photoGrid, idToken) {
+    let promotion;
+
     const stepEls = document.querySelectorAll('[data-step]');
     const takeHome = document.querySelector('.summary-takehome');
     const labelNote = document.getElementById('labelNote');
@@ -41,11 +82,12 @@ export function initListingSummary(readDraft, photoGrid) {
         });
         setText('summaryProgress', `${Object.values(draft.done).filter(Boolean).length} of 5 done`);
 
-        const estimate = estimateTakeHome(draft.priceText);
-        const { priceCents = 0, netCents = 0 } = estimate ?? {};
-        setText('summaryTakeHome', formatCents(netCents));
-        setText('breakdownPrice', formatCents(priceCents));
-        setText('breakdownTakeHome', formatCents(netCents));
+        const estimate = estimateTakeHome(draft.priceText, promotion);
+        const net = promotion ? formatCents(estimate?.netCents ?? 0) : '—';
+        setText('summaryTakeHome', net);
+        setText('breakdownPrice', formatCents(estimate?.priceCents ?? 0));
+        setText('breakdownTakeHome', net);
+        if (promotion) renderPromotion(promotion, draft.priceText, estimate);
         takeHome.classList.toggle('empty', !estimate);
         labelNote.hidden = !draft.prepaid;
 
@@ -53,7 +95,7 @@ export function initListingSummary(readDraft, photoGrid) {
         setText('summaryBrand', draft.brand || 'Brand');
         setText('summaryTitle', draft.title || 'Your title');
         setText('summaryMeta', [draft.size, draft.conditionLabel].filter(Boolean).join(' · ') || 'Size · Condition');
-        setText('summaryPrice', formatCents(priceCents));
+        setText('summaryPrice', formatCents(estimate?.priceCents ?? 0));
 
         // Re-assigning a multi-MB data URL would re-decode the image on every keystroke.
         if (cover.getAttribute('src') !== draft.coverUrl) cover.setAttribute('src', draft.coverUrl);
@@ -87,8 +129,22 @@ export function initListingSummary(readDraft, photoGrid) {
     // render only changes classes here, so it can't loop.
     new MutationObserver(refresh).observe(photoGrid, { subtree: true, childList: true, attributeFilter: ['src'] });
 
-    // Midnight Pacific, when the promo's listing window closes.
-    document.getElementById('zeroFeePromo').hidden = Date.now() >= Date.UTC(2027, 0, 1, 8);
+    async function loadPromotion() {
+        const status = document.getElementById('promoStatus');
+        try {
+            const response = await fetch('/seller/promotion', {
+                headers: { Authorization: 'Bearer ' + idToken }
+            });
+            if (!response.ok) throw new Error('Promotion unavailable');
+            promotion = await response.json();
+            status.hidden = true;
+        } catch {
+            promotion = {};
+            status.textContent = 'Showing standard fees. Any eligible waiver will apply at checkout.';
+        }
+        refresh();
+    }
+    loadPromotion();
 
     document.querySelector('.summary-checklist').addEventListener('click', (e) => {
         const step = e.target.closest('li[data-step]')?.dataset.step;

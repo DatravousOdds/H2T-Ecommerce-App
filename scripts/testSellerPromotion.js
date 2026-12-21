@@ -1,0 +1,109 @@
+"use strict";
+
+// Offline route test, using the same source harness as testPromoAllowanceRecovery.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const source = fs.readFileSync(require.resolve("../server.js"), "utf8");
+function slice(start, end) {
+  const a = source.indexOf(start), b = source.indexOf(end, a);
+  assert.ok(a >= 0 && b > a);
+  return source.slice(a, b);
+}
+
+const start = Date.parse("2027-01-01T08:00:00Z");
+let now = start, intent;
+const records = {
+  listings: { shoes: { userId: "seller", listingPrice: 250 } },
+  userProfiles: { seller: {}, buyer: {} },
+  sellerPromos: {}
+};
+const routes = {};
+function register(path, auth, handler) {
+  assert.equal(auth, verifyAuth);
+  routes[path] = handler;
+}
+function verifyAuth() {}
+vm.runInNewContext([
+  slice('const MARKETPLACE_FEE_RATE =', 'const { START_MS: ZERO_FEE_2027_START_MS'),
+  slice('app.post("/create-checkout-session"', "app.get('/checkout/session'"),
+  slice('async function getSellerPromotion(', '\n// payment\n')
+].join('\n'), {
+  ZERO_FEE_2027_START_MS: start, ZERO_FEE_2027_END_MS: require("../services/zeroFee2027").END_MS,
+  zeroFeeSnapshot: { getPromo: async id => ({
+    exists: !!records.sellerPromos[id], data: () => records.sellerPromos[id]
+  }) },
+  app: { get: register, post: register }, verifyAuth,
+  Date: class extends Date { static now() { return now; } },
+  isAuthenticationEligible: () => false,
+  db: { collection: name => ({ doc: id => ({ get: async () => ({
+    exists: !!records[name][id], data: () => records[name][id]
+  }) }) }) },
+  stripe: {
+    paymentIntents: {
+      create: async data => (intent = { ...data, client_secret: "secret" }),
+      retrieve: async () => intent,
+      update: async (_, data) => {
+        intent = { ...data, metadata: { ...intent.metadata, ...data.metadata } };
+      }
+    },
+    tax: { calculations: { create: async () => ({ id: "tax", tax_amount_exclusive: 100 }) } }
+  }
+});
+
+async function request(path, body, uid = "buyer") {
+  let result;
+  const response = {
+    set() {}, status(code) { assert.equal(code, 200, path); return this; },
+    json(data) { result = data; }
+  };
+  await routes[path]({ body, token: { uid } }, response);
+  return result;
+}
+
+(async () => {
+  const { estimateTakeHome } = await import("../public/js/pages/sellerSummary.js");
+  const item = { listingId: "shoes", sellerId: "wrong", price: 1, sellerFee: 0 };
+  const tax = { paymentIntentId: "pi", listingId: "shoes", address: {} };
+  async function check(expectedFee, waived, buyerFee = 17.50) {
+    const promo = await request("/seller/promotion", {}, "seller");
+    assert.equal(estimateTakeHome("250", promo).feeCents, Math.round(expectedFee * 100));
+    const summary = await request("/order-summary", item);
+    assert.equal(summary.total, 250 + buyerFee);
+    await request("/create-checkout-session", { priceData: [item] });
+    function verify(total) {
+      const order = JSON.parse(intent.metadata.item);
+      assert.equal(intent.metadata.seller_id, "seller");
+      assert.equal(intent.metadata.zero_fee_2027_waived_cents, String(waived));
+      assert.equal(order.sellerFee, expectedFee);
+      assert.equal(order.marketplaceFee, buyerFee);
+      assert.equal(intent.amount, total * 100);
+    }
+    verify(summary.total);
+    await request("/tax/calculate", tax);
+    verify(summary.total + 1);
+  }
+
+  await check(17.50, 0);
+  const promo = records.sellerPromos.seller = { capCents: 1000000, waivedSalesCents: 0 };
+  now = start - 1;
+  await check(17.50, 0);
+  now = start;
+  await check(0, 25000);
+  assert.equal(promo.waivedSalesCents, 0);
+  // Another sale can consume allowance after the payment was opened.
+  promo.waivedSalesCents = 990000;
+  await request("/tax/calculate", tax);
+  assert.equal(JSON.parse(intent.metadata.item).sellerFee, 10.50);
+  await check(10.50, 10000);
+  promo.waivedSalesCents = 1000000;
+  await check(17.50, 0);
+  promo.waivedSalesCents = 0;
+  records.userProfiles.seller = { promoCodeValid: true, sellerFeeWaiversRemaining: 1 };
+  await check(0, 0, 0);
+  assert.equal(intent.metadata.promo_fee_waived, "true");
+  records.userProfiles.seller.sellerFeeWaiversRemaining = 0;
+  now = Date.parse("2028-01-01T08:00:00Z");
+  await check(17.50, 0);
+  console.log("Seller promotion listing and checkout checks passed.");
+})().catch(error => { console.error(error); process.exitCode = 1; });

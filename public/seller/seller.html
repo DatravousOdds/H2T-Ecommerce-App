@@ -210,9 +210,28 @@
                 <p>Set your price and see what you'll take home.</p>
               </div>
             </div>
-            <div class="promo-banner" id="zeroFeePromo" hidden>
-                <strong>0% seller fees in 2027.</strong> List an item by Dec 31 and pay no seller fee on your first $10K of 2027 sales. Payment processing fees still apply.
+            <div id="zeroFeePromo" hidden>
+                <div class="seller-pass">
+                    <div>
+                        <span id="promoTag"></span>
+                        <strong id="promoHeadline"></strong>
+                        <span id="promoSavings"></span>
+                    </div>
+                    <svg viewBox="0 0 146 132" aria-hidden="true">
+                        <polygon fill="#ff443d" stroke="#fff5dc" stroke-width="3" stroke-linejoin="round" points="137,66 125,75 133,88 119,92 122,107 107,107 105,121 91,116 84,129 73,119 62,129 55,116 41,121 39,107 24,107 27,93 13,88 21,75 9,66 21,57 13,44 27,39 24,25 39,25 41,11 55,16 62,3 73,13 84,3 91,16 105,11 107,25 122,25 119,40 133,44 125,57"/>
+                        <g fill="#fff8e9" font-family="Arial, sans-serif" font-weight="900" text-anchor="middle">
+                            <text x="70" y="82" font-size="58" letter-spacing="-5" font-style="italic">0%</text>
+                            <text id="promoStamp" x="73" y="99" font-size="11" letter-spacing="1">FEES</text>
+                            <path d="M16 9l3 11 10 3-10 3-3 11-3-11-10-3 10-3z M129 92l3 12 12 3-12 3-3 12-3-12-12-3 12-3z"/>
+                        </g>
+                    </svg>
+                </div>
+                <details>
+                    <summary id="promoSummary"></summary>
+                    <span id="promoTerms"></span>
+                </details>
             </div>
+            <small id="promoStatus" role="status">Checking seller fees…</small>
             <div class="input-container">
                 <div class="input-header">
                     <label for="price">Item price</label>
@@ -221,9 +240,11 @@
                 <input type="number" name="price" id="price" class="item-price input-width-full input-bordered " style="padding-left: 24px;" inputmode="decimal" placeholder="0">
                 <p class="errorText" id="error-price"></p>
             </div>
-            <div class="price-breakdown">
+            <div class="price-breakdown" aria-live="polite">
                 <div><span>Item price</span><span id="breakdownPrice">$0.00</span></div>
+                <div id="promoFeeRow" hidden><span id="feeLabel">Seller fee</span><span><s id="regularFee" hidden></s> <span id="breakdownFee">—</span></span></div>
                 <div class="price-breakdown-total"><span>Est. take-home</span><span id="breakdownTakeHome">$0.00</span></div>
+                <small id="processingNote" hidden>Payment processing fees still apply.</small>
                 <small id="labelNote">Your prepaid label cost comes off this when you ship.</small>
             </div>
         </section>
