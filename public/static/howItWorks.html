@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+  <!-- Google tag (gtag.js), skipped when the browser sends Global Privacy Control -->
+  <script type="module" src="/js/core/analytics.js"></script>
+  <script type="module" src="/js/components/tabBar.js" blocking="render"></script>
+    <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/images/Hexxo_Bg_Removed.png" />
+    <title>How Hexxo Works | Buying, Selling and Authentication</title>
+    <meta name="description" content="How buying and selling on Hexxo works: which items get an authenticity check, the 7% seller fee, shipping, and when sellers get paid.">
+    <link rel="canonical" href="https://www.hexxo.store/how-it-works">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Hexxo">
+    <meta property="og:title" content="How Hexxo Works | Buying, Selling and Authentication">
+    <meta property="og:description" content="How buying and selling on Hexxo works: which items get an authenticity check, the 7% seller fee, shipping, and when sellers get paid.">
+    <meta property="og:url" content="https://www.hexxo.store/how-it-works">
+    <meta property="og:image" content="https://www.hexxo.store/images/banner_1.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="How Hexxo Works | Buying, Selling and Authentication">
+    <meta name="twitter:description" content="How buying and selling on Hexxo works: which items get an authenticity check, the 7% seller fee, shipping, and when sellers get paid.">
+    <meta name="twitter:image" content="https://www.hexxo.store/images/banner_1.jpg">
+
+    <link rel="stylesheet" href="../css/main.css" />
+    <link rel="stylesheet" href="../css/style2.css" />
+    <!-- After style2, like sibling pages, so the shared nav/footer cascade matches. -->
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"
+      integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <!-- Loaded last so page rules win ties against style2/Bootstrap. -->
+    <link rel="stylesheet" href="../css/pages/howItWorks.css" />
+
+    <script
+      src="https://kit.fontawesome.com/854f8a6196.js"
+      crossorigin="anonymous"
+    ></script>
+    <link
+      rel="stylesheet"
+      href="https://pro.fontawesome.com/releases/v5.10.0/css/all.css"
+    />
+  </head>
+
+  <body>
+    <section id="header">
+      <!-- BEGIN OF NAVBAR -->
+      <nav></nav>
+      <!-- END OF NAVBAR -->
+    </section>
+
+    <!-- The fee, the $150 rule and the brand names repeat what server.js does
+         (MARKETPLACE_FEE_RATE, AUTHENTICATION_*). Change both together. -->
+    <main class="how">
+      <header class="how-head">
+        <nav class="how-crumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">How it works</span></nav>
+        <div class="how-head__row">
+          <h1>How Hexxo works</h1>
+          <p>Hexxo is a marketplace for sneakers, streetwear and collectibles, built for resellers, custom brands and the people who shop them.</p>
+        </div>
+      </header>
+      <div class="how-sides">
+        <section class="how-side" aria-labelledby="how-buy">
+          <div class="how-photo"><img src="/images/howBuy.jpg" alt="" fetchpriority="high" /><h2 id="how-buy">Buy</h2></div>
+          <ol class="how-steps">
+            <li><h3>Find it</h3><p>Check out, or send the seller an offer. Shipping is free.</p></li>
+            <li><h3>We check it</h3><p>Many items get a free authenticity check before they ship. <a href="#checked">See which ones</a></p></li>
+            <li><h3>It ships to you</h3><p>It comes straight from the seller, and you can follow your order from your profile.</p></li>
+          </ol>
+          <a class="how-btn" href="/shop/">Shop the market</a>
+        </section>
+        <section class="how-side" aria-labelledby="how-sell">
+          <div class="how-photo"><img src="/images/howSell.jpg" alt="" /><h2 id="how-sell">Sell</h2></div>
+          <ol class="how-steps">
+            <li><h3>List it free</h3><p>Create a free account, add photos and details, and set your price.</p></li>
+            <li><h3>Ship it</h3><p>Send it to the buyer with a Hexxo prepaid label or any carrier. If it needs a check, you send us photos first.</p></li>
+            <li><h3>Get paid</h3><p>Your payout goes out after the buyer confirms and we review the order.</p></li>
+          </ol>
+          <a class="how-btn how-btn--red" href="/seller">List an item <span aria-hidden="true">→</span></a>
+        </section>
+      </div>
+      <section class="how-check" id="checked" aria-labelledby="how-checked">
+        <div class="how-check__intro">
+          <img src="/images/hexxo_auth_badge.png" alt="" loading="lazy" width="508" height="491" />
+          <h2 id="how-checked">What gets checked</h2>
+          <p>After you buy, the seller sends us at least 8 photos of the item. A Hexxo authenticator reviews them before it ships. If it doesn’t pass, your order is cancelled and your card is never charged.</p>
+        </div>
+        <dl class="how-check__list">
+          <div><dt>$150+</dt><dd>Every item priced at $150 or more, whatever the brand.</dd></div>
+          <div><dt>Sneakers</dt><dd>Nike, Jordan, adidas, Yeezy, New Balance, Asics and other top brands, at any price.</dd></div>
+          <div><dt>Clothing</dt><dd>Supreme, Bape, Stussy, Palace, Denim Tears, Hellstar and other top brands, at any price.</dd></div>
+        </dl>
+        <p class="how-check__rest">Everything else ships without a check. If it arrives different from its listing, report it within 48 hours of delivery.</p>
+      </section>
+      <section class="how-keep" aria-labelledby="how-keep">
+        <img src="/images/OfferSneaker.jpg" alt="Black and white low-top sneaker" loading="lazy" width="1600" height="1141" />
+        <div class="how-keep__copy">
+          <h2 id="how-keep">What you keep</h2>
+          <p>Listing is free. When your item sells, the seller fee is a flat 7%. Say it sells for $200:</p>
+          <dl class="how-ticket">
+            <div><dt>Sale price</dt><dd>$200.00</dd></div>
+            <div><dt>Seller fee, 7%</dt><dd>−$14.00</dd></div>
+            <div><dt>You keep</dt><dd>$186.00</dd></div>
+          </dl>
+          <p class="how-small">If you use a Hexxo prepaid label, its cost comes out of your payout. Some promotions waive the seller fee, but payment processing fees still apply.</p>
+        </div>
+      </section>
+      <section class="how-brand" aria-labelledby="how-brand">
+        <img src="/images/howBrand.jpg" alt="" loading="lazy" />
+        <h2 id="how-brand">Got your own brand?</h2>
+        <p>Custom brands can launch on Hexxo and get a spot in front of people already shopping for streetwear.</p>
+        <a class="how-btn how-btn--red" href="/brand-onboarding">Launch your brand <span aria-hidden="true">→</span></a>
+      </section>
+    </main>
+
+    <footer></footer>
+
+    <script type="module" src="../js/components/nav.js"></script>
+    <script type="module" src="../js/components/footer.js"></script>
+  </body>
+</html>

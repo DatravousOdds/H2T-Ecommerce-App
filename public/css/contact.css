@@ -614,6 +614,10 @@
   text-wrap: pretty;
 }
 
+.contact-faq__a a {
+  color: var(--contact-red-text);
+}
+
 /* Never display:none -- a live region must stay rendered before its text
    changes or screen readers skip the announcement. Empty, it's 0px tall. */
 .contact-faq__empty {
