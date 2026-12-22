@@ -3,7 +3,7 @@ import { checkUserStatus } from '../auth/auth.js';
 import { loadProducts, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import { escapeHtml } from '../core/escapeHtml.js';
+import { releasesProductTemplate, emptyReleases, isUpcoming, bySoonestFirst } from '../core/releaseCards.js';
 
 initCartDrawer();
 
@@ -11,8 +11,6 @@ const sortSelect = document.getElementById("sort-select");
 const sortIcon = document.querySelector("#sort-btn i");
 const sortOption = document.querySelectorAll("#sort-container .sort-content a");
 const sortContainer = document.getElementById("sort-container");
-
-const pageResults = document.getElementById("pageResults");
 
 const filterSection = document.getElementById("filter-section");
 
@@ -24,41 +22,6 @@ const picker = document.getElementById("colorPicker");
 const categoryFilter = document.querySelectorAll("#category-filter input[type='checkbox']");
 const productsContainer = document.getElementById("productsContainer");
 const loadMoreBtn = document.getElementById("loadMoreBtn");
-
-const releasesProductTemplate = (data) => {
-  const releaseDateMarkup = (data.releaseMonth && data.releaseDay)
-    ? `<div class="release-month">${escapeHtml(data.releaseMonth)}</div>
-       <div class="release-day">${escapeHtml(data.releaseDay)}</div>`
-    : `<div class="release-coming-soon">Coming Soon</div>`;
-
-  return `
-  <!--- Image container-->
-    <div class="product-image">
-      <div class="release-date-wrapper">
-        <i class="fa-regular fa-calendar"></i>
-        ${releaseDateMarkup}
-      </div>
-
-      <img
-        src="${escapeHtml(data.images[0].url)}"
-        class="image-custom"
-        alt=""
-        loading="lazy"
-      />
-    </div>
-    <!--- Image container-->
-
-    <!-- product details -->
-    <div class="des">
-      <p class="product-name">
-        ${escapeHtml(data.productName)}
-      </p>
-    </div>
-    <!-- product details -->
-`;
-};
-
-
 
 document
   .querySelectorAll(".filter-option .expand-details")
@@ -92,16 +55,8 @@ const displayProducts = (products, template) => {
   productsContainer.innerHTML = "";
   // display
   if (products.length === 0) {
-    // Invite the user to fill the gap instead of a dead-end message.
     // Reuses .chart-empty-state so this matches the price-history empty state on product.html.
-    productsContainer.innerHTML = `
-      <div class="chart-empty-state no-results-invite">
-        <i class="fa-solid fa-box-open"></i>
-        <h3>Nothing here yet</h3>
-        <p>Be the first to list an item like this.</p>
-        <a href="/seller" class="no-results-cta">List an item</a>
-      </div>
-    `;
+    productsContainer.innerHTML = emptyReleases;
     updateResultsCount(products.length);
     return;
   }
@@ -137,10 +92,7 @@ const renderReleaseSkeletons = (count = 12) => {
 // Only upcoming drops belong on the calendar -- once a release's date has
 // passed it's just a normal listing now (visible on the regular shop pages
 // via loadProducts()'s own releaseDate check), so it drops out of this view.
-const isUpcoming = (docSnap) => docSnap.data().releaseDate.toDate() > new Date();
-const bySoonestFirst = (a, b) => a.data().releaseDate.toDate() - b.data().releaseDate.toDate();
-
-renderReleaseSkeletons();
+if (!productsContainer.childElementCount) renderReleaseSkeletons();
 let products = (await loadProducts("listingType", "release", state))
   .filter(isUpcoming)
   .sort(bySoonestFirst);

@@ -17,6 +17,7 @@ const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDi
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
+const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
 
 // Hexxo only lists clothing/accessories, so USPS's restricted-content rate
@@ -1421,8 +1422,22 @@ const shopPages = {};
 
 async function loadShopPage(page, templatePath) {
   const active = db.collection("listings").where("status", "==", "active");
+  const file = fs.promises.readFile(templatePath, "utf8");
+  if (page === "brands") {
+    const [template, snapshot, published] = await Promise.all([
+      file, active.select("brand").get(), loadUpcomingBrands(),
+    ]);
+    return renderBrands(template, snapshot.docs.map(doc => doc.get("brand")), published);
+  }
+  if (page === "releases") {
+    // Same first page as loadProducts("listingType", "release") in releases.js.
+    const [template, snapshot] = await Promise.all([
+      file, active.where("listingType", "==", "release").limit(48).get(),
+    ]);
+    return renderReleases(template, snapshot.docs);
+  }
   const [template, snapshot] = await Promise.all([
-    fs.promises.readFile(templatePath, "utf8"),
+    file,
     SHOP_PAGE_LISTINGS[page](active).limit(48).get(),
   ]);
   const listings = snapshot.docs
@@ -1434,17 +1449,20 @@ async function loadShopPage(page, templatePath) {
 
 function shopPage(page) {
   const templatePath = path.join(staticPth, `shop/${page}.html`);
+  const catalog = page === "brands" || page === "releases";
   const cached = (shopPages[page] = { html: null, expiresAt: 0, pending: null });
 
   return async (req, res) => {
     // Filtered links show other listings, which the page's script loads.
-    if (SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
+    if (!catalog && SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
 
     if (Date.now() >= cached.expiresAt) {
+      // Fall back to the client instead of showing expired drops or unpublished labels.
+      if (catalog) cached.html = null;
       cached.pending ??= loadShopPage(page, templatePath)
         .then((html) => {
           cached.html = html;
-          cached.expiresAt = Date.now() + SHOP_PAGE_TTL_MS;
+          cached.expiresAt = Date.now() + (page === "brands" ? UPCOMING_BRANDS_TTL_MS : SHOP_PAGE_TTL_MS);
         })
         .catch((error) => {
           console.error(`Shop page ${page} failed:`, error.message);
@@ -1532,15 +1550,11 @@ app.get("/sell-to-us", (req, res) => {
   res.sendFile(path.join(staticPth, "sell-to-us/sell-to-us.html"));
 });
 // releases route
-app.get("/releases", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/releases.html"));
-});
+app.get("/releases", shopPage("releases"));
 // shop landing route
 app.get("/shop", shopPage("shop"));
 // brands route
-app.get("/brands", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/brands.html"));
-});
+app.get("/brands", shopPage("brands"));
 // about route
 app.get("/about", (req, res) => {
   res.sendFile(path.join(staticPth, "static/about.html"));
