@@ -1,11 +1,11 @@
-import { getDoc, getDocs, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
-import { formatFirebaseDate, addToCart, createCartItemInFirebase, getSellerInfo, getUserProfile, updateResultsCount, handleFavoriteClick, getCartItems, renderProductSkeletons, renderRatingStars, isReleaseLive, getPriceMomentum, revealImageWhenLoaded } from '../core/global.js';
+import { getDoc, getDocs, getCountFromServer, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
+import { formatFirebaseDate, addToCart, createCartItemInFirebase, getUserProfile, updateResultsCount, handleFavoriteClick, getCartItems, renderProductSkeletons, renderRatingStars, isReleaseLive, getPriceMomentum, revealImageWhenLoaded } from '../core/global.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
-import { fetchSalesPrices } from '../components/priceChart.js';
-import { isAuthenticationEligible } from '../core/authenticationEligibility.js';
+import { fetchSalesPrices, loadPriceChart } from '../components/priceChart.js';
 import { escapeHtml } from '../core/escapeHtml.js';
+import { isAuthenticationEligible } from '../core/authenticationEligibility.js';
 
 // Authenticity panel + badge copy, keyed by the listing's status. "eligible"
 // is mandatory Tier 1 authentication enforced server-side at checkout: seller
@@ -32,7 +32,7 @@ const AUTH_DETAIL_COPY = {
 };
 
 
-const user = await checkUserStatus();
+let user;
 const searchQuery = new URLSearchParams(window.location.search);
 const productId = searchQuery.get('id');
 
@@ -112,24 +112,69 @@ const viewAllSalesBtn = document.getElementById('viewAllSalesBtn');
 // The href scrolls to the panel; this re-opens it if the buyer collapsed it.
 authNote.addEventListener('click', () => { authDetail.open = true; });
 
-initCartDrawer();
-setAddToCartButtonState();
-setBreadcrumb();
-displayProductDetails();
-displayPricingKpis();
-displaySalesHistory();
-displayReviews();
-initOfferPanels();
-renderProductSkeletons('proContainer');
-try {
-    const products = await loadRelateProducts();
-    displayProducts(products);
-} catch (error) {
-    console.error("Error fetching related products:", error);
+const actions = document.getElementById('productActions');
+const listing = getProductData(productId);
+let item;
+
+loadProduct();
+initCartDrawer().catch(error => console.error("Unable to initialize cart:", error));
+initActions();
+
+async function loadProduct() {
+    try {
+        const data = await listing;
+        displayProductDetails(data);
+        setBreadcrumb(data);
+        productDetailsWrapper.classList.remove('is-loading');
+        loadSeller(data);
+    } catch (error) {
+        console.error('Unable to load product:', error);
+        productDetailsWrapper.classList.remove('is-loading');
+        productDetailsWrapper.innerHTML = '<p role="alert">Couldn’t load this listing. <button type="button">Try again</button> or <a href="/shop/">browse the shop</a>.</p>';
+        productDetailsWrapper.querySelector('button').onclick = () => location.reload();
+        return;
+    }
+
+    const sales = fetchSalesPrices();
+    displaySalesHistory(sales);
+    loadPriceChart(sales);
+    displayPricingKpis();
+    displayReviews();
+    renderProductSkeletons('proContainer');
+    try {
+        displayProducts(await loadRelateProducts());
+    } catch (error) {
+        console.error("Error fetching related products:", error);
+    }
 }
-const item = await createCartItem();
 
+async function initActions() {
+    try {
+        const [data, viewer] = await Promise.all([listing, checkUserStatus()]);
+        user = viewer;
+        // Viewing your own listing -- swap the buyer actions for an edit
+        // link instead, same ownership check as renderSellerOffersPanel()
+        // below uses for the seller-offers panel.
+        const isOwnListing = !!user && data.userId === user.userId;
+        offerBtn.style.display = isOwnListing ? 'none' : '';
+        addToCartBtn.style.display = isOwnListing ? 'none' : '';
+        buyBtn.style.display = isOwnListing ? 'none' : '';
+        editListingBtn.style.display = isOwnListing ? '' : 'none';
+        if (isOwnListing) {
+            editListingBtn.href = `/seller?listingId=${productId}`;
+        }
 
+        actions.inert = false;
+        actions.removeAttribute('aria-busy');
+        setAddToCartButtonState();
+        initOfferPanels();
+    } catch (error) {
+        console.error('Unable to initialize product actions:', error);
+        actions.inert = false;
+        actions.removeAttribute('aria-busy');
+        actions.innerHTML = '<a href="">Reload to try again</a>';
+    }
+}
 
 /* ==== EVENT LISTENERS ===== */
 
@@ -159,7 +204,7 @@ modalCloseBtns.forEach((btn) => {
 
 viewOffersBtn?.addEventListener('click', async () => {
     try {
-        const data = await getProductData(productId);
+        const data = await listing;
         window.location.href = `/sellerProfile/offers?id=${data.userId}`;
     } catch (error) {
         console.error("Error navigating to offers conversation:", error);
@@ -230,50 +275,11 @@ async function setAddToCartButtonState() {
     }
 }
 
-async function createCartItem() {
-  try {
-    const profile = await getSellerInfo(productId);
-
-    let cartItem = {
-      sellerName: profile.username,
-      sellerPicture: profile.profilePicture,
-      sellerId: profile.id,
-      listingId: productId,
-      listingPrice: profile.listingPrice,
-      image: profile.listingImage,
-      size: profile.listingSize,
-      quantity: 1,
-      brand: profile.listingBrand,
-      productName: profile.productName,
-      shipping: profile.shipping,
-      shippingCost: profile.shipping.estimateRate || 0,
-      shippingFrom: ""
-    };
-
-    return cartItem;
-
-  } catch (error) {
-    console.error(`Failed to load seller profile ${error}`)
-  }
-}
-
 async function getProductData(productId) {
-    if (!productId) {
-        console.log("No id provided")
-    }
-    
-    const docRef = doc(db, "listings", productId);
-    
-    const docSnap = await getDoc(docRef);
-    
-    if(!docSnap.exists()) {
-        console.log("No id provided")
-    }
-    
-    const data = docSnap.data();
-
-    return data;
-    
+    if (!productId) throw new Error('Missing listing ID');
+    const snapshot = await getDoc(doc(db, 'listings', productId));
+    if (!snapshot.exists()) throw new Error('Listing unavailable');
+    return snapshot.data();
 }
 
 // Same query shape as fetchActiveListings in pages/sellerProfile.js -- public
@@ -285,8 +291,8 @@ async function fetchSellerActiveListingsCount(sellerId) {
         where("status", "==", "active")
     );
 
-    const snapshot = await getDocs(q);
-    return snapshot.size;
+    const snapshot = await getCountFromServer(q);
+    return snapshot.data().count;
 }
 
 async function getReviews() {
@@ -362,164 +368,171 @@ function showImage(index) {
     });
 }
 
-async function displayProductDetails() {
-    productDetailsWrapper.classList.add('is-loading');
-    try {
-        const data = await getProductData(productId);
+function loadSeller(data) {
+    sellerProfileLink.href = `/sellerProfile?id=${data.userId}`;
+    sellerName.textContent = 'View seller';
+    fetchSellerActiveListingsCount(data.userId)
+        .then(count => { sellerListingsCount.textContent = count; })
+        .catch(error => console.error('Unable to count listings:', error));
 
-        // Viewing your own listing -- swap the buyer actions for an edit
-        // link instead, same ownership check as renderSellerOffersPanel()
-        // below uses for the seller-offers panel.
-        const isOwnListing = !!user && data.userId === user.userId;
-        offerBtn.style.display = isOwnListing ? 'none' : '';
-        addToCartBtn.style.display = isOwnListing ? 'none' : '';
-        buyBtn.style.display = isOwnListing ? 'none' : '';
-        editListingBtn.style.display = isOwnListing ? '' : 'none';
-        if (isOwnListing) {
-            editListingBtn.href = `/seller?listingId=${productId}`;
-        }
-
-        handleFavoriteClick(singleProImage, productId, data);
-
-        productCategory.textContent = data.category;
-
-        // Same priority as the card renderers (global.js/this file's related-
-        // products grid): authenticated means this exact item already passed
-        // review; isAuthenticationEligible means it hasn't yet but mandatorily
-        // will before it ships (enforced server-side at checkout regardless).
-        const authStatus = data.authenticated ? 'authenticated'
-            : isAuthenticationEligible(data) ? 'eligible'
-            : 'none';
-        const authCopy = AUTH_DETAIL_COPY[authStatus];
-
-        authBadge.style.display = authCopy.badge ? '' : 'none';
-        authBadgeText.textContent = authCopy.badge || '';
-        authNote.hidden = authStatus !== 'none';
-
-        authDetailIcon.classList.add(authCopy.icon);
-        authDetailTitle.textContent = authCopy.title;
-        authDetailText.textContent = authCopy.text;
-        authDetailRow.classList.add(`auth-detail--${authStatus}`);
-        // Keep the disclosure visible before the buyer chooses to purchase.
-        authDetail.open = authStatus === 'none';
-
-        const sellerProfile = await getUserProfile(data.userId);
-        sellerProfilePicture.src = sellerProfile.profileImage || '/images/default-avatar.svg';
-        sellerName.textContent = sellerProfile.username || 'Unknown Seller';
-        sellerProfileLink.href = `/sellerProfile?id=${data.userId}`;
-
-        sellerVerifiedTag.style.display = sellerProfile.isVerifiedSeller ? '' : 'none';
-        sellerTrustedTag.style.display = sellerProfile.isTrustedSeller ? '' : 'none';
-
-        // Same "hide instead of showing a fake 0/5" gate as sellerProfile.js/profile.js.
-        const totalRatings = sellerProfile.ratings?.metrics?.totalRatings || 0;
-        if (totalRatings > 0) {
-            sellerRatingStat.style.display = '';
-            sellerRatingStars.innerHTML = renderRatingStars(sellerProfile.stats?.rating || 0);
-            sellerRating.textContent = sellerProfile.stats?.rating;
-            sellerReviewCount.textContent = `(${totalRatings})`;
-        } else {
-            sellerRatingStat.style.display = 'none';
-        }
-
-        const sellerActiveListings = await fetchSellerActiveListingsCount(data.userId);
-        sellerListingsCount.textContent = sellerActiveListings;
-        sellerSalesCount.textContent = sellerProfile.salesCount || 0;
-
-        productTitle.textContent = data.productName;
-        productPrice.textContent = `$${data.listingPrice.toFixed(2)}`;
-
-        // Same momentum rule as the shop-grid cards (global.js's
-        // displayProducts): only strike through the old price on an actual
-        // drop, and show the matching % OFF / trend-up badge either way.
-        const { hasPriceHistory, priceDropped, momentumPercent } = getPriceMomentum(data.listingPrice, data.originalPrice);
-
-        productOriginalPrice.textContent = priceDropped ? `$${data.originalPrice.toFixed(2)}` : '';
-
-        priceChange.style.display = hasPriceHistory ? '' : 'none';
-        priceChange.innerHTML = !hasPriceHistory
-            ? ''
-            : priceDropped
-            ? `<div class="product-discount"><p>${momentumPercent}% OFF</p></div>`
-            : `<div class="price-trend trend-up"><i class="fa-solid fa-arrow-trend-up"></i><span>+${momentumPercent}%</span></div>`;
-
-
-        // The buyer is never charged for shipping, whether the seller chose a
-        // Hexxo prepaid label or self-ship -- a prepaid label's courier rate
-        // is deducted from the seller's payout instead (see
-        // purchaseShippingLabel in server.js), so this is always "Free
-        // shipping" from the buyer's side.
-        shippingNote.textContent = '+ Free shipping';
-
-        // Only the prepaid (Hexxo label) path stores listing.shipping; the
-        // self-ship path leaves it empty. textContent, not innerHTML --
-        // service_name is written client-side by the seller form.
-        detailShippingCarrier.textContent = data.shipping?.service_name
-            ? `Ships via ${data.shipping.service_name} with a Hexxo prepaid label.`
-            : 'Ships directly from the seller with their carrier of choice.';
-
-        const productMainImage = data.images.find(image => image.isPrimary === true) || data.images[0];
-
-        currentImages = data.images;
-        showImage(currentImages.indexOf(productMainImage));
-
-        // Single-image listings have nothing to slide between.
-        const hasMultipleImages = currentImages.length > 1;
-        prevImgBtn.style.display = hasMultipleImages ? '' : 'none';
-        nextImgBtn.style.display = hasMultipleImages ? '' : 'none';
-
-        smallImagesGroup.innerHTML = "";
-
-        data.images.forEach((image, index) => {
-            const div = document.createElement("div");
-            div.classList.add("s-img-col");
-
-            const img = document.createElement('img');
-            img.classList.add('s-img');
-            img.src = image.url;
-            img.addEventListener('click', () => showImage(index));
-
-            div.append(img);
-            smallImagesGroup.append(div);
-        });
-
-        // Collectibles' "size" field holds the sub-type (e.g. "Trading
-        // Cards"), not a wearable size -- show brand there instead.
-        const isCollectibles = data.category === 'collectibles';
-        const sizeOrBrand = isCollectibles ? data.brand : data.size;
-        sizeLabel.textContent = isCollectibles ? 'Brand:' : 'Size:';
-        sizes.innerHTML = `<button class="size-btn">${escapeHtml(sizeOrBrand)}</button>`;
-
-        // categoryMeta only carries 'men'/'women' for gendered categories
-        // (Sneakers/Shoes/Apparel) -- see seller.js's category dropdown
-        // split -- unrendered categories like Accessories have no letter.
-        const genderLetter = data.categoryMeta === 'men'
-            ? 'M'
-            : data.categoryMeta === 'women'
-            ? 'W'
-            : '';
-
-        // Same chip styling as the Size selector above -- CSS capitalize on
-        // #conditionGroup handles the lowercase condition select values
-        // (seller.html's <select id="condition"> stores "new", "like new", etc).
-        conditionGroup.innerHTML = data.condition
-            ? `<button class="size-btn">${escapeHtml(data.condition)}</button>`
-            : '';
-
-        genderOption.style.display = genderLetter ? '' : 'none';
-        genderGroup.innerHTML = genderLetter ? `<button class="size-btn">${genderLetter}</button>` : '';
-
-        setProductDescription(data);
-    } catch (error) {
-        console.error("Error fetching product details:", error);
-    } finally {
-        productDetailsWrapper.classList.remove('is-loading');
-    }
+    getUserProfile(data.userId).then(displaySeller);
+    const primary = data.images.find(image => image.isPrimary) || data.images[0];
+    item = {
+        sellerName: 'Seller',
+        sellerPicture: '/images/default-avatar.svg',
+        sellerId: data.userId,
+        listingId: productId,
+        listingPrice: data.listingPrice,
+        image: primary?.url,
+        size: data.size,
+        quantity: 1,
+        brand: data.brand,
+        productName: data.productName,
+        shipping: data.shipping,
+        shippingCost: data.shipping?.estimateRate || 0,
+        shippingFrom: ''
+    };
 }
 
-async function setBreadcrumb() {
-    const data = await getProductData(productId);
-    // console.log(data)
+function displaySeller(sellerProfile) {
+    item.sellerName = sellerProfile.username || 'Seller';
+    item.sellerPicture = sellerProfile.profileImage || '/images/default-avatar.svg';
+    sellerProfilePicture.src = item.sellerPicture;
+    sellerName.textContent = sellerProfile.username || 'Unknown Seller';
+
+    sellerVerifiedTag.style.display = sellerProfile.isVerifiedSeller ? '' : 'none';
+    sellerTrustedTag.style.display = sellerProfile.isTrustedSeller ? '' : 'none';
+
+    // Same "hide instead of showing a fake 0/5" gate as sellerProfile.js/profile.js.
+    const totalRatings = sellerProfile.ratings?.metrics?.totalRatings || 0;
+    if (totalRatings > 0) {
+        sellerRatingStat.style.display = '';
+        sellerRatingStars.innerHTML = renderRatingStars(sellerProfile.stats?.rating || 0);
+        sellerRating.textContent = sellerProfile.stats?.rating;
+        sellerReviewCount.textContent = `(${totalRatings})`;
+    } else {
+        sellerRatingStat.style.display = 'none';
+    }
+
+    sellerSalesCount.textContent = sellerProfile.salesCount ?? '—';
+}
+
+function displayProductDetails(data) {
+    handleFavoriteClick(singleProImage, productId, data);
+
+    productCategory.textContent = data.category;
+
+    // Same priority as the card renderers (global.js/this file's related-
+    // products grid): authenticated means this exact item already passed
+    // review; isAuthenticationEligible means it hasn't yet but mandatorily
+    // will before it ships (enforced server-side at checkout regardless).
+    const authStatus = data.authenticated ? 'authenticated'
+        : isAuthenticationEligible(data) ? 'eligible'
+        : 'none';
+    const authCopy = AUTH_DETAIL_COPY[authStatus];
+
+    authBadge.style.display = authCopy.badge ? '' : 'none';
+    authBadgeText.textContent = authCopy.badge || '';
+    authNote.hidden = authStatus !== 'none';
+
+    authDetailIcon.classList.add(authCopy.icon);
+    authDetailTitle.textContent = authCopy.title;
+    authDetailText.textContent = authCopy.text;
+    authDetailRow.classList.add(`auth-detail--${authStatus}`);
+    // Keep the disclosure visible before the buyer chooses to purchase.
+    authDetail.open = authStatus === 'none';
+
+    productTitle.textContent = data.productName;
+    productPrice.textContent = `$${data.listingPrice.toFixed(2)}`;
+
+    // Same momentum rule as the shop-grid cards (global.js's
+    // displayProducts): only strike through the old price on an actual
+    // drop, and show the matching % OFF / trend-up badge either way.
+    const { hasPriceHistory, priceDropped, momentumPercent } = getPriceMomentum(data.listingPrice, data.originalPrice);
+
+    productOriginalPrice.textContent = priceDropped ? `$${data.originalPrice.toFixed(2)}` : '';
+
+    priceChange.style.display = hasPriceHistory ? '' : 'none';
+    priceChange.innerHTML = !hasPriceHistory
+        ? ''
+        : priceDropped
+        ? `<div class="product-discount"><p>${momentumPercent}% OFF</p></div>`
+        : `<div class="price-trend trend-up"><i class="fa-solid fa-arrow-trend-up"></i><span>+${momentumPercent}%</span></div>`;
+
+
+    // The buyer is never charged for shipping, whether the seller chose a
+    // Hexxo prepaid label or self-ship -- a prepaid label's courier rate
+    // is deducted from the seller's payout instead (see
+    // purchaseShippingLabel in server.js), so this is always "Free
+    // shipping" from the buyer's side.
+    shippingNote.textContent = '+ Free shipping';
+
+    // Only the prepaid (Hexxo label) path stores listing.shipping; the
+    // self-ship path leaves it empty. textContent, not innerHTML --
+    // service_name is written client-side by the seller form.
+    detailShippingCarrier.textContent = data.shipping?.service_name
+        ? `Ships via ${data.shipping.service_name} with a Hexxo prepaid label.`
+        : 'Ships directly from the seller with their carrier of choice.';
+
+    const productMainImage = data.images?.find(image => image.isPrimary) || data.images?.[0];
+    if (!productMainImage?.url) throw new Error('Missing listing photo');
+
+    mainImage.alt = data.productName;
+    currentImages = data.images;
+    showImage(currentImages.indexOf(productMainImage));
+
+    // Single-image listings have nothing to slide between.
+    const hasMultipleImages = currentImages.length > 1;
+    prevImgBtn.style.display = hasMultipleImages ? '' : 'none';
+    nextImgBtn.style.display = hasMultipleImages ? '' : 'none';
+
+    smallImagesGroup.innerHTML = "";
+
+    data.images.forEach((image, index) => {
+        const div = document.createElement("div");
+        div.classList.add("s-img-col");
+
+        const img = document.createElement('img');
+        img.classList.add('s-img');
+        img.loading = 'lazy';
+        img.fetchPriority = 'low';
+        img.src = image.url;
+        img.addEventListener('click', () => showImage(index));
+
+        div.append(img);
+        smallImagesGroup.append(div);
+    });
+
+    // Collectibles' "size" field holds the sub-type (e.g. "Trading
+    // Cards"), not a wearable size -- show brand there instead.
+    const isCollectibles = data.category === 'collectibles';
+    const sizeOrBrand = isCollectibles ? data.brand : data.size;
+    sizeLabel.textContent = isCollectibles ? 'Brand:' : 'Size:';
+    sizes.innerHTML = `<button class="size-btn">${escapeHtml(sizeOrBrand)}</button>`;
+
+    // categoryMeta only carries 'men'/'women' for gendered categories
+    // (Sneakers/Shoes/Apparel) -- see seller.js's category dropdown
+    // split -- unrendered categories like Accessories have no letter.
+    const genderLetter = data.categoryMeta === 'men'
+        ? 'M'
+        : data.categoryMeta === 'women'
+        ? 'W'
+        : '';
+
+    // Same chip styling as the Size selector above -- CSS capitalize on
+    // #conditionGroup handles the lowercase condition select values
+    // (seller.html's <select id="condition"> stores "new", "like new", etc).
+    conditionGroup.innerHTML = data.condition
+        ? `<button class="size-btn">${escapeHtml(data.condition)}</button>`
+        : '';
+
+    genderOption.style.display = genderLetter ? '' : 'none';
+    genderGroup.innerHTML = genderLetter ? `<button class="size-btn">${genderLetter}</button>` : '';
+
+    setProductDescription(data);
+}
+
+function setBreadcrumb(data) {
     const breadcrumb = document.querySelector('.product-breadcrumb');
     // console.log("product data:", data);
 
@@ -543,7 +556,7 @@ async function setOfferModalData() {
     showLoader(offerBody);
     let data;
     try {
-        data = await getProductData(productId);
+        data = await listing;
     } catch (error) {
         console.error("Error fetching offer product data:", error);
         return;
@@ -816,7 +829,7 @@ async function initOfferPanels() {
     try {
         await Promise.all([
             renderBuyerOfferStatus(),
-            getProductData(productId).then((productData) => renderSellerOffersPanel(productData.userId)),
+            listing.then((productData) => renderSellerOffersPanel(productData.userId)),
         ]);
     } catch (error) {
         console.error("Error initializing offer panels:", error);
@@ -824,13 +837,13 @@ async function initOfferPanels() {
 }
 
 async function getMarketValuePrice() {
-    const data = await getProductData(productId);
+    const data = await listing;
 
     return (data.lastSalePrice || 0).toFixed(2);
 };
 
 async function getAverageSalePrice() {
-    const data = await getProductData(productId);
+    const data = await listing;
 
     return parseFloat((data.averageSalePrice || 0).toFixed(2));
 };
@@ -849,7 +862,7 @@ async function getOfferKpis() {
 }
 
 async function loadRelateProducts() {
-    const data = await getProductData(productId);
+    const data = await listing;
     const productsCollection = collection(db, "listings");
 
     // Tier A: related by brand + category
@@ -884,13 +897,13 @@ async function loadRelateProducts() {
         .slice(0, FALLBACK_LIMIT);
 }
 
-async function displaySalesHistory() {
+async function displaySalesHistory(salesRequest) {
     if (!salesDrawer) return;
 
     let dates = [];
     let prices = [];
     try {
-        ({ dates, prices } = await fetchSalesPrices());
+        ({ dates, prices } = await salesRequest);
     } catch (error) {
         console.error("Error fetching sales history:", error);
     }

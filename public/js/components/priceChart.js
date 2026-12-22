@@ -21,43 +21,59 @@ const data = {
 
 const ctx = document.getElementById('priceChart');
 const emptyStateEl = document.getElementById('chartEmptyState');
-const priceHistoryChart = new Chart(ctx, {
-    type: 'line',
-    data: data,
-    options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-            y: {
-                ticks: {
-                    callback: function(value, index, ticks) {
-                        return new Intl.NumberFormat('en-US', {
-                            style: 'currency',
-                            currency: 'USD',
-                            minimumFractionDigits: 0,
-                        }).format(value)
+let priceHistoryChart;
+
+export function loadPriceChart(initialSales) {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/chart.js';
+    script.onload = () => initChart(initialSales);
+    script.onerror = () => {
+        ctx.hidden = true;
+        emptyStateEl.textContent = 'Price chart unavailable.';
+        emptyStateEl.hidden = false;
+    };
+    document.head.append(script);
+}
+
+async function initChart(initialSales) {
+    priceHistoryChart = new Chart(ctx, {
+        type: 'line',
+        data: data,
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    ticks: {
+                        callback: function(value, index, ticks) {
+                            return new Intl.NumberFormat('en-US', {
+                                style: 'currency',
+                                currency: 'USD',
+                                minimumFractionDigits: 0,
+                            }).format(value)
+                        }
                     }
                 }
-            }
-        },
-        plugins: {
-            legend: {
-                display: false
+            },
+            plugins: {
+                legend: {
+                    display: false
+                }
             }
         }
-    }
     
-})
-
-await updateData(null, null);
-
-chartFilterBtns.forEach(btn => {
-    btn.addEventListener('click', async () => {
-        const filterVal = btn.dataset.filter;
-        const { startDate, endDate } = formatFilter(filterVal);
-        await updateData(startDate, endDate);
     })
-})
+
+    await updateData(initialSales);
+
+    chartFilterBtns.forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const filterVal = btn.dataset.filter;
+            const { startDate, endDate } = formatFilter(filterVal);
+            await updateData(fetchSalesPrices(startDate, endDate));
+        })
+    })
+}
 
 function formatFilter(filter) {
     const amount = parseInt(filter.split(" ")[0]);
@@ -84,12 +100,12 @@ function formatFilter(filter) {
 }
 
 
-async function updateData(start, end) {
+async function updateData(sales) {
     let dates = [];
     let prices = [];
 
     try {
-        ({ dates, prices } = await fetchSalesPrices(start, end));
+        ({ dates, prices } = await sales);
     } catch (error) {
         // e.g. network/server errors — treat like no data
         console.error("Error fetching sales prices:", error);
