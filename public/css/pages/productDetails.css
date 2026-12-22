@@ -112,8 +112,22 @@
     right: 0.75rem;
 }
 
-/* Skeleton loading state -- hidden by default, swapped in for the real
-   .single-pro-image/.s_prod_details while displayProductDetails() fetches. */
+/* The link also works if a failed module download prevents initialization. */
+.listing-delay {
+    visibility: hidden;
+    height: 0;
+    margin: 0;
+    animation: show-listing-delay 0s 8s forwards;
+}
+
+@keyframes show-listing-delay {
+    to { visibility: visible; height: auto; margin-bottom: 1rem; }
+}
+
+#productActions[inert] {
+    opacity: 0.5;
+}
+
 .product-details-wrapper .skeleton-item {
     display: none;
 }

@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" href="/images/Hexxo_Bg_Removed.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hexxo : Product</title>
-    <script
+    <script async
       src="https://kit.fontawesome.com/854f8a6196.js"
       crossorigin="anonymous"
     ></script>
@@ -25,7 +25,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="modulepreload" href="/js/pages/product.js">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
     <link
       rel="stylesheet"
@@ -52,10 +52,11 @@
           </ol>
         </nav>
 
-        <div class="product-details-wrapper" id="productDetailsWrapper">
+        <div class="product-details-wrapper is-loading" id="productDetailsWrapper">
 
-          <!-- Skeleton placeholders shown while displayProductDetails() fetches -->
-          <div class="single-pro-image skeleton-item" aria-hidden="true">
+          <!-- Keep a retry available even if the page module fails to load. -->
+          <div class="single-pro-image skeleton-item">
+            <p class="listing-delay" role="status">Still loading this listing. <a href="">Try again</a></p>
             <div class="skeleton skeleton-image"></div>
             <div class="seller-profile">
               <span class="skeleton" style="width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;"></span>
@@ -95,7 +96,7 @@
           <div class="single-pro-image">
             <div class="product-photo">
               <div class="skeleton skeleton-image image-load-skeleton" aria-hidden="true"></div>
-              <img src="" width="100%" id="MainImg" alt="" />
+              <img fetchpriority="high" width="100%" id="MainImg" alt="" />
 
               <div class="liked" id="mainImageLiked">
                 <i class="fa-regular fa-heart"></i>
@@ -113,7 +114,7 @@
             <div class="s-img-group"></div>
 
             <a href="#" class="seller-profile" id="sellerProfileLink">
-              <img src="" alt="" class="seller-profile-picture" id="sellerProfilePicture" />
+              <img src="/images/default-avatar.svg" alt="" class="seller-profile-picture" id="sellerProfilePicture" />
               <div class="seller-profile-info">
                 <div class="seller-name-row">
                   <span class="seller-name" id="sellerName"></span>
@@ -133,10 +134,10 @@
                     <span class="seller-review-count" id="sellerReviewCount"></span>
                   </div>
                   <div class="seller-stat">
-                    <span id="sellerListingsCount">0</span> listings
+                    <span id="sellerListingsCount">—</span> listings
                   </div>
                   <div class="seller-stat">
-                    <span id="sellerSalesCount">0</span> sales
+                    <span id="sellerSalesCount">—</span> sales
                   </div>
                 </div>
               </div>
@@ -193,7 +194,7 @@
 
             <hr/>
 
-            <div class="buttons-container">
+            <div class="buttons-container" id="productActions" inert aria-busy="true">
               <div class="button-group">
                 <a class="cta-btn make-offer-btn" id="offerBtn" href="#" role="button">Make Offer</a>
                 <a class="cta-btn atc-btn" id="addToCartBtn" href="#" role="button">
@@ -472,7 +473,6 @@
 
     <!-- <script type="module" src="../js/components/cartDrawer.js"></script> -->
     <script type="module" src="../js/components/newsletter.js"></script>
-    <script type="module" src="../js/components/priceChart.js"></script>
     <script type="module" src="../js/core/global.js"></script>
     <script type="module" src="../js/pages/product.js"></script>
     <script type="module" src="../js/components/nav.js"></script>

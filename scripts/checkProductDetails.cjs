@@ -2,34 +2,60 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 
 const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-const source = read('public/js/pages/product.js');
-const between = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
-const copy = between('const AUTH_DETAIL_COPY', '\n\n\nconst user');
-const auth = between('        const authStatus', '        const sellerProfile');
-const shipping = between('        detailShippingCarrier.textContent', '        const productMainImage');
-const click = "authNote.addEventListener('click', () => { authDetail.open = true; });";
-assert.ok(source.indexOf(click) > 0 && source.indexOf(click) < source.indexOf('displayProductDetails();'),
-    'Disclosure link must work before unrelated asynchronous product loads finish');
-const eligibility = read('public/js/core/authenticationEligibility.js').replace('export function', 'function');
-const description = between('function setProductDescription(data)', '// fetchSalesPrices');
-const ids = ['authBadge', 'authNote', 'authDetail', 'authDetailRow', 'authDetailIcon', 'authDetailTitle', 'authDetailText', 'detailShippingCarrier'];
-const bindings = ids.map((id) => `const ${id} = document.getElementById('${id}');`).join('\n');
-const render = `${copy}\n${eligibility}\n${bindings}\nconst authBadgeText = authBadge.querySelector('span');\n${click}\n${auth}\n${shipping}\n${description}\nsetProductDescription(data);`;
-const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace('</body>', '<script type="module" src="/js/pages/product.js"></script></body>');
 
 (async () => {
-    const browser = await chromium.launch({ headless: true });
+    const browser = await (process.argv.includes("--webkit") ? webkit : chromium).launch({ headless: true });
     try {
         const page = await browser.newPage();
+        page.setDefaultTimeout(12000);
+        const errors = [];
+        page.on('pageerror', error => errors.push(error.message));
+        let product, reads, salesRequests;
+        async function openProduct(data) {
+            product = data;
+            reads = salesRequests = 0;
+            await page.goto('http://product.test/shop/product.html?id=test', { waitUntil: 'domcontentloaded' });
+            await page.locator('#productDetailsWrapper.is-loading').waitFor({ state: 'hidden' });
+        }
         // Serve the actual markup and local CSS without Firebase, production writes or CDN dependencies.
         await page.route('**/*', async (route) => {
             const url = new URL(route.request().url());
             if (url.origin !== 'http://product.test') return route.abort();
             if (url.pathname === '/shop/product.html') return route.fulfill({ contentType: 'text/html', body: html });
+            const js = body => route.fulfill({contentType: 'text/javascript', body});
+            if (url.pathname === '/js/api/firebase-client.js') return js(`
+                export const db={}, doc=()=>{}, where=()=>{}, query=()=>{}, collection=()=>{},
+                    deleteDoc=()=>{}, addDoc=()=>{}, orderBy=()=>{}, limit=()=>{},
+                    getCountFromServer=()=>new Promise(()=>{}), getDocs=()=>new Promise(()=>{});
+                export async function getDoc() {
+                    const data = await (await fetch('/fixture')).json();
+                    return {exists:()=>!!data, data:()=>data};
+                }`);
+            if (url.pathname === '/fixture') {
+                reads++;
+                return route.fulfill({json: product && {productName:'Test shoe', userId:'seller',
+                    images:[{url:'/images/default-avatar.svg'}, {url:'/images/shield-logo.svg'}], ...product}});
+            }
+            if (url.pathname === '/js/auth/auth.js') return js('export const checkUserStatus=()=>new Promise(resolve=>window.resolveUser=resolve)');
+            if (url.pathname === '/js/components/cartDrawer.js') return js('export async function initCartDrawer() {}');
+            if (url.pathname === '/js/core/global.js') return js(`
+                export const formatFirebaseDate=()=>{}, addToCart=()=>{}, createCartItemInFirebase=()=>{},
+                    getUserProfile=()=>new Promise(()=>{}), updateResultsCount=()=>{}, handleFavoriteClick=()=>{},
+                    getCartItems=()=>[], renderProductSkeletons=()=>{}, renderRatingStars=()=>{}, isReleaseLive=()=>true,
+                    getPriceMomentum=()=>({}), revealImageWhenLoaded=(img,done)=>img.complete?done():img.onload=done;`);
+            if (url.pathname.endsWith('/sales-history')) {
+                salesRequests++;
+                return new Promise(()=>{});
+            }
+            if (url.pathname.endsWith('/offer-summary')) return route.fulfill({json:{highest:0,lowest:0}});
+            if (url.pathname.endsWith('/offers')) return route.fulfill({json:{offers:[]}});
+            if (url.pathname.endsWith('/offers/mine')) return route.fulfill({json:{}});
             const file = path.join(root, 'public', url.pathname);
             if (file.startsWith(path.join(root, 'public') + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
                 return route.fulfill({ path: file });
@@ -44,8 +70,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
                 ['brand eligible', { listingPrice: 50, category: 'sneakers', brand: 'Nike' }, 'Hexxo Tier 1 authentication included'],
                 ['ineligible', { listingPrice: 149, category: 'accessories', brand: 'Other' }, 'Not authenticated by Hexxo']
             ]) {
-                await page.goto('http://product.test/shop/product.html');
-                await page.evaluate(({ render, data }) => new Function('data', render)(data), { render, data });
+                await openProduct(data);
                 assert.equal(await page.locator('#authDetailTitle').textContent(), expected);
                 const none = name === 'ineligible';
                 assert.equal(await page.locator('#authNote').isVisible(), none);
@@ -72,9 +97,41 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
                 console.log(`PASS ${name} at ${width}px`);
             }
         }
-        await page.goto('http://product.test/shop/product.html');
+        await page.setViewportSize({width:390,height:844});
+        await openProduct({listingPrice:100});
+        await page.locator('#MainImg:not(.is-loading)').waitFor();
+        assert.equal(await page.locator('.skeleton-item:visible').count(), 0);
+        assert.equal(await page.locator('.prod-price').textContent(), '$100.00');
+        assert.equal(await page.locator('#productActions').evaluate(el=>el.inert), true);
+        await page.locator('#nextImgBtn').click();
+        assert.equal(await page.locator('#MainImg').getAttribute('src'), '/images/shield-logo.svg');
+        await page.evaluate(()=>window.resolveUser({userId:'seller'}));
+        await page.locator('#editListingBtn').waitFor();
+        assert.equal(await page.locator('#buyBtn').isVisible(), false);
+        assert.equal(reads, 1);
+        assert.equal(salesRequests, 1);
+        console.log('PASS mobile listing and gallery while auth, seller, sales and related products are pending');
+        let unblock;
+        const stalled = new Promise(resolve => { unblock = resolve; });
+        await page.route('**/fixture', async route => {
+            await stalled;
+            await route.fulfill({ json: null });
+        }, { times: 1 });
+        await page.goto('http://product.test/shop/product.html?id=test', { waitUntil: 'domcontentloaded' });
+        const delay = page.locator('.listing-delay');
+        assert.equal(await delay.isVisible(), false);
+        await delay.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
+        await delay.getByRole('link', {name:'Try again'}).waitFor();
+        assert.equal(await delay.locator('a').evaluate(el => el.href), page.url());
+        unblock();
+        await page.getByRole('button',{name:'Try again'}).waitFor();
+        assert.equal(await page.locator('.skeleton-item:visible').count(), 0);
+        console.log('PASS missing listing recovery');
         const untrusted = '<img src=x onerror="window.injected=true">';
-        await page.evaluate(({ render, untrusted }) => new Function('data', render)({ listingPrice: 100, shipping: { service_name: untrusted }, description: untrusted }), { render, untrusted });
+        await openProduct({listingPrice:100, shipping:{service_name:untrusted}, description:untrusted});
+        await page.evaluate(()=>window.resolveUser(null));
+        await page.locator('#productActions:not([inert]) #buyBtn').waitFor();
+        assert.deepEqual(errors, []);
         assert.equal(await page.locator('#detailShippingCarrier img, #detail-product img').count(), 0);
         assert.match(await page.locator('#detailShippingCarrier').textContent(), /<img/);
         assert.equal(await page.locator('#detail-product').textContent(), untrusted);
