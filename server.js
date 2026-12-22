@@ -1470,7 +1470,11 @@ app.get("/accessories", shopPage("accessories"));
 
 // collectibles page route
 app.get("/collectibles", shopPage("collectibles"));
-// accessories page route
+
+app.get("/help", (req, res) => {
+  res.redirect(301, "/contact");
+});
+
 app.get("/contact", (req, res) => {
   res.sendFile(path.join(staticPth, "static/contact.html"));
 });
