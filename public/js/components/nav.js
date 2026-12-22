@@ -59,7 +59,7 @@ const mobileSellItem = `
 
 const mobileHelpItem = `
   <li>
-    <a href="/help" class="menu-item">
+    <a href="/contact" class="menu-item">
       <i class="fa-solid fa-question-circle"></i>
       <span>Help</span>
     </a>
