@@ -9,7 +9,7 @@ const { chromium, webkit } = require("playwright");
 
 const PUBLIC = path.join(__dirname, "../public");
 const SITE = "http://account.test";
-const PAGES = { "/": "index.html", "/profile": "account/profile.html", "/shop/": "shop/shop.html" };
+const PAGES = { "/": "index.html", "/profile": "account/profile.html", "/shop/": "shop/shop.html", "/mens": "shop/mens.html" };
 const PHONE = { width: 390, height: 844 };
 const SIDEWAYS = { width: 844, height: 390 };
 const COMPUTER = { width: 1440, height: 900 };
@@ -70,7 +70,123 @@ const back = async (page) => {
   await page.evaluate(() => new Promise((done) => { addEventListener("popstate", () => setTimeout(done), { once: true }); history.back(); }));
 };
 
+const shopList = (page) => page.locator(".shop-sheet");
+const markedTab = (page) => page.evaluate(() => {
+  const tab = document.querySelector(".tab-bar__mark")?.parentElement;
+  return tab?.hasAttribute("aria-current") ? tab.textContent : "none";
+});
+const openCategory = async (page) => {
+  await page.click(".tab-bar__item--shop");
+  await page.click('.shop-sheet a[href="/mens"]');
+  await page.waitForURL(`${SITE}/mens`);
+};
+// How the next page is arriving: "slides left", "slides right" or "fades".
+const arrival = async (page) => {
+  const moving = await page.waitForFunction(() => {
+    const names = document.getAnimations().filter((a) => a.effect?.pseudoElement === "::view-transition-new(root)").map((a) => a.animationName);
+    if (!names.length) return false;
+    if (!names.includes("push-in")) return "fades";
+    return getComputedStyle(document.documentElement).getPropertyValue("--push").trim() === "-100%" ? "slides left" : "slides right";
+  });
+  return moving.jsonValue();
+};
+
 const checks = {
+  async "Shop opens the category list without leaving the page"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/`);
+    await page.click(".tab-bar__item--shop");
+    await shopList(page).waitFor();
+    assert.strictEqual(new URL(page.url()).pathname, "/");
+    const links = await page.$$eval(".shop-sheet a", (all) => all.map((a) => a.getAttribute("href")));
+    assert.deepStrictEqual(links, ["/shop/", "/mens", "/women", "/accessories", "/collectibles", "/releases", "/brands", "/authenticate"]);
+    assert.match(await markedTab(page), /Shop/, "the red mark moves to Shop");
+    await page.keyboard.press("Escape");
+    assert.match(await markedTab(page), /Home/, "and back once the list closes");
+  },
+  async "category pages are fetched early, once the list opens"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/`);
+    const early = () => page.evaluate(() => {
+      const rule = JSON.parse(document.querySelector('script[type="speculationrules"]').textContent).prefetch[0].where.selector_matches;
+      return [...document.querySelectorAll(rule)].filter((el) => el.getClientRects().length && el.closest(".shop-sheet")).length;
+    });
+    assert.strictEqual(await early(), 0);
+    await page.click(".tab-bar__item--shop");
+    assert.strictEqual(await early(), 8);
+  },
+  async "the Shop list closes on a second tap, Escape or another tab"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/profile`);
+    const shop = ".tab-bar__item--shop";
+    await page.click(shop);
+    await shopList(page).waitFor();
+    await page.click(shop);
+    await shopList(page).waitFor({ state: "hidden" });
+    await page.click(shop);
+    await page.keyboard.press("Escape");
+    await shopList(page).waitFor({ state: "hidden" });
+    await page.click(shop);
+    await page.click('.tab-bar a[href="/"]');
+    await page.waitForURL(`${SITE}/`);
+  },
+  async "a category opens its page and shows as current"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/`);
+    await page.click(".tab-bar__item--shop");
+    await page.click('.shop-sheet a[href="/mens"]');
+    await page.waitForURL(`${SITE}/mens`);
+    await page.click(".tab-bar__item--shop");
+    assert.strictEqual(await page.getAttribute('.shop-sheet [aria-current="page"]', "href"), "/mens");
+  },
+  async "a category slides in, and Back slides the open list back"(browser) {
+    const page = await open(browser, PHONE, { slowFade: true });
+    await page.goto(`${SITE}/`);
+    await openCategory(page);
+    assert.strictEqual(await arrival(page), "slides left");
+    await page.goBack();
+    assert.strictEqual(await arrival(page), "slides right");
+    assert.ok(await shopList(page).isVisible());
+    assert.match(await markedTab(page), /Shop/);
+  },
+  async "pages not opened from the Shop list still fade"(browser) {
+    const page = await open(browser, PHONE, { slowFade: true });
+    await page.goto(`${SITE}/`);
+    await openCategory(page);
+    await arrival(page); // Chrome doesn't animate away from a page it never drew
+    await page.evaluate(() => document.querySelector('.tab-bar a[href="/"]').click());
+    await page.waitForURL(`${SITE}/`);
+    assert.strictEqual(await arrival(page), "fades");
+    await page.goBack();
+    await page.waitForURL(`${SITE}/mens`);
+    assert.strictEqual(await arrival(page), "fades");
+  },
+  async "a Shop list closed after Back stays closed"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/`);
+    await openCategory(page);
+    await page.goBack();
+    await shopList(page).waitFor();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !history.state.shopList);
+    await page.reload();
+    assert.strictEqual(await shopList(page).isVisible(), false);
+  },
+  async "Cmd/Ctrl-click on a category leaves no mark on this page"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/`);
+    await page.click(".tab-bar__item--shop");
+    await page.evaluate(() => addEventListener("click", (e) => e.preventDefault()));
+    await page.click('.shop-sheet a[href="/mens"]', { modifiers: ["ControlOrMeta"] });
+    assert.deepStrictEqual(await page.evaluate(() => [history.state, sessionStorage.getItem("openedFromShopList")]), [null, null]);
+  },
+  async "computers never see the Shop list"(browser) {
+    const page = await open(browser, COMPUTER);
+    await page.goto(`${SITE}/`);
+    assert.strictEqual(await page.isVisible(".tab-bar"), false);
+    await page.evaluate(() => document.querySelector(".shop-sheet")?.showPopover());
+    assert.strictEqual(await page.isVisible(".shop-sheet"), false);
+  },
   async "login saves whose profile it is"(browser) {
     const page = await open(browser, PHONE);
     await page.goto(`${SITE}/profile`);
@@ -130,9 +246,9 @@ const checks = {
   },
   async "a tap during the page fade reaches a product card"(browser) {
     const page = await open(browser, PHONE, { slowFade: true });
-    await page.goto(`${SITE}/`);
-    await page.click('.tab-bar a[href="/shop/"]');
-    await page.waitForURL(`${SITE}/shop/`);
+    await page.goto(`${SITE}/shop/`);
+    await page.click('.tab-bar a[href="/"]');
+    await page.waitForURL(`${SITE}/`);
     await page.waitForFunction(() => document.getAnimations().some((a) => a.effect?.pseudoElement?.startsWith("::view-transition")));
     // Cards open from a click handler on a div, and the icon on top is an SVG.
     await page.evaluate(() => {
@@ -213,11 +329,13 @@ const checks = {
   // Not Playwright's own Chromium: it never draws the next page when a page fade runs.
   await Promise.all([[chromium, { channel: "chrome" }], [webkit]].map(async ([engine, options]) => {
     const browser = await engine.launch(options);
-    const results = await Promise.allSettled(Object.values(checks).map((check) => check(browser)));
-    results.forEach(({ status, reason }, i) => {
-      if (status === "rejected") failed++;
-      console.log(`${status === "fulfilled" ? "pass" : "FAIL"} ${engine.name()}: ${Object.keys(checks)[i]}${reason ? `\n     ${reason.message.split("\n").slice(0, 6).join(" ")}` : ""}`);
-    });
+    // One at a time: with every page open at once, Chrome stops loading them.
+    for (const [title, check] of Object.entries(checks)) {
+      const error = await check(browser).then(() => null, (reason) => reason);
+      await Promise.all(browser.contexts().map((context) => context.close()));
+      if (error) failed++;
+      console.log(`${error ? "FAIL" : "pass"} ${engine.name()}: ${title}${error ? `\n     ${error.message.split("\n").slice(0, 6).join(" ")}` : ""}`);
+    }
     await browser.close();
   }));
   console.log(failed ? `${failed} failed` : "Account page check passed");

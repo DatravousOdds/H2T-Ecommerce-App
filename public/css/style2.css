@@ -785,8 +785,9 @@ button.white {
   display: inline-block;
 }
 
-/* Phone tab bar (markup: js/components/tabBar.js) */
-.tab-bar {
+/* Phone tab bar and its Shop list (markup: js/components/tabBar.js) */
+.tab-bar,
+.shop-sheet {
   display: none;
 }
 
@@ -827,9 +828,17 @@ button.white {
     -webkit-tap-highlight-color: transparent;
   }
 
-  .tab-bar__item[aria-current="page"],
+  .tab-bar__item[aria-current],
   .tab-bar__item--sell {
     color: var(--color-text-secondary);
+  }
+
+  button.tab-bar__item {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
   }
 
   .tab-bar__item:focus-visible {
@@ -879,6 +888,112 @@ button.white {
     height: 3px;
     background: var(--color-button-primary);
     view-transition-name: tab-mark;
+  }
+
+  /* Covers the page down to the bar, so a tap can't reach the page behind it. */
+  .shop-sheet:popover-open {
+    position: fixed;
+    inset: 0 0 var(--tab-bar-height);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: calc(16px + env(safe-area-inset-top)) 20px 24px;
+    border: 0;
+    background: var(--color-background-primary);
+    color: var(--color-text-primary);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .shop-sheet a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .shop-sheet__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .shop-sheet__title {
+    margin: 0;
+    color: #595959;
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .shop-sheet__all {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .shop-sheet nav {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shop-sheet__link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 64px;
+    border-top: 1px solid var(--color-border-primary);
+    font-family: var(--primary-font);
+    font-size: 32px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .shop-sheet__link [aria-hidden] {
+    color: #666;
+    font-size: 22px;
+  }
+
+  /* The name only: an underline on the link would run under the arrow too. */
+  .shop-sheet__link[aria-current="page"] > span:first-child {
+    text-decoration: underline 3px var(--color-button-primary);
+    text-underline-offset: 6px;
+  }
+
+  .shop-sheet .shop-sheet__auth {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 8px;
+    padding: 14px 16px;
+    border-radius: 8px;
+    background: #f4f3f1;
+    color: #595959;
+    font-size: 14px;
+  }
+
+  .shop-sheet__auth .nav-icon {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    stroke: var(--color-button-primary);
+  }
+
+  .shop-sheet__auth > span:first-of-type {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .shop-sheet__auth strong {
+    color: var(--color-text-primary);
+    font-size: 16px;
+    font-weight: 600;
   }
 
   /* Room to scroll the end of the page clear of the bar. */
@@ -1024,6 +1139,71 @@ button.white {
   from {
     opacity: 0;
     transform: translateY(8px);
+  }
+}
+
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .shop-sheet:popover-open:not(.shop-sheet--restored) {
+    animation: panel-in 0.2s ease-out;
+  }
+
+  /* The Shop list and the page it opens push each other sideways. tabBar.js
+     says which way. Other page changes keep the fade in global.css. */
+  :root:active-view-transition-type(shop-in) {
+    --push: -100%;
+  }
+
+  :root:active-view-transition-type(shop-back) {
+    --push: 100%;
+  }
+
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-group(*),
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-old(*),
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-new(*) {
+    animation-duration: 0.28s;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-old(root),
+  :root:active-view-transition-type(shop-back)::view-transition-old(site-header) {
+    animation-name: push-out;
+  }
+
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-new(root) {
+    animation-name: push-in;
+  }
+
+  /* The arriving header slides as part of its page: Safari's engine doesn't draw
+     it on its own. The leaving one is hidden on the way in, being under the list. */
+  :root:active-view-transition-type(shop-in, shop-back) #header {
+    view-transition-name: none;
+  }
+
+  :root:active-view-transition-type(shop-in)::view-transition-old(site-header) {
+    display: none;
+  }
+
+  /* Keep the bar solid. Fading it lets the moving pages show through in Safari. */
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-old(tab-bar),
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-old(tab-mark) {
+    animation: none;
+  }
+
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-new(tab-bar),
+  :root:active-view-transition-type(shop-in, shop-back)::view-transition-new(tab-mark) {
+    display: none;
+  }
+}
+
+@keyframes push-out {
+  to {
+    transform: translateX(var(--push));
+  }
+}
+
+@keyframes push-in {
+  from {
+    transform: translateX(calc(var(--push) * -1));
   }
 }
 
