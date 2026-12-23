@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hexxo • Welcome offer preview</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;font:16px Arial,sans-serif;color:#101010}
+button,input {font:inherit}
+button {cursor:pointer;border:0;color:inherit;background:none}
+header,aside {display:flex;align-items:center;gap:30px}
+header {height:78px;padding:0 5%;font-weight:bold}
+.logo {font:bold italic 32px Arial;letter-spacing:-2px;margin-right:auto}
+main {background:linear-gradient(90deg,#000b,transparent),url(../public/images/hero_2.jpg) center 28%/cover;color:white;min-height:78vh;padding:14vh 6%}
+h1 {font-size:clamp(46px,6vw,92px);letter-spacing:-.06em;line-height:.98;max-width:9em}
+aside {justify-content:center;flex-wrap:wrap;gap:10px;padding:22px;font-size:14px}
+aside button,select {border:1px solid #bbb;border-radius:6px;padding:10px;background:white}
+dialog {padding:0;border:0;border-radius:16px;width:min(860px,94vw);max-height:94dvh;color:inherit;box-shadow:0 22px 90px #0005}
+dialog[open] {animation:enter .95s cubic-bezier(.22,.7,.25,1)}
+dialog::backdrop {background:#08090bb3;backdrop-filter:blur(5px);animation:fade .75s ease}
+@keyframes enter {from {opacity:0;transform:translateY(28px) scale(.93)}}
+@keyframes fade {from {opacity:0}}
+@media(prefers-reduced-motion:reduce){dialog[open],dialog::backdrop{animation:none}}
+.panel {display:grid;grid-template-columns:45% 55%;min-height:520px}
+.photo {background:url(welcome-jacket.png) center top/cover}
+.close {position:absolute;right:12px;top:12px;width:40px;height:40px;border-radius:50%;background:#fff;font-size:26px}
+.close:hover {background:#eee}
+.copy {align-self:center;padding:54px 48px 38px;text-align:center}
+.tag {display:flex;align-items:center;justify-content:center;gap:10px;font:bold 11px Arial;letter-spacing:2px;text-transform:uppercase}
+.tag:before,.tag:after {content:"";height:2px;width:22px;background:#ef1021}
+h2 {font-size:34px;line-height:1;letter-spacing:-1.7px;margin:22px 0 16px}
+strong {display:block;color:#e90d20;font:1000 clamp(68px,10vw,92px)/.98 "Arial Black",Arial,sans-serif;letter-spacing:-.075em;white-space:nowrap;margin-bottom:4px}
+p {color:#525252;line-height:1.45;max-width:315px;margin:0 auto 24px;text-wrap:balance}
+input,.submit {width:100%;height:54px;border-radius:8px;padding:0 16px}
+input {border:1px solid #adadad}
+.submit {background:#101010;color:white;margin:10px 0 16px;font-weight:bold}
+.submit:hover {background:#303030}
+small {display:block;color:#656565;font-size:12px}
+.skip {margin-top:10px;padding:10px;font-size:14px;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:850px){.copy{padding:52px 24px 24px}}
+@media(max-width:700px){
+header span {display:none}
+dialog {width:min(420px,92vw)}
+.panel {display:block;min-height:0}
+.photo {height:clamp(110px,24dvh,210px);background-position:center 25%}
+.copy {padding:26px 22px 12px}
+h2 {font-size:28px;margin:14px 0}
+p {font-size:15px;margin-bottom:18px}
+strong {font-size:min(18vw,76px)}
+}
+#heading:focus {outline:none}
+@media(max-width:700px) and (max-height:660px){
+.photo {height:94px}
+.copy {padding:16px 18px 6px}
+h2 {margin:9px 0;font-size:24px}
+strong {font-size:54px}
+p {margin-bottom:12px;font-size:14px}
+input,.submit {height:46px}
+.skip {margin-top:4px}
+}
+</style>
+<header><b class="logo">HEXXO</b><span>Shop</span><span>Brands</span><span>Sell</span>Sign in</header>
+<main>BUY · SELL · AUTHENTICATE · CASH OUT<h1>Run your whole resell business in one app.</h1></main>
+<aside>
+  <label>Preview delay <select id="delay">
+    <option value="30">30 sec</option><option value="60" selected>1 min</option>
+    <option value="120">2 min</option><option value="180">3 min</option>
+  </select></label>
+  <button id="start">Start timer</button><button id="show">Show now</button>
+  <output></output>
+</aside>
+<dialog aria-labelledby="heading">
+  <button class="close" aria-label="Close">×</button>
+  <div class="panel">
+    <div class="photo"></div>
+    <div class="copy">
+      <div class="tag">Hexxo welcome offer</div>
+      <h2 id="heading" tabindex="-1" autofocus><strong>5% OFF</strong>your first order</h2>
+      <form>
+        <p>Get your code by email, plus alerts when new sneakers and streetwear hit Hexxo.</p>
+        <input type="email" required placeholder="Email address" aria-label="Email address" autocomplete="off">
+        <button class="submit">Get my 5% off</button>
+        <small>Unsubscribe anytime.</small>
+        <button class="skip" type="button">No thanks</button>
+      </form>
+      <section hidden>
+        <p role="status">You’re on the list! Check your inbox for your discount code.</p>
+        <button class="submit">Keep browsing</button>
+        <small>Preview only. No email was saved or sent.</small>
+      </section>
+    </div>
+  </div>
+</dialog>
+<script>
+const $ = selector => document.querySelector(selector);
+const modal = $('dialog');
+let timer;
+function preview(){
+  clearTimeout(timer);
+  $('output').textContent = '';
+  $('form').reset();
+  $('form').hidden = false;
+  $('section').hidden = true;
+  modal.showModal();
+}
+$('#start').onclick = () => {
+  clearTimeout(timer);
+  const seconds = Number($('#delay').value);
+  $('output').textContent = 'Opening in ' + seconds + ' seconds…';
+  timer = setTimeout(preview, seconds * 1000);
+};
+$('#show').onclick = preview;
+modal.onclick = event => {
+  if(event.target === modal || event.target.closest('.close,.skip,section button')) modal.close();
+};
+$('form').onsubmit = event => {
+  event.preventDefault();
+  $('form').reset();
+  $('form').hidden = true;
+  $('section').hidden = false;
+  $('section button').focus();
+};
+// Fast first viewing for review. Start timer replays the proposed homepage delay.
+timer = setTimeout(preview, 900);
+</script>
+</html>
