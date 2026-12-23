@@ -1892,9 +1892,11 @@ app.get("/api/cart", verifyAuth, async (req, res) => {
 app.get("/api/profile/reviews", verifyAuth, async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   try {
-    const reviews = await getProfileReviews(db, req.token.uid);
+    const reviews = await getProfileReviews(db, req.token.uid, () => res.destroyed);
+    if (res.destroyed) return;
     return res.json({ reviews });
   } catch (error) {
+    if (res.destroyed) return;
     console.error("Failed to load buyer reviews", error);
     return res.status(500).json({ message: "Unable to load buyer reviews" });
   }

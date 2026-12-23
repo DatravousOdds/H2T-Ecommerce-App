@@ -34,7 +34,7 @@ async function test(browser) {
         export function onSnapshot(path, callback) {
           window.profilePath = path;
           window.updateRatings = ratings => callback({data: () => ({ratings})});
-          window.updateRatings({});
+          // Simulate a listener that has not delivered its first snapshot yet.
           return () => { window.updateRatings = null; };
         }`
     });
@@ -156,22 +156,51 @@ async function test(browser) {
   assert.equal(await loading.isVisible(), false);
   assert.equal(await page.textContent("#buyer-review-status"), "");
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  // A different sign-in in another tab must clear the old reviews. A late
-  // response from the original seller must not repopulate them.
-  let release;
-  const held = new Promise(resolve => { release = resolve; });
-  await page.route("**/api/profile/reviews", async route => {
-    await held;
-    await route.fulfill({json: {reviews}});
-  }, {times: 1});
-  const started = page.waitForRequest("**/api/profile/reviews");
-  await page.evaluate(() => updateRatings({ratingCount: {5: 12}}));
-  await started;
-  await page.evaluate(() => switchAccount());
-  const finished = page.waitForResponse("**/api/profile/reviews");
-  release();
-  await (await finished).finished();
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // Stalled token refreshes must time out without dropping the current list.
+  await page.clock.install();
+  await page.evaluate(async () => {
+    const { auth } = await import("/js/api/firebase-client.js");
+    const original = auth.currentUser.getIdToken;
+    auth.currentUser.getIdToken = () => new Promise(resolve => {
+      window.restoreToken = () => {
+        auth.currentUser.getIdToken = original;
+        resolve("test");
+      };
+    });
+    updateRatings({ratingCount: {5: 11}});
+  });
+  const beforeTimeout = requests;
+  await page.clock.fastForward(21000);
+  await retry.waitFor();
+  assert.equal(await cards.count(), 1);
+  assert.equal(await retry.isEnabled(), true);
+  await page.evaluate(() => restoreToken());
+  await retry.click();
+  await retry.waitFor({state: "hidden"});
+  assert.equal(requests, beforeTimeout + 1, "A late token must not start another request");
+
+  // A newer rating change or account switch cancels any pending response.
+  async function checkCancellation(count, action) {
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route("**/api/profile/reviews", async route => {
+      await held;
+      await route.fulfill({json: {reviews}});
+    }, {times: 1});
+    const started = page.waitForRequest("**/api/profile/reviews");
+    await page.evaluate(n => updateRatings({ratingCount: {5: n}}), count);
+    await started;
+    const cancelled = page.waitForEvent("requestfailed", req => req.url().endsWith("/api/profile/reviews"));
+    await page.evaluate(action);
+    release();
+    await cancelled;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  }
+  await checkCancellation(12, () => updateRatings({ratingCount: {5: 13}}));
+  await page.waitForFunction(() => document.querySelector("#buyer-review-status").textContent === "");
+  assert.equal(await cards.count(), 1);
+  assert.equal(await retry.isVisible(), false);
+  await checkCancellation(14, () => switchAccount());
   assert.equal(await cards.count(), 0);
   assert.equal(await summary.isVisible(), false);
   assert.equal(await page.evaluate(() => window.updateRatings), null);

@@ -1,33 +1,47 @@
+// Bound the number of document references and snapshots held per getAll RPC.
+// Keep batches sequential so disconnected clients don't start more reads.
+const BATCH_SIZE = 200;
+
+async function* readBatches(db, collection, ids, fieldMask, disconnected) {
+  for (let start = 0; start < ids.length; start += BATCH_SIZE) {
+    if (disconnected()) return;
+    const refs = ids.slice(start, start + BATCH_SIZE).map(id => collection.doc(id));
+    yield* await db.getAll(...refs, { fieldMask });
+  }
+}
+
 // Delivery confirmations share the order ID. Only read the fields used by the
 // seller's review list, never the delivery photos or private profile details.
-async function getProfileReviews(db, sellerId) {
+async function getProfileReviews(db, sellerId, disconnected = () => false) {
   const orders = await db.collection("orders")
     .where("sellerId", "==", sellerId)
     .where("deliveryConfirmationStatus", "==", "approved")
     .select("buyerId").get();
+  if (disconnected()) return null;
   if (orders.empty) return [];
 
   const buyers = new Map(orders.docs.map(order => [order.id, order.data().buyerId]));
-  const confirmations = await db.getAll(
-    ...orders.docs.map(order => db.collection("deliveryConfirmations").doc(order.id)),
-    { fieldMask: ["status", "buyerId", "comment", "rating", "createdAt"] }
-  );
+  const confirmations = readBatches(db, db.collection("deliveryConfirmations"), [...buyers.keys()],
+    ["status", "buyerId", "comment", "rating", "createdAt"], disconnected);
 
-  const written = confirmations.map(snapshot => {
+  const written = [];
+  for await (const snapshot of confirmations) {
     const review = snapshot.data();
-    if (review?.status !== "approved" || !review.buyerId || review.buyerId !== buyers.get(snapshot.id)) return null;
-    if (!Number.isInteger(review.rating) || review.rating < 1 || review.rating > 5) return null;
-    if (typeof review.comment !== "string" || !review.comment.trim()) return null;
-    return review;
-  }).filter(Boolean);
+    if (review?.status !== "approved" || review.buyerId !== buyers.get(snapshot.id)) continue;
+    if (typeof review.buyerId !== "string" || !review.buyerId || review.buyerId.includes("/")) continue;
+    if (!Number.isInteger(review.rating) || review.rating < 1 || review.rating > 5) continue;
+    if (typeof review.comment !== "string" || !review.comment.trim()) continue;
+    written.push(review);
+  }
+  if (disconnected()) return null;
   if (!written.length) return [];
 
   const ids = new Set(written.map(review => review.buyerId));
-  const profiles = await db.getAll(
-    ...Array.from(ids, id => db.collection("userProfiles").doc(id)),
-    { fieldMask: ["username", "profileImage"] }
-  );
-  const authors = new Map(profiles.map(profile => [profile.id, profile.data()]));
+  const profiles = readBatches(db, db.collection("userProfiles"), [...ids],
+    ["username", "profileImage"], disconnected);
+  const authors = new Map();
+  for await (const profile of profiles) authors.set(profile.id, profile.data());
+  if (disconnected()) return null;
   return written.map(review => {
     const author = authors.get(review.buyerId);
     return {

@@ -93,6 +93,23 @@ function reviewCard(review) {
   return card;
 }
 
+// Include authentication and response parsing in the timeout. Firebase token
+// refresh does not accept an AbortSignal, so check again before starting HTTP.
+const REVIEW_TIMEOUT_MS = 20000;
+
+async function loadComments(seller, signal) {
+  const token = await seller.getIdToken();
+  if (signal.aborted) return;
+  const response = await fetch("/api/profile/reviews", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal
+  });
+  if (!response.ok) throw new Error("Review request failed");
+  const data = await response.json();
+  if (!Array.isArray(data?.reviews)) throw new Error("Invalid review response");
+  return data.reviews;
+}
+
 export function initReviews(userData) {
   const section = document.querySelector("#buyer-reviews");
   const list = document.querySelector("#buyer-review-list");
@@ -105,8 +122,8 @@ export function initReviews(userData) {
   const retryLabel = retry.querySelector("span");
   let reviews = [];
   let expanded = false;
-  let lastRatings;
-  let requestId = 0;
+  let lastRatings = JSON.stringify(userData.ratings ?? {});
+  let activeRequest;
 
   function displayComments() {
     section.hidden = !reviews.length;
@@ -126,32 +143,34 @@ export function initReviews(userData) {
   async function refreshComments() {
     const seller = auth.currentUser;
     if (seller?.uid !== userData.userId) return;
-    const id = ++requestId;
+    activeRequest?.abort();
+    const request = new AbortController();
+    activeRequest = request;
+    const timeout = setTimeout(() => request.abort(), REVIEW_TIMEOUT_MS);
     loading.hidden = reviews.length > 0 || !failure.hidden;
     status.textContent = reviews.length ? "Updating reviews…" : "Loading written reviews…";
     retry.disabled = true;
     retryLabel.textContent = "Trying again…";
     document.querySelector("#review-status").hidden = true;
     try {
-      const token = await seller.getIdToken();
-      if (id !== requestId) return;
-      const response = await fetch("/api/profile/reviews", {
-        headers: { Authorization: `Bearer ${token}` }
+      const aborted = new Promise((_, reject) => {
+        request.signal.addEventListener("abort", () => reject(new Error("Review request cancelled or timed out")), { once: true });
       });
-      if (!response.ok) throw new Error("Review request failed");
-      const data = await response.json();
-      if (id !== requestId) return;
-      reviews = data.reviews;
+      const next = await Promise.race([loadComments(seller, request.signal), aborted]);
+      if (activeRequest !== request) return;
+      reviews = next;
       status.textContent = "";
       failure.hidden = true;
       displayComments();
     } catch (error) {
-      if (id !== requestId) return;
+      if (activeRequest !== request) return;
       status.textContent = "Couldn’t load written reviews.";
       failure.hidden = false;
       console.error(error);
     } finally {
-      if (id === requestId) {
+      clearTimeout(timeout);
+      if (activeRequest === request) {
+        activeRequest = null;
         loading.hidden = true;
         retry.disabled = false;
         retryLabel.textContent = "Try again";
@@ -174,6 +193,8 @@ export function initReviews(userData) {
     if (!entries.some(entry => entry.isIntersecting)) return;
     observer.disconnect();
     if (auth.currentUser?.uid !== userData.userId) return;
+    // A slow first Firestore snapshot must not block the independent API.
+    refreshComments();
     stopRatings = onSnapshot(doc(db, "userProfiles", userData.userId), snapshot => {
       const profile = snapshot.data();
       const key = JSON.stringify(profile?.ratings ?? {});
@@ -183,7 +204,6 @@ export function initReviews(userData) {
       refreshComments();
     }, error => {
       console.error("Could not refresh profile reviews", error);
-      if (!lastRatings) refreshComments();
     });
   });
   observer.observe(document.querySelector("#profile"));
@@ -195,7 +215,8 @@ export function initReviews(userData) {
     observer.disconnect();
     stopRatings?.();
     stopAuth();
-    requestId++;
+    activeRequest?.abort();
+    activeRequest = null;
     reviews = [];
     list.replaceChildren();
     document.querySelector("#review-content").hidden = true;
