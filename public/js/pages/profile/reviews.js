@@ -101,6 +101,8 @@ export function initReviews(userData) {
   const status = document.querySelector("#buyer-review-status");
   const loading = document.querySelector("#buyer-review-loading");
   const retry = document.querySelector("#buyer-review-retry");
+  const failure = document.querySelector("#buyer-review-error");
+  const retryLabel = retry.querySelector("span");
   let reviews = [];
   let expanded = false;
   let lastRatings;
@@ -123,10 +125,10 @@ export function initReviews(userData) {
 
   async function refreshComments() {
     const id = ++requestId;
-    loading.hidden = reviews.length > 0;
+    loading.hidden = reviews.length > 0 || !failure.hidden;
     status.textContent = reviews.length ? "Updating reviews…" : "Loading written reviews…";
     retry.disabled = true;
-    retry.textContent = "Trying again…";
+    retryLabel.textContent = "Trying again…";
     document.querySelector("#review-status").hidden = true;
     try {
       const token = await auth.currentUser.getIdToken();
@@ -138,18 +140,18 @@ export function initReviews(userData) {
       if (id !== requestId) return;
       reviews = data.reviews;
       status.textContent = "";
-      retry.hidden = true;
+      failure.hidden = true;
       displayComments();
     } catch (error) {
       if (id !== requestId) return;
       status.textContent = "Couldn’t load written reviews.";
-      retry.hidden = false;
+      failure.hidden = false;
       console.error(error);
     } finally {
       if (id === requestId) {
         loading.hidden = true;
         retry.disabled = false;
-        retry.textContent = "Try again";
+        retryLabel.textContent = "Try again";
       }
     }
   }

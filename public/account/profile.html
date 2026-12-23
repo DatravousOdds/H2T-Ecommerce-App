@@ -746,7 +746,20 @@
                 </div>
                 <div class="review-feedback">
                   <span id="buyer-review-status" role="status"></span>
-                  <button type="button" class="btn btn-secondary" id="buyer-review-retry" hidden>Try again</button>
+                  <div id="buyer-review-error" hidden>
+                    <svg class="review-message-icon" aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>
+                      <path d="M12 7v4m0 3h.01"/>
+                    </svg>
+                    <h3>Written reviews couldn’t load</h3>
+                    <p id="review-retry-help">Check your connection or try again in a moment.</p>
+                    <button type="button" class="btn btn-secondary" id="buyer-review-retry" aria-describedby="review-retry-help">
+                      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/>
+                      </svg>
+                      <span>Try again</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
