@@ -1,6 +1,6 @@
 "use strict";
 
-import { auth, db, doc, onSnapshot } from "../../api/firebase-client.js";
+import { auth, db, doc, onAuthStateChanged, onSnapshot } from "../../api/firebase-client.js";
 
 const scores = [1, 2, 3, 4, 5];
 
@@ -124,6 +124,8 @@ export function initReviews(userData) {
   }
 
   async function refreshComments() {
+    const seller = auth.currentUser;
+    if (seller?.uid !== userData.userId) return;
     const id = ++requestId;
     loading.hidden = reviews.length > 0 || !failure.hidden;
     status.textContent = reviews.length ? "Updating reviews…" : "Loading written reviews…";
@@ -131,7 +133,8 @@ export function initReviews(userData) {
     retryLabel.textContent = "Trying again…";
     document.querySelector("#review-status").hidden = true;
     try {
-      const token = await auth.currentUser.getIdToken();
+      const token = await seller.getIdToken();
+      if (id !== requestId) return;
       const response = await fetch("/api/profile/reviews", {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -163,18 +166,39 @@ export function initReviews(userData) {
     displayComments();
   });
 
-  // Use the cached summary immediately, then refresh comments only when the
-  // rating data changes, not for unrelated profile edits.
+  // All account tabs share this entry point. Wait until the seller opens
+  // the profile before subscribing and reading their order history.
   renderReviews(userData);
-  onSnapshot(doc(db, "userProfiles", userData.userId), snapshot => {
-    const profile = snapshot.data();
-    renderReviews(profile);
-    const key = JSON.stringify(profile?.ratings ?? {});
-    if (key === lastRatings) return;
-    lastRatings = key;
-    refreshComments();
-  }, error => {
-    console.error("Could not refresh profile reviews", error);
-    if (!lastRatings) refreshComments();
+  let stopRatings;
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    if (auth.currentUser?.uid !== userData.userId) return;
+    stopRatings = onSnapshot(doc(db, "userProfiles", userData.userId), snapshot => {
+      const profile = snapshot.data();
+      const key = JSON.stringify(profile?.ratings ?? {});
+      if (key === lastRatings) return;
+      lastRatings = key;
+      renderReviews(profile);
+      refreshComments();
+    }, error => {
+      console.error("Could not refresh profile reviews", error);
+      if (!lastRatings) refreshComments();
+    });
+  });
+  observer.observe(document.querySelector("#profile"));
+
+  // Firebase sign-in persists across tabs. Discard pending results and
+  // private comments if the account changes while this page is open.
+  const stopAuth = onAuthStateChanged(auth, user => {
+    if (user?.uid === userData.userId) return;
+    observer.disconnect();
+    stopRatings?.();
+    stopAuth();
+    requestId++;
+    reviews = [];
+    list.replaceChildren();
+    document.querySelector("#review-content").hidden = true;
+    document.querySelector("#rating").style.display = "none";
   });
 }

@@ -7,10 +7,12 @@ async function test(browser) {
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
   const html = fs.readFileSync("public/account/profile.html", "utf8");
   let reviews = [];
+  let requests = 0;
   const preview = process.env.REVIEW_PREVIEW;
   await page.route("**/*", route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/api/profile/reviews") {
+      requests++;
       assert.equal(route.request().headers().authorization, "Bearer test");
       return route.fulfill({ json: {reviews} });
     }
@@ -21,13 +23,23 @@ async function test(browser) {
     });
     if (pathname === "/js/api/firebase-client.js") return route.fulfill({
       contentType: "text/javascript",
-      body: `export const auth = {currentUser:{getIdToken: async () => "test"}}, db = {}, doc = (_, collection, id) => collection + "/" + id;
+      body: `export const auth = {currentUser:{uid:"seller",getIdToken: async () => "test"}}, db = {}, doc = (_, collection, id) => collection + "/" + id;
+        export function onAuthStateChanged(auth, callback) {
+          window.switchAccount = () => {
+            auth.currentUser = { uid: "other", getIdToken: async () => "other" };
+            callback(auth.currentUser);
+          };
+          return () => {};
+        }
         export function onSnapshot(path, callback) {
           window.profilePath = path;
           window.updateRatings = ratings => callback({data: () => ({ratings})});
+          window.updateRatings({});
+          return () => { window.updateRatings = null; };
         }`
     });
-    if (pathname === "/js/pages/profile/reviews.js" || pathname.startsWith("/css/") && fs.existsSync("public" + pathname) ||
+    if (pathname === "/js/pages/profile/reviews.js" || pathname === "/js/pages/profile/accountList.js" ||
+        (pathname.startsWith("/css/") && fs.existsSync("public" + pathname)) ||
         pathname === "/images/default-avatar.svg" || pathname === "/images/profilePic_test.jpg") {
       return route.fulfill({ path: "public" + pathname });
     }
@@ -36,9 +48,17 @@ async function test(browser) {
   await page.goto("https://local.test/profile");
   await page.evaluate(async () => {
     const { initReviews } = await import("/js/pages/profile/reviews.js");
+    await import("/js/pages/profile/accountList.js");
     initReviews({ userId: "seller" });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   const summary = page.locator("#review-content .review-wrapper");
+  assert.equal(await page.evaluate(() => window.profilePath), undefined, "Hidden profile subscribed to ratings");
+  assert.equal(requests, 0);
+  const initial = page.waitForResponse("**/api/profile/reviews");
+  await page.click('.tab-btn[data-tab="profile"] a');
+  await initial;
+  await page.locator("#review-status").waitFor();
   assert.equal(await page.evaluate(() => window.profilePath), "userProfiles/seller");
   assert.equal(await page.textContent("#review-status"), "No reviews yet.");
   assert.equal(await summary.evaluate(el => getComputedStyle(el).display), "none");
@@ -136,6 +156,25 @@ async function test(browser) {
   assert.equal(await loading.isVisible(), false);
   assert.equal(await page.textContent("#buyer-review-status"), "");
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  // A different sign-in in another tab must clear the old reviews. A late
+  // response from the original seller must not repopulate them.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route("**/api/profile/reviews", async route => {
+    await held;
+    await route.fulfill({json: {reviews}});
+  }, {times: 1});
+  const started = page.waitForRequest("**/api/profile/reviews");
+  await page.evaluate(() => updateRatings({ratingCount: {5: 12}}));
+  await started;
+  await page.evaluate(() => switchAccount());
+  const finished = page.waitForResponse("**/api/profile/reviews");
+  release();
+  await (await finished).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await cards.count(), 0);
+  assert.equal(await summary.isVisible(), false);
+  assert.equal(await page.evaluate(() => window.updateRatings), null);
   console.log("Profile review checks passed");
 }
 
