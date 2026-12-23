@@ -5,12 +5,11 @@ export function enableCategoryTilt(carousel) {
   for (const link of carousel.querySelectorAll('.category-wrapper a')) {
     const disc = link.querySelector('.category');
     const product = disc.querySelector('img');
-    let bounds;
     let frame;
     let pointer;
 
     function reset() {
-      bounds = null;
+      pointer = null;
       cancelAnimationFrame(frame);
       frame = 0;
       disc.style.removeProperty('--tilt');
@@ -18,10 +17,14 @@ export function enableCategoryTilt(carousel) {
     }
 
     function tilt(event) {
+      if (!pointer || (event && event.pointerId !== pointer.pointerId)) return;
       if (event) pointer = event;
-      if (!bounds || !matrices || frame) return;
+      if (!matrices || frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
+        // The link can move under the pointer during scrolling or layout shifts.
+        const bounds = link.getBoundingClientRect();
+        if (!bounds.width) return;
         // Use the square disc as the range, even over the label below it.
         const x = Math.max(0, Math.min(1, (pointer.clientX - bounds.left) / bounds.width)) - 0.5;
         const y = Math.max(0, Math.min(1, (pointer.clientY - bounds.top) / bounds.width)) - 0.5;
@@ -36,7 +39,6 @@ export function enableCategoryTilt(carousel) {
 
     link.addEventListener('pointerenter', async event => {
       if (!motion.matches || event.pointerType === 'touch') return;
-      bounds = link.getBoundingClientRect();
       pointer = event;
       if (!matrices) {
         try {
