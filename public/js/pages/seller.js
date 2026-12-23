@@ -1,4 +1,4 @@
-import { checkUserStatus } from '../auth/auth.js';
+import { checkUserStatus, updateCachedUser } from '../auth/auth.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app, getDoc, updateDoc, Timestamp } from '../api/firebase-client.js';
 import { collection, setDoc } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
@@ -127,6 +127,53 @@ const currentUser =  await checkUserStatus();
 if (!currentUser) {
     window.location.replace('/login');
 };
+
+const contactPanel = document.getElementById('seller-contact');
+const contactFirst = document.getElementById('seller-first');
+const contactLast = document.getElementById('seller-last');
+const contactPhone = document.getElementById('seller-phone');
+contactFirst.value = currentUser.firstName || '';
+contactLast.value = currentUser.lastName || '';
+contactPhone.value = currentUser.shipping?.phoneNumber || currentUser.phoneNumber || '';
+
+function readSellerContact() {
+    const firstName = contactFirst.value.trim();
+    const lastName = contactLast.value.trim();
+    const phoneNumber = contactPhone.value.replace(/[(). +\-]/g, '').replace(/^1(?=\d{10}$)/, '');
+    if (!firstName || !lastName || !/^\d{10}$/.test(phoneNumber)) return null;
+    return { firstName, lastName, phoneNumber };
+}
+
+let contactSaved = Boolean(readSellerContact() && currentUser.shipping?.phoneNumber);
+contactPanel.hidden = contactSaved;
+
+function contactError(message, field) {
+    contactPanel.hidden = false;
+    document.getElementById('seller-contact-error').textContent = message;
+    field.focus();
+    return false;
+}
+
+async function ensureSellerContact() {
+    if (contactSaved) return true;
+    const contact = readSellerContact();
+    if (!contactFirst.value.trim()) return contactError('Enter your first name.', contactFirst);
+    if (!contactLast.value.trim()) return contactError('Enter your last name.', contactLast);
+    if (!contact) return contactError('Enter a 10-digit phone number.', contactPhone);
+    try {
+        await updateDoc(doc(db, 'userProfiles', currentUser.userId), {
+            ...contact, 'shipping.phoneNumber': contact.phoneNumber, lastUpdated: new Date()
+        });
+    } catch {
+        return contactError('Could not save your contact details. Please try again.', contactFirst);
+    }
+    const shipping = { ...currentUser.shipping, phoneNumber: contact.phoneNumber };
+    Object.assign(currentUser, contact, { shipping });
+    updateCachedUser({ ...contact, shipping });
+    contactSaved = true;
+    contactPanel.hidden = true;
+    return true;
+}
 
 // Release-type listings (StockX-style calendar drops) are an admin-only
 // tool -- regular sellers never see the option. This is UI-only, same as
@@ -354,6 +401,13 @@ postBtn.addEventListener('click', async () => {
     };
 
     const shippingType = shippingTypeRadio.value;
+
+    postBtn.disabled = true;
+    try {
+        if (!await ensureSellerContact()) return;
+    } finally {
+        postBtn.disabled = false;
+    }
 
     // Step 3: Handle prepaid shipping
     if (shippingType === "prepaid") {
@@ -1413,7 +1467,7 @@ function readListingDraft() {
             details: Boolean(title && brand && condition && productDescription.value.trim() && !releaseDateError()),
             // Stricter than the validator, which accepts "0".
             price: estimateTakeHome(productPrice.value) !== null,
-            shipping: Boolean(shippingRadio)
+            shipping: Boolean(shippingRadio && readSellerContact())
         }
     };
 }
@@ -1886,6 +1940,7 @@ async function saveListingToFirebase(data) {
 }
 
 async function uploadListing() {
+    if (!contactSaved) return;
     showSavingModal();
     try {
         const images = collectImageData('.image-preview');

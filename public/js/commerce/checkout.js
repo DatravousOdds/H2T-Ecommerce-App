@@ -138,8 +138,20 @@ async function initializeCheckout() {
     const paymentElement = elements.create("payment");
     paymentElement.mount("#payment-element");
 
+    // Collect contact details once, on billing only for services with no delivery.
+    const contactOptions = {
+        display: { name: "split" },
+        fields: { phone: "always" },
+        validation: { phone: { required: "always" } },
+        defaultValues: {
+            firstName: currentUser.firstName || "",
+            lastName: currentUser.lastName || "",
+            phone: currentUser.shipping?.phoneNumber || currentUser.phoneNumber || ""
+        }
+    };
     const billingAddressElement = elements.create("address", {
-        mode: "billing"
+        mode: "billing",
+        ...(isAuthPayment ? contactOptions : {})
     });
     billingAddressElement.mount("#billing-address-element");
 
@@ -152,12 +164,7 @@ async function initializeCheckout() {
         const shippingAddressElement = elements.create("address", {
             mode: "shipping",
             allowedCountries: ["US"],
-            // ShipStation requires a phone on the ship-to address to
-            // purchase a shipping label. fields.phone alone only makes the
-            // field collectible -- validation.phone.required is what actually
-            // makes the Element withhold event.complete until it's filled in.
-            fields: { phone: "always" },
-            validation: { phone: { required: "always" } }
+            ...contactOptions
         });
         shippingAddressElement.mount("#shipping-address-element");
         shippingAddressElement.on("change", handleShippingAddressChange);
@@ -165,15 +172,15 @@ async function initializeCheckout() {
 };
 
 function handleShippingAddressChange(event) {
-    if (!event.complete) {
+    const { firstName, lastName, phone, address } = event.value;
+    if (!event.complete || !firstName?.trim() || !lastName?.trim() || !phone?.trim()) {
+        // Discard any pending tax response for the previous, complete address.
+        taxRequestSeq++;
         isTaxReady = false;
         updateSubmitState();
         return;
     }
-    // name/phone ride along with address here since this is the only point
-    // the buyer's contact info is captured -- both are required later to
-    // actually purchase the ShipStation label (shipTo needs them).
-    calculateTax(event.value.address, event.value.name, event.value.phone);
+    calculateTax(address, firstName, lastName, phone);
 
     // This Address Element is now the only place the buyer enters a
     // delivery address (the old standalone "Shipping Address" card/profile
@@ -192,7 +199,7 @@ function handleShippingAddressChange(event) {
 // amount onto the already-created PaymentIntent. requestId guards against a
 // slower, earlier calculation overwriting a newer one if the buyer edits
 // the address again before the first call resolves.
-async function calculateTax(address, name, phone) {
+async function calculateTax(address, firstName, lastName, phone) {
     const requestId = ++taxRequestSeq;
     isTaxReady = false;
     updateSubmitState();
@@ -204,7 +211,7 @@ async function calculateTax(address, name, phone) {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${currentUser.idToken}`
             },
-            body: JSON.stringify({ paymentIntentId, listingId, address, name, phone })
+            body: JSON.stringify({ paymentIntentId, listingId, address, firstName, lastName, phone })
         });
 
         const result = await response.json();
@@ -222,8 +229,8 @@ async function calculateTax(address, name, phone) {
         document.querySelector('#summary-tax').textContent = `$${result.tax}`;
         document.querySelector('#summary-total').textContent = `$${result.total} USD`;
 
-        isTaxReady = true;
         await elements.fetchUpdates();
+        if (requestId === taxRequestSeq) isTaxReady = true;
     } catch (error) {
         if (requestId !== taxRequestSeq) return;
         console.error("Tax calculation failed:", error);

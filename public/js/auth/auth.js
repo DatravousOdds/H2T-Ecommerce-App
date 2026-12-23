@@ -9,11 +9,11 @@ import {
   getDoc,
   doc,
   getFirestore,
-  setDoc,
   persistenceReady,
 } from "../api/firebase-client.js";
 
 import { showLoader, hideLoader } from "../components/pageLoader.js";
+import { bindUsernameCheck, usernameErrorMessage, usernameAvailable, saveIdentity, takenMessage } from "../core/username.js";
 import { safeReturnTo } from "../core/returnTo.js";
 
 // Initialize Firebase Auth
@@ -157,44 +157,6 @@ export function updateCachedUser(patch) {
   }
 }
 
-// Create user profile in Firestore
-const createUserDocument = async (user, additionalData) => {
-  try {
-    // add to users collection
-    await setDoc(doc(db, "users", user.email), {
-      // profile data
-      createdAt: new Date(),
-      userId: user.uid,
-      email: user.email,
-      name: additionalData.name,
-      notification: additionalData.notification,
-      number: additionalData.phoneNumber,
-      seller: additionalData.seller,
-      tac: additionalData.tac
-
-    });
-    // console.log("User profile created for:", user.email);
-  } catch (error) {
-    console.error("Error creating user profile:", error);
-    throw error; // Throw error to be caught by caller
-  }
-}
-
-// Create user profile in Firestore userProfiles collection
-const createUserProfile = async (user, additionalData) => {
-  try {
-    // add to userProfiles collection
-    await setDoc(doc(db, "userProfiles", user.uid), {
-      // profile data
-      ...additionalData
-    });
-    // console.log("User profile created for:", user.email);
-  } catch (error) {
-    console.error("Error creating user profile:", error);
-    throw error; // Throw error to be caught by caller
-  }
-}
-
 // Wires up the login/signup form. Not just a DOMContentLoaded listener --
 // this module now has a real async dependency (firebase-client.js awaits
 // setPersistence() before finishing evaluation), so by the time this module
@@ -207,20 +169,50 @@ function initAuthForm() {
   const loader = document.querySelector(".loader");
   // select inputs
   const submitBtn = document.getElementById("submitBtn");
-  const name = document.querySelector("#name") || null;
+  const usernameInput = document.querySelector("#signup-username");
   const email = document.querySelector("#email");
   const password = document.querySelector("#password");
-  const number = document.querySelector("#number") || null;
   const promoCode = document.querySelector("#promo-code") || null;
   // Pre-fill from /qrInit's redirect (?code=...) after a QR referral scan.
   if (promoCode) {
     const codeParam = new URLSearchParams(window.location.search).get("code");
-    if (codeParam) promoCode.value = codeParam;
+    if (codeParam) {
+      promoCode.value = codeParam;
+      promoCode.closest("details").open = true;
+    }
   }
-  const tac = document.querySelector("#terms-and-cond") || null;
   const noti = document.querySelector("#notification") || null;
   const signupForm = document.querySelector(".signup-form");
   const loginForm = document.querySelector(".login-form");
+
+  const hint = document.getElementById("username-hint");
+  const usernameFeedback = usernameInput && bindUsernameCheck(usernameInput, hint);
+  let pendingUser;
+  let signupComplete = false;
+
+  // Firebase signs the user in before the profile transaction. After a
+  // reload resume only the matching signed-in account, never a stored token.
+  if (signupForm && sessionStorage.getItem("unfinishedSignup")) {
+    submitBtn.disabled = true;
+    persistenceReady.then(() => auth.authStateReady()).then(async () => {
+      const user = auth.currentUser;
+      if (!user || user.uid !== sessionStorage.getItem("unfinishedSignup")) return;
+      const existing = await fetchUserProfile(user);
+      if (existing) {
+        sessionStorage.removeItem("unfinishedSignup");
+        location.replace(returnTo);
+        return;
+      }
+      pendingUser = user;
+      email.value = user.email;
+      email.readOnly = true;
+      password.closest(".password-wrap").hidden = true;
+      signupForm.querySelector('label[for="password"]').hidden = true;
+      submitBtn.textContent = "Finish signup";
+      usernameFeedback("Choose a username to finish your account.", "");
+    }).catch(() => showAlert("Could not restore signup. Please log in to continue."))
+      .finally(() => { submitBtn.disabled = false; });
+  }
 
   // Where to land after login/signup (e.g. back on /brand-onboarding).
   const returnTo = safeReturnTo(new URLSearchParams(window.location.search).get("returnTo"));
@@ -256,7 +248,7 @@ function initAuthForm() {
   // divs (not <form> elements) and get none of the native Enter-to-submit
   // behavior for free.
   if (submitBtn) {
-    [name, email, password, number].forEach((input) => {
+    [usernameInput, email, password, promoCode].forEach((input) => {
       if (!input) return;
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter") {
@@ -270,116 +262,49 @@ function initAuthForm() {
   if (submitBtn) {
     submitBtn.addEventListener("click", async () => {
       // console.log("Submit button clicked");
-      if (name != null) {
-        // ====== SIGNUP PAGE ======
-
-        // validation
-        if (name.value.length < 3) {
-          showAlert("name must be 3 letters long");
+      if (signupForm) {
+        const username = usernameInput.value.trim().replace(/^@/, "");
+        const usernameError = usernameErrorMessage(username);
+        if (usernameError) {
+          usernameFeedback(usernameError, "error");
+          usernameInput.focus();
           return;
         }
         if (!email.value.length) {
           showAlert("enter your email");
           return;
         }
-         if (password.value.length < 8) {
+        if (!pendingUser && password.value.length < 8) {
           showAlert("password should be 8 letters long");
           return;
         }
-        if (!number.value.length) {
-          showAlert("enter your phone number");
-          return;
-        }
-        // Accept formatted input like "+1 (682) 470-2126" or "(682) 470-2126" --
-        // strip everything but digits, then drop a leading "1" country code
-        // (only when it's followed by exactly 10 more digits, so a genuine
-        // 10-digit number is never mistaken for one with a country code).
-        const phoneDigits = number.value.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-        if (phoneDigits.length !== 10) {
-          showAlert("invalid number, please enter valid one");
-          return;
-        }
-         if (!tac.checked) {
-          showAlert("you must agree to our terms and conditions");
-          return;
-        }
-
-        // Show loader
+        usernameFeedback("Checking availability…", "checking");
+        submitBtn.disabled = true;
         showLoader(signupForm);
-        try{
-            // Create user with email and password
-            const userCredential  = await createUserWithEmailAndPassword(auth, email.value, password.value);
-          
-           const user = userCredential.user;
-          //  console.log("User created:", user.uid);
-
-           // Update user profile with display name
-           await updateProfile(user, { displayName: name.value });
-
-          //  console.log("User profile updated with name:", name.value);
-
-           const userData = {
-            "userId": user.uid,
-            "email": email.value,
-            "firstName": name.value,
-            "lastName": "",
-            "phoneNumber": phoneDigits,
-            "username": "",
-            "backgroundImage": "",
-            "profileImage": "",
-            "notification": noti.checked,
-            "tac": tac.checked,
-            // Captured as-entered, not validated against anything -- no promo
-            // code system exists yet. Just here for later attribution/discount
-            // use once one does.
-            "promoCode": promoCode?.value.trim() || "",
-            // Verified Seller badge (badge-verified-solid-shield.svg) lights up once
-            // both flip true. Nothing sets them yet -- capturing an actual email/phone
-            // verification is separate, not-yet-built work; this just gives the badge
-            // real fields to read instead of a dead flag.
-            "emailVerified": false,
-            "phoneVerified": false,
-            "accountInfo": {
-              "joinedDate": new Date()
-            },
-            "shipping": {
-              "address": "",
-              "address2": "",
-              "city": "",
-              "state": "",
-              "zipCode": "",
-              "country": "",
-              "phoneNumber": phoneDigits
-            },
-            // Defaults so the profile page has real fields to read instead of
-            // crashing on userData.stats.followers / userData.ratings.metrics.
-            "stats": {
-              "followers": 0,
-              "following": 0,
-              "rating": 0
-            },
-            "ratings": {
-              "metrics": {
-                "averageRating": 0,
-                "totalRatings": 0
-              },
-              "ratingCount": {}
-            }
-           }
-
-           // Proceed to submit form data to your server
-           await createUserDocument(user, {
-            createdAt: new Date(),
-            userId: user.uid,
-            name: name.value,
-            phoneNumber: phoneDigits,
-            tac: tac.checked,
-            notification: noti.checked,
-            email: email.value,
-            seller: false
+        try {
+          // Check before creating a Firebase account. The transaction below
+          // still decides ownership if someone else claims it in the meantime.
+          if (!pendingUser && !await usernameAvailable(username)) {
+            usernameFeedback(takenMessage, "error");
+            usernameInput.focus();
+            return;
+          }
+          if (!pendingUser) {
+            const credential = await createUserWithEmailAndPassword(auth, email.value, password.value);
+            pendingUser = credential.user;
+            sessionStorage.setItem("unfinishedSignup", pendingUser.uid);
+            // A retry must finish this same account, even after a network error.
+            email.readOnly = password.readOnly = true;
+          }
+          const user = pendingUser;
+          const code = promoCode?.value.trim() || "";
+          await saveIdentity(user, {
+            signup: true, username, promoCode: code, notification: noti.checked, tac: true
           });
-
-          await createUserProfile(user, userData);
+          sessionStorage.removeItem("unfinishedSignup");
+          await updateProfile(user, { displayName: username }).catch(error => {
+            console.error("Could not sync the display name", error);
+          });
 
           // Best-effort welcome email -- isolated from the signup try/catch
           // below so a Resend failure never surfaces as a signup error to a
@@ -398,13 +323,7 @@ function initAuthForm() {
             console.error("Error sending welcome email:", error);
           }
 
-          // Server-side validated redemption -- userData.promoCode above is
-          // just what the client typed/was pre-filled, unvalidated. This is
-          // the trusted step that actually checks it against the codes
-          // collection and grants the referral perks. Best-effort, same
-          // reasoning as the welcome email: a failure here shouldn't block
-          // account creation for a user whose account was created fine.
-          if (userData.promoCode) {
+          if (code) {
             try {
               const idToken = await user.getIdToken();
               await fetch("/promo-code/redeem", {
@@ -413,19 +332,21 @@ function initAuthForm() {
                   "Content-Type": "application/json",
                   Authorization: `Bearer ${idToken}`
                 },
-                body: JSON.stringify({ code: userData.promoCode })
+                body: JSON.stringify({ code })
               });
             } catch (error) {
               console.error("Error redeeming promo code:", error);
             }
           }
 
+          signupComplete = true;
+          usernameFeedback("Username saved", "available");
           showAlert("Account created successfully!", "success");
 
           sessionStorage.setItem("user", JSON.stringify({ 
             userId:user.uid,
             email: email.value,
-            name: name.value,
+            name: username,
             seller: false
         }));
           // Redirect to where they came from (home page by default)
@@ -433,12 +354,18 @@ function initAuthForm() {
             location.replace(returnTo);
 
           }, 2000);
-          // Signed up
-         
         } catch(error) {
+          if (error.code === "taken") {
+            usernameFeedback(takenMessage, "error");
+            usernameInput.focus();
+            return;
+          }
+          if (hint.dataset.state === "checking") usernameFeedback();
           console.error('Signup error:', error);
 
-          let errorMessage = "Something went wrong during signup.";
+          let errorMessage = pendingUser
+            ? "Could not finish signup. Please retry with this account."
+            : "Could not complete signup. Please try again.";
 
           switch (error.code) { 
             case 'auth/email-already-in-use':
@@ -458,6 +385,7 @@ function initAuthForm() {
           showAlert(errorMessage);
         } finally {
           hideLoader(signupForm);
+          submitBtn.disabled = signupComplete;
         }
 
       } else {
@@ -482,7 +410,8 @@ function initAuthForm() {
 
             const userData = await fetchUserProfile(user);
             if (!userData) {
-              showAlert("User profile not found. Please contact support.");
+              sessionStorage.setItem("unfinishedSignup", user.uid);
+              location.replace("/signup?returnTo=" + encodeURIComponent(returnTo));
               return;
             }
 

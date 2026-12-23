@@ -13,9 +13,10 @@
     <link rel="stylesheet" href="css/signup.css" />
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
     <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Grotesk:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/components/username.css" />
   </head>
   <body>
-    <main class="login-page-layout auth-page">
+    <main class="login-page-layout auth-page signup-page">
       <img src="images/loader.gif" class="loader" alt="" />
 
       <div class="alert-box">
@@ -32,8 +33,20 @@
         </div>
         <!-- .signup-form is the container auth.js puts the loader on -->
         <div class="signup-form login-fields">
-          <label for="name">Name</label>
-          <input type="text" autocomplete="name" id="name" placeholder="Your name" />
+          <label for="signup-username">Username</label>
+          <div class="username-field">
+            <span aria-hidden="true">@</span>
+            <input type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+              id="signup-username" placeholder="Choose a username" aria-describedby="username-hint" required />
+            <svg class="username-status" aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
+              <circle cx="10" cy="10" r="9" fill="currentColor" />
+              <g fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path class="available" d="M5.5 10l3 3 6-6" />
+                <path class="error" d="M7 7l6 6m0-6l-6 6" />
+              </g>
+            </svg>
+          </div>
+          <small id="username-hint" role="status" aria-live="polite">This is how other members will see you.</small>
           <label for="email">Email</label>
           <input type="email" autocomplete="email" autocapitalize="off" autocorrect="off" spellcheck="false" id="email" placeholder="you@example.com" />
           <label for="password">Password</label>
@@ -46,31 +59,20 @@
             />
             <button type="button" class="password-toggle" id="togglePassword" aria-pressed="false">Show</button>
           </div>
-          <label for="number">Phone number</label>
-          <input
-            type="tel"
-            autocomplete="tel"
-            id="number"
-            placeholder="(555) 555-5555"
-          />
-          <label for="promo-code">Promo code (optional)</label>
-          <input
-            type="text"
-            autocomplete="off"
-            id="promo-code"
-            placeholder="Enter a code"
-          />
-          <div class="auth-check">
-            <input type="checkbox" checked class="checkbox" id="terms-and-cond" />
-            <label for="terms-and-cond"
-              >I agree to the <a href="/terms">Terms and Conditions</a> and acknowledge the <a href="/privacy">Privacy Policy</a></label
-            >
-          </div>
-          <div class="auth-check">
+          <details class="signup-promo">
+            <summary><span aria-hidden="true"></span>Have a promo code?</summary>
+            <label for="promo-code">Promo code</label>
+            <input type="text" autocomplete="off" id="promo-code" placeholder="Enter a code" />
+          </details>
+          <label class="auth-check" for="notification">
             <input type="checkbox" class="checkbox" id="notification" />
-            <label for="notification">Email me about upcoming offers and events</label>
-          </div>
-          <button class="btn btn-primary btn-width-full" id="submitBtn">Create account</button>
+            <span>Email me about upcoming offers and events</span>
+          </label>
+          <button class="btn btn-primary btn-width-full" id="submitBtn" aria-describedby="signup-terms">Create account</button>
+          <p id="signup-terms">
+            By creating an account, you agree to our <a href="/terms">Terms and Conditions</a>
+            and acknowledge our <a href="/privacy">Privacy Policy</a>.
+          </p>
         </div>
       </div>
     </main>
