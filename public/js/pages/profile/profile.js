@@ -41,7 +41,7 @@ import { initReviews, loadReviewData } from "./reviews.js";
 
 
 // ---------------------------------------------------------------------------
-// Display-only profile header data (avatar, username, stats, join date)
+// Display-only profile header data (avatar, stats, join date)
 // ---------------------------------------------------------------------------
 
 function loadProfileDisplayData(userData) {
@@ -62,8 +62,6 @@ function loadProfileDisplayData(userData) {
   document.querySelector(".avatar-skeleton")?.classList.add("hidden");
 
   showAccountOwner(userData);
-
-  document.querySelector("#username").textContent = `@${userData.username}`;
 
   // Existing accounts predate `accountInfo`, so guard against it being
   // missing rather than throwing and aborting the rest of this function

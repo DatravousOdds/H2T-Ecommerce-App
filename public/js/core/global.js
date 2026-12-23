@@ -1,3 +1,4 @@
+import { usernameErrorMessage } from "./username.js";
 import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter } from '../api/firebase-client.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
@@ -561,6 +562,7 @@ function validateForm(formElement) {
       phoneError,
       "Phone number is required"
     );
+    isValid = false;
   }
   if (phoneNumber && !validatePhone(phoneNumber)) {
     setError(
@@ -571,17 +573,12 @@ function validateForm(formElement) {
     isValid = false;
   }
 
-  // Validate Username (only for personal information form)
-  if (
-    username === "" &&
-    formElement.querySelector("[name='profile-username']")
-  ) {
-    setError(
-      formElement.querySelector("[name='profile-username']"),
-      usernameError,
-      "Username is required"
-    );
-    isValid = false;
+  if (username !== undefined) {
+    const message = usernameErrorMessage(username);
+    if (message) {
+      setError(formElement.querySelector("[name='profile-username']"), usernameError, message);
+      isValid = false;
+    }
   }
 
   // Validate Country

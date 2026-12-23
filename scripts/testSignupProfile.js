@@ -27,6 +27,7 @@ async function test(browser) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const taxes = [];
+  let releaseLookup;
   const db = fakeDb();
   db.docs.set("userProfiles/other",{username:"AlreadyUsed"});
   const store = usernameStore(db);
@@ -40,6 +41,10 @@ async function test(browser) {
     if (pathname.endsWith("/ui-helpers.js")) {
       return js("export const notification={success(){}}, populateStatesForCountry=()=>{};");
     }
+    if (pathname === "/profile") {
+      const html = fs.readFileSync("public/account/profile.html", "utf8");
+      return route.fulfill({contentType:"text/html", body:html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,"")});
+    }
     if (pathname === "/sell") return route.fulfill({path:"public/seller/seller.html"});
     if (pathname === "/seller/promotion" || pathname === "/orders/update-shipping") return route.fulfill({json:{}});
     if (pathname === "/checkout") return route.fulfill({path:"public/checkout.html"});
@@ -48,6 +53,12 @@ async function test(browser) {
     if (pathname === "/tax/calculate") {
       taxes.push(route.request().postDataJSON());
       return route.fulfill({json:{tax:1,total:11}});
+    }
+    if (pathname === "/api/profile/username/available") {
+      assert.equal(route.request().headers().authorization,"Bearer demo");
+      const {username} = route.request().postDataJSON();
+      if (username === "delayed") await new Promise(resolve => { releaseLookup = resolve; });
+      return route.fulfill({json:{available:await store.available(username, token.uid)}});
     }
     if (pathname === "/api/username/available") {
       const {username} = route.request().postDataJSON();
@@ -184,6 +195,71 @@ async function test(browser) {
   await page.evaluate(()=>changeShipping({complete:false,value:{}}));
   assert(await page.isDisabled("#submit"));
 
+  await page.goto("https://local.test/profile?tab=profile");
+  await page.evaluate(async()=>{
+    const info = await import("/js/pages/profile/profile-info.js");
+    const auth = await import("/js/auth/auth.js");
+    const user = await auth.checkUserStatus();
+    info.initProfileInfo();
+    info.loadPersonalInfoData(user);
+    info.loadShippingInfoData(user);
+  });
+  assert.equal(await page.inputValue("#personal-fname"), "");
+  assert.equal(await page.inputValue("#personal-lname"), "");
+  assert.equal(await page.inputValue("#profile-username"), "jo.demo");
+  assert.equal(await page.textContent("#username"), "@jo.demo");
+  await page.setViewportSize({width:375,height:800});
+  await page.locator("#profile-data .edit-info-header").click();
+  for (const [handle,state,color] of [["JO.DEMO","available","rgb(21, 128, 61)"],["AlreadyUsed","error","rgb(185, 28, 28)"]]) {
+    await page.fill("#profile-username",handle);
+    assert.equal(await page.getAttribute("#usernameError","data-state"),"checking");
+    await page.waitForSelector(`#usernameError[data-state="${state}"]`);
+    assert(await page.isVisible(`#personalInformation .username-status .${state}`));
+    assert.equal(await page.locator("#profile-username").evaluate(el=>getComputedStyle(el).borderColor),color);
+    if (process.env.SIGNUP_PREVIEW) await page.locator("#profile-data").screenshot({path:`/private/tmp/profile-${state}.png`});
+  }
+  await page.fill("#profile-username","invalid name");
+  assert.equal(await page.getAttribute("#usernameError","data-state"),"error");
+  const lookup = page.waitForRequest("**/api/profile/username/available");
+  const response = page.waitForResponse("**/api/profile/username/available");
+  await page.fill("#profile-username","delayed");
+  await lookup;
+  await page.click("#cancel-personal-info");
+  releaseLookup();
+  await response;
+  assert.equal(await page.inputValue("#profile-username"),"jo.demo");
+  assert.equal(await page.textContent("#usernameError"),"");
+  assert(!await page.isVisible("#personalInformation .username-status"));
+  await page.setViewportSize({width:1280,height:800});
+  await page.evaluate(()=>{
+    document.querySelector("#profile-data .edit-info-header").click();
+    document.querySelector("#personal-fname").value="Jo";
+    document.querySelector("#personal-phoneNumber").value="4155550142";
+    document.querySelector("#personal-lname").value="Lee";
+    document.querySelector("#profile-username").value="ALREADYUSED";
+    document.querySelector("#save-personal-info").click();
+  });
+  await page.waitForFunction(()=>document.querySelector("#usernameError").textContent.includes("taken"));
+  assert(await page.isEnabled("#profile-username"));
+  assert.equal(await page.textContent("#username"), "@jo.demo");
+  await page.evaluate(()=>{
+    document.querySelector("#profile-username").value="jo.lee";
+    document.querySelector("#save-personal-info").click();
+  });
+  await page.waitForFunction(()=>document.querySelector("#username").textContent==="@jo.lee");
+  assert.equal(await page.textContent("#usernameError"), "");
+  assert.equal(await page.inputValue("#shipping-lname"), "Lee");
+  assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.profile_demo).lastName),"Lee");
+  await page.evaluate(async()=>{
+    const info = await import("/js/pages/profile/profile-info.js");
+    info.loadPersonalInfoData({firstName:"Jo"});
+  });
+  assert.equal(await page.inputValue("#personal-lname"), "");
+  assert.equal(await page.textContent("#username"), "My profile");
+  await page.evaluate(()=>{
+    sessionStorage.removeItem("profile_demo");
+    sessionStorage.userProfiles=JSON.stringify({userId:"demo",username:"jo.demo"});
+  });
   await page.goto("https://local.test/sell");
   await page.waitForSelector("#seller-contact");
   await page.selectOption("#category","men-sneakers");
@@ -208,7 +284,7 @@ async function test(browser) {
   assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.userProfiles).lastName),"De Leon");
   assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.profile_demo).shipping.phoneNumber),"4155550142");
   assert.deepEqual(errors, []);
-  console.log("Signup, checkout and listing checks passed");
+  console.log("Signup and profile checks passed");
 }
 
 chromium.launch().then(async browser => {

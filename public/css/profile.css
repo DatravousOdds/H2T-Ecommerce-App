@@ -7589,6 +7589,36 @@ a
   box-sizing: border-box;
 }
 
+#personalInformation .username-field {
+  position: relative;
+  max-width: 500px;
+  display: flex;
+  align-items: center;
+}
+
+#profile-username:not(:disabled) {
+  padding-right: 44px;
+}
+
+#personalInformation .username-status {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+#usernameError {
+  margin-top: 0;
+  font-size: 0.8125rem;
+  text-transform: none;
+}
+
+#usernameError:not(:empty) {
+  margin-bottom: 12px;
+}
+
+#usernameError[data-state="checking"], #usernameError[data-state=""] {
+  color: #5a5a5a;
+}
+
 .default-card {
   border: none;
   font-size: 16px;

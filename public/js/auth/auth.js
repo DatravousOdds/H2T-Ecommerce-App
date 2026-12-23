@@ -151,6 +151,13 @@ export function updateCachedUser(patch) {
     shipping: { ...cachedUser.shipping, ...patch.shipping }
   };
 
+  if ("firstName" in patch || "lastName" in patch || "username" in patch) {
+    const { username, firstName, lastName, displayName } = cachedUser;
+    document.dispatchEvent(new CustomEvent("profile-name-updated", {
+      detail: { username, firstName, lastName, displayName }
+    }));
+  }
+
   const cacheKey = `profile_${cachedUser.userId}`;
   if (sessionStorage.getItem(cacheKey)) {
     sessionStorage.setItem(cacheKey, JSON.stringify(cachedUser));
