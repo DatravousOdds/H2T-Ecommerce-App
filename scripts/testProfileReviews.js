@@ -54,8 +54,8 @@ async function test(browser) {
 
   await page.evaluate(() => updateRatings({ ratingCount: { 5: 1 } }));
   assert.equal(await page.textContent("#total-ratings"), "1 rating");
-  assert.equal(await page.textContent("#rating-count-5"), "1 review");
-  assert.equal(await page.textContent("#rating-count-1"), "0 reviews");
+  assert.equal(await page.textContent("#rating-count-5"), "1 rating");
+  assert.equal(await page.textContent("#rating-count-1"), "0 ratings");
   await page.evaluate(() => updateRatings({ ratingCount: { 4: 1, 5: 1 } }));
   assert.equal(await page.textContent("#current-rating"), "4.5");
   assert.equal(await summary.locator(".fa-star-half-stroke").count(), 1);
@@ -84,13 +84,18 @@ async function test(browser) {
   assert.deepEqual(await avatars.evaluateAll(images => images.map(img => img.getAttribute("src"))),
     ["/images/profilePic_test.jpg", "/images/default-avatar.svg", "/images/default-avatar.svg"]);
   for (const width of [1440, 390, 320]) {
-    await page.setViewportSize({ width, height: 1000 });
+    await page.setViewportSize({ width, height: 1220 });
     const panel = page.locator("#review-content");
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "Review overflow at " + width);
+    const bar = await panel.locator(".rating-bar").first().boundingBox();
+    const score = await panel.locator(".review-overall").first().boundingBox();
+    assert.ok(score.x - bar.x - bar.width <= 13, "Unexpected gap after rating bar at " + width);
+    assert.ok((await page.locator("#buyer-review-sort").boundingBox()).height >= (width < 768 ? 44 : 40));
+    assert.equal(await cards.first().locator(".rating-stars").evaluate(el => getComputedStyle(el).fontSize), "14px");
     if (preview && width !== 320) {
       await page.evaluate(() => document.fonts.ready);
       await panel.evaluate(el => el.scrollIntoView({block: "center", behavior: "instant"}));
-      await panel.screenshot({path: preview + "/buyer-reviews-" + width + ".png"});
+      await panel.screenshot({path: preview + "/updated-reviews-" + width + ".png"});
     }
   }
   await page.selectOption("#buyer-review-sort", "lowest");
@@ -106,6 +111,31 @@ async function test(browser) {
   reviews = [];
   await page.evaluate(() => updateRatings({ ratingCount: { 5: 1 } }));
   await page.locator("#buyer-reviews").waitFor({state: "hidden"});
+  await page.setViewportSize({ width: 390, height: 1100 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let fail;
+  const pending = new Promise(resolve => { fail = resolve; });
+  await page.route("**/api/profile/reviews", async route => {
+    await pending;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await page.evaluate(() => updateRatings({ ratingCount: {5: 10, 4: 1, 3: 1} }));
+  const loading = page.locator("#buyer-review-loading");
+  await loading.waitFor();
+  assert.equal(await loading.locator(".skeleton").first().evaluate(el => getComputedStyle(el).animationName), "none");
+  const panel = page.locator("#review-content");
+  if (preview) await panel.screenshot({path: preview + "/updated-reviews-loading.png"});
+  fail();
+  const retry = page.locator("#buyer-review-retry");
+  await retry.waitFor();
+  if (preview) await panel.screenshot({path: preview + "/updated-reviews-error.png"});
+  reviews = [{ username: "avery", rating: 5, comment: "Excellent! ".repeat(80), profileImage: "" }];
+  await retry.press("Enter");
+  await cards.first().waitFor();
+  assert.equal(await retry.isVisible(), false);
+  assert.equal(await loading.isVisible(), false);
+  assert.equal(await page.textContent("#buyer-review-status"), "");
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   console.log("Profile review checks passed");
 }
 

@@ -730,7 +730,7 @@
 
                 <section id="buyer-reviews" hidden aria-labelledby="buyer-reviews-title">
                   <div class="buyer-reviews-heading">
-                    <h3 id="buyer-reviews-title">Buyer reviews <span id="buyer-review-count"></span></h3>
+                    <h3 id="buyer-reviews-title">Written reviews <span id="buyer-review-count"></span></h3>
                     <select id="buyer-review-sort" aria-label="Sort buyer reviews">
                       <option value="newest">Newest first</option>
                       <option value="highest">Highest rated</option>
@@ -740,7 +740,14 @@
                   <div id="buyer-review-list"></div>
                   <button type="button" class="btn btn-secondary btn-width-full" id="buyer-review-toggle" aria-controls="buyer-review-list" hidden></button>
                 </section>
-                <p id="buyer-review-status" role="status" hidden></p>
+                <div id="buyer-review-loading" hidden aria-hidden="true">
+                  <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line long"></span></div>
+                  <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line medium"></span></div>
+                </div>
+                <div class="review-feedback">
+                  <span id="buyer-review-status" role="status"></span>
+                  <button type="button" class="btn btn-secondary" id="buyer-review-retry" hidden>Try again</button>
+                </div>
               </div>
             </div>
           </div>

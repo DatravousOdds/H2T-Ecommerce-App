@@ -41,7 +41,7 @@ function renderReviews({ ratings, stats } = {}) {
   scores.forEach((score, index) => {
     const count = counts[index];
     breakdown.querySelector(`#rating-count-${score}`).textContent =
-      `${count.toLocaleString()} ${count === 1 ? "review" : "reviews"}`;
+      `${count.toLocaleString()} ${count === 1 ? "rating" : "ratings"}`;
     breakdown.querySelector(`[data-rating="${score}"]`).style.width = `${count / total * 100}%`;
   });
 }
@@ -99,6 +99,8 @@ export function initReviews(userData) {
   const sort = document.querySelector("#buyer-review-sort");
   const toggle = document.querySelector("#buyer-review-toggle");
   const status = document.querySelector("#buyer-review-status");
+  const loading = document.querySelector("#buyer-review-loading");
+  const retry = document.querySelector("#buyer-review-retry");
   let reviews = [];
   let expanded = false;
   let lastRatings;
@@ -121,6 +123,11 @@ export function initReviews(userData) {
 
   async function refreshComments() {
     const id = ++requestId;
+    loading.hidden = reviews.length > 0;
+    status.textContent = reviews.length ? "Updating reviews…" : "Loading written reviews…";
+    retry.disabled = true;
+    retry.textContent = "Trying again…";
+    document.querySelector("#review-status").hidden = true;
     try {
       const token = await auth.currentUser.getIdToken();
       const response = await fetch("/api/profile/reviews", {
@@ -130,16 +137,24 @@ export function initReviews(userData) {
       const data = await response.json();
       if (id !== requestId) return;
       reviews = data.reviews;
-      status.hidden = true;
+      status.textContent = "";
+      retry.hidden = true;
       displayComments();
     } catch (error) {
       if (id !== requestId) return;
-      status.hidden = false;
-      status.textContent = "Unable to load buyer reviews. Please try again later.";
+      status.textContent = "Couldn’t load written reviews.";
+      retry.hidden = false;
       console.error(error);
+    } finally {
+      if (id === requestId) {
+        loading.hidden = true;
+        retry.disabled = false;
+        retry.textContent = "Try again";
+      }
     }
   }
 
+  retry.addEventListener("click", refreshComments);
   sort.addEventListener("change", displayComments);
   toggle.addEventListener("click", () => {
     expanded = !expanded;
