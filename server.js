@@ -1434,7 +1434,12 @@ async function loadShopPage(page, templatePath) {
     const [template, snapshot] = await Promise.all([
       file, active.where("listingType", "==", "release").limit(48).get(),
     ]);
-    return renderReleases(template, snapshot.docs);
+    return renderReleases(template, snapshot.docs, async () => {
+      // Only read new arrivals when the calendar has no dated releases.
+      const arrivals = await active.orderBy("createdAt", "desc").limit(8)
+        .select("productName", "listingType").get();
+      return arrivals.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    });
   }
   const [template, snapshot] = await Promise.all([
     file,

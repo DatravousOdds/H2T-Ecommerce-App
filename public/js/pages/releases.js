@@ -3,7 +3,7 @@ import { checkUserStatus } from '../auth/auth.js';
 import { loadProducts, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import { releasesProductTemplate, emptyReleases, isUpcoming, bySoonestFirst } from '../core/releaseCards.js';
+import { releasesProductTemplate, emptyReleases, calendarReleases, noMatchingReleases } from '../core/releaseCards.js';
 
 initCartDrawer();
 
@@ -45,9 +45,11 @@ document
 const currentUser = checkUserStatus();
 
 const state = {
-  lastVisible: null,
   filters: new Map(),
 };
+
+// Keep the server-provided new arrival links when refreshing an empty calendar.
+const betweenDrops = productsContainer.querySelector(".no-results-invite")?.outerHTML || emptyReleases();
 
 const displayProducts = (products, template) => {
   const productsContainer = document.getElementById("productsContainer");
@@ -56,7 +58,8 @@ const displayProducts = (products, template) => {
   // display
   if (products.length === 0) {
     // Reuses .chart-empty-state so this matches the price-history empty state on product.html.
-    productsContainer.innerHTML = emptyReleases;
+    const filtering = [...state.filters.keys()].some(key => key !== "sort");
+    productsContainer.innerHTML = filtering ? noMatchingReleases : betweenDrops;
     updateResultsCount(products.length);
     return;
   }
@@ -89,17 +92,14 @@ const renderReleaseSkeletons = (count = 12) => {
   `).join("");
 };
 
-// Only upcoming drops belong on the calendar -- once a release's date has
-// passed it's just a normal listing now (visible on the regular shop pages
-// via loadProducts()'s own releaseDate check), so it drops out of this view.
+// Keep the raw page for switching between upcoming and past dates. UI filters
+// must not change the Firestore cursor or query a nonexistent "type" field.
+const paging = { lastVisible: null, filters: new Map() };
 if (!productsContainer.childElementCount) renderReleaseSkeletons();
-let products = (await loadProducts("listingType", "release", state))
-  .filter(isUpcoming)
-  .sort(bySoonestFirst);
-displayProducts(products, releasesProductTemplate);
+const products = await loadProducts("listingType", "release", paging);
+let filteredProducts = calendarReleases(products);
+displayProducts(filteredProducts, releasesProductTemplate);
 updateLoadMoreVisibility();
-
-let filteredProducts = [...products];
 
 window.onclick = (event) => {
   if (!event.target.matches(".dropdown-btn")) {
@@ -153,7 +153,7 @@ filterDisplay.addEventListener('click', (e) => {
     appliedFilters.innerHTML = "";
     filterDisplay.classList.remove("active");
     state.filters = new Map();
-    displayProducts(products, releasesProductTemplate)
+    filterProducts(products, state.filters);
     
   }
 
@@ -254,16 +254,15 @@ const toggleDropdown = (container, icon) => {
 
 // shows the load more button only while Firestore has more pages left for the active category
 function updateLoadMoreVisibility() {
-  loadMoreBtn.style.display = state.hasMore ? "" : "none";
+  loadMoreBtn.style.display = paging.hasMore ? "" : "none";
 }
 
 loadMoreBtn.addEventListener("click", async () => {
   setButtonLoading(loadMoreBtn, true);
 
   try {
-    const newProducts = (await loadProducts("listingType", "release", state)).filter(isUpcoming);
-    products = [...products, ...newProducts].sort(bySoonestFirst);
-    filteredProducts = [...products];
+    const next = await loadProducts("listingType", "release", paging);
+    products.push(...next);
     filterProducts(products, state.filters);
   } catch (error) {
     console.error("Error loading more products:", error);
@@ -293,11 +292,10 @@ sortOption.forEach((link) => {
 
 
 const filterProducts = (products, filters) => {
-  if (!filters.size) return displayProducts(products, releasesProductTemplate)
-  const filtered = products.filter(product => {
+  const filtered = calendarReleases(products, filters.get("type")).filter(product => {
     const data = product.data();
     for (const [key, values] of filters) {
-      if (key === "sort") continue;
+      if (key === "sort" || key === "type") continue;
       if(!values.includes(data[key])) {
         return false;
       }

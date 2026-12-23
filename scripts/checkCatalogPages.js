@@ -30,8 +30,24 @@ const drop = (productName, offset) => ({
 
   const releases = template("releases");
   const past = drop("Old drop", -10000);
-  const none = await renderReleases(releases, [past, { data: () => ({}) }]);
-  assert(none.includes("0 results") && none.includes("No upcoming releases found"));
+  const { calendarReleases } = await import("../public/js/core/releaseCards.js");
+  const future = drop("Next drop", 100000);
+  const older = drop("Older drop", -50000);
+  const invalid = { data: () => ({}) };
+  assert.deepEqual(calendarReleases([past, future]), [future]);
+  assert.deepEqual(calendarReleases([past, future], ["past-releases"]), [past]);
+  assert.deepEqual(calendarReleases([past], ["upcoming-releases"]), []);
+  assert.deepEqual(calendarReleases([past, future], ["past-releases", "upcoming-releases"]), [future, past]);
+  const recent = await renderReleases(releases, [older, invalid, past], () => assert.fail("unneeded read"));
+  assert(recent.includes("Released") && recent.indexOf("Old drop") < recent.indexOf("Older drop"));
+  const none = await renderReleases(releases, [invalid], async () => [
+    { productName: "New <shoe> $&", id: "a b" },
+    { productName: "Hidden release", id: "other", listingType: "release" },
+  ]);
+  assert(none.includes("0 results") && none.includes("Between drops"));
+  assert(none.includes("New &lt;shoe&gt; $&amp;") && none.includes("product.html?id=a%20b"));
+  assert(!none.includes("Hidden release"));
+  assert((await renderReleases(releases, [])).includes("Shop new arrivals"));
   const calendar = await renderReleases(releases, [drop("Later", 200000), past, drop("First <script> $&", 100000)]);
   assert.match(calendar, /id="productsContainer">\s*<div class="pro pro-upcoming"/);
   assert(calendar.includes("2 results") && calendar.includes("First &lt;script&gt; $&amp;"));

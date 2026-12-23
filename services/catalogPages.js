@@ -15,16 +15,17 @@ async function renderBrands(template, names, published) {
   return html;
 }
 
-async function renderReleases(template, docs) {
-  const { releasesProductTemplate, emptyReleases, isUpcoming, bySoonestFirst } =
+async function renderReleases(template, docs, loadArrivals) {
+  const { releasesProductTemplate, emptyReleases, calendarReleases } =
     await import("../public/js/core/releaseCards.js");
-  const upcoming = docs.filter(isUpcoming).sort(bySoonestFirst);
-  const cards = upcoming.map(doc =>
+  const releases = calendarReleases(docs);
+  const cards = releases.map(doc =>
     `<div class="pro pro-upcoming">${releasesProductTemplate(doc.data())}</div>`
   ).join("");
+  const content = cards || emptyReleases(await loadArrivals?.());
   return template
-    .replace("<!-- release cards -->", () => cards || emptyReleases)
-    .replace('id="pageResults">', tag => tag + upcoming.length + (upcoming.length === 1 ? " result" : " results"));
+    .replace("<!-- release cards -->", () => content)
+    .replace('id="pageResults">', tag => tag + releases.length + (releases.length === 1 ? " result" : " results"));
 }
 
 module.exports = { renderBrands, renderReleases };
