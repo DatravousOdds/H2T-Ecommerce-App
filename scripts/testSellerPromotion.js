@@ -33,6 +33,7 @@ vm.runInNewContext([
   zeroFeeSnapshot: { getPromo: async id => ({
     exists: !!records.sellerPromos[id], data: () => records.sellerPromos[id]
   }) },
+  reserveWelcome: async (_db, _stripe, _token, code) => code === "valid",
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },
   isAuthenticationEligible: () => false,
@@ -105,5 +106,19 @@ async function request(path, body, uid = "buyer") {
   records.userProfiles.seller.sellerFeeWaiversRemaining = 0;
   now = Date.parse("2028-01-01T08:00:00Z");
   await check(17.50, 0);
+  // Welcome pricing supersedes referrals and survives another address edit.
+  records.userProfiles.buyer = { promoCodeValid: true, buyerDiscountRemaining: 5 };
+  await request("/create-checkout-session", { priceData: [item] });
+  const result = await request("/tax/calculate", { ...tax, welcomeCode: "valid" });
+  assert.equal(result.welcomeCents, 1250);
+  await request("/tax/calculate", tax);
+  const paidItem = JSON.parse(intent.metadata.item);
+  assert.equal(paidItem.listingPrice, 237.50);
+  assert.equal(paidItem.marketplaceFee, 16.63);
+  assert.equal(paidItem.sellerFee, 17.50);
+  assert.equal(intent.metadata.promo_discount_applied, "false");
+  assert.equal(intent.amount, 25513);
+  const payout = vm.runInNewContext(slice("function calculateSellerPayoutCents(", "\n}") + "\n}\ncalculateSellerPayoutCents");
+  assert.equal(payout({ subtotal: intent.amount / 100, item: paidItem }), 23250);
   console.log("Seller promotion listing and checkout checks passed.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

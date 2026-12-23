@@ -468,6 +468,35 @@
       <!-- end of Shop By Prices -->
     </main>
 
+    <div id="welcome-offer">
+      <template>
+        <link rel="stylesheet" href="/css/components/welcome.css">
+        <dialog aria-labelledby="heading">
+          <button class="close" aria-label="Close">×</button>
+          <div class="panel">
+            <div class="photo"></div>
+            <div class="copy">
+              <div class="tag">Hexxo welcome offer</div>
+              <h2 id="heading" tabindex="-1" autofocus><strong>5% OFF</strong>your first order</h2>
+              <form>
+                <p>Get your code by email, plus alerts when new sneakers and streetwear hit Hexxo.</p>
+                <input type="email" required placeholder="Email address" aria-label="Email address" autocomplete="email" maxlength="254">
+                <button class="submit">Get my 5% off</button>
+                <div role="alert"></div>
+                <small>First listing order only. Unsubscribe anytime.</small>
+                <button class="skip" type="button">No thanks</button>
+              </form>
+              <section hidden>
+                <p role="status">Check your inbox for your code. Use the same email at checkout to get 5% off.</p>
+                <button class="submit">Keep browsing</button>
+              </section>
+            </div>
+          </div>
+        </dialog>
+      </template>
+    </div>
+    <script type="module" src="/js/components/welcome.js"></script>
+
     <!-- newsletter -->
     <section id="newsletter" class="section-p1">
       <div class="newstext">

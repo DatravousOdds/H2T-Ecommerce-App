@@ -26,6 +26,10 @@ let currentUser = await checkUserStatus();
 let isAuthPayment = false;
 let isTaxReady = false;
 let taxRequestSeq = 0;
+let taxQueue = Promise.resolve();
+let shipping;
+let appliedCode;
+let paying = false;
 // Distinct from isAuthPayment above, which means "this checkout IS an
 // authentication-tier service fee purchase." This means "this listing
 // purchase qualifies for the buyer-authentication feature" -- set from
@@ -165,7 +169,9 @@ async function initializeCheckout() {
 };
 
 function handleShippingAddressChange(event) {
+    shipping = event.complete ? event.value : null;
     if (!event.complete) {
+        ++taxRequestSeq;
         isTaxReady = false;
         updateSubmitState();
         return;
@@ -192,58 +198,80 @@ function handleShippingAddressChange(event) {
 // amount onto the already-created PaymentIntent. requestId guards against a
 // slower, earlier calculation overwriting a newer one if the buyer edits
 // the address again before the first call resolves.
-async function calculateTax(address, name, phone) {
+// Serialize Stripe updates as well as ignoring stale UI responses.
+function calculateTax(address, name, phone, code = appliedCode) {
     const requestId = ++taxRequestSeq;
     isTaxReady = false;
     updateSubmitState();
 
-    try {
-        const response = await fetch("/tax/calculate", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${currentUser.idToken}`
-            },
-            body: JSON.stringify({ paymentIntentId, listingId, address, name, phone })
-        });
+    taxQueue = taxQueue.then(async () => {
+        try {
+            const response = await fetch("/tax/calculate", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${currentUser.idToken}`
+                },
+                body: JSON.stringify({ paymentIntentId, listingId, address, name, phone, welcomeCode: code })
+            });
 
-        const result = await response.json();
+            const result = await response.json();
 
-        if (requestId !== taxRequestSeq) return; // superseded by a newer address change
+            if (response.ok && result.welcomeCents && code) appliedCode = code;
+            if (requestId !== taxRequestSeq) return; // superseded by a newer address change
 
-        if (!response.ok) {
-            showMessage(result.message || "We couldn't calculate tax for that address. Please double-check it and try again.");
-            return;
+            if (!response.ok) {
+                if (code && response.status === 400 && !appliedCode) {
+                    document.querySelector('#welcome-error').textContent = result.message;
+                    calculateTax(address, name, phone);
+                    return;
+                }
+                showMessage(result.message || "We couldn't calculate tax for that address. Please double-check it and try again.");
+                return;
+            }
+
+            queryItem.salesTax = parseFloat(result.tax);
+            queryItem.price = parseFloat(result.total);
+
+            document.querySelector('#summary-tax').textContent = `$${result.tax}`;
+            document.querySelector('#summary-total').textContent = `$${result.total} USD`;
+
+            if (result.welcomeCents) {
+                document.querySelector('#welcome-form').hidden = true;
+                document.querySelector('#item-price').textContent = '$' + result.originalPrice.toFixed(2);
+                document.querySelector('#marketplace-fee').textContent = '$' + result.marketplaceFee;
+                document.querySelector('.promo-discount-line')?.remove();
+                const row = document.querySelector('#welcome-saving');
+                row.hidden = false;
+                row.querySelector('dt').textContent = '-$' + (result.welcomeCents / 100).toFixed(2);
+            }
+            const update = await elements.fetchUpdates();
+            if (update?.error) throw update.error;
+            if (requestId === taxRequestSeq) isTaxReady = true;
+        } catch (error) {
+            if (requestId !== taxRequestSeq) return;
+            console.error("Tax calculation failed:", error);
+            showMessage("We couldn't calculate tax for that address. Please double-check it and try again.");
+        } finally {
+            if (requestId === taxRequestSeq) updateSubmitState();
         }
-
-        queryItem.salesTax = parseFloat(result.tax);
-        queryItem.price = parseFloat(result.total);
-
-        document.querySelector('#summary-tax').textContent = `$${result.tax}`;
-        document.querySelector('#summary-total').textContent = `$${result.total} USD`;
-
-        isTaxReady = true;
-        await elements.fetchUpdates();
-    } catch (error) {
-        if (requestId !== taxRequestSeq) return;
-        console.error("Tax calculation failed:", error);
-        showMessage("We couldn't calculate tax for that address. Please double-check it and try again.");
-    } finally {
-        if (requestId === taxRequestSeq) updateSubmitState();
-    }
+    });
 }
 
 function updateSubmitState() {
     const submitBtn = document.querySelector('#submit');
     const buttonText = document.querySelector('#button-text');
     if (!submitBtn) return;
-    submitBtn.disabled = !isTaxReady;
+    submitBtn.disabled = !isTaxReady || paying;
+    const apply = document.querySelector('#welcome-form button');
+    if (apply) apply.disabled = !isTaxReady || paying;
     if (buttonText) buttonText.textContent = isTaxReady ? "Pay now" : "Enter shipping address to continue";
 }
 
 async function handleSubmit(e) {
     e.preventDefault()
 
+    if (paying) return;
     if (!isTaxReady) {
         showMessage("Please enter a valid shipping address before continuing.");
         return;
@@ -430,7 +458,10 @@ function displayOrderSummary(data, isAuthPayment = false) {
         : `
             <div class="line-item-container">
               <dd>Item Price:</dd>
-              <dt>$${data.price.toFixed(2)}</dt>
+              <dt id="item-price">$${data.originalPrice.toFixed(2)}</dt>
+            </div>
+            <div id="welcome-saving" class="line-item-container" hidden>
+              <dd>Welcome discount (5%)</dd><dt></dt>
             </div>
             ${data.promoDiscountApplied ? `
             <div class="line-item-container promo-discount-line">
@@ -444,7 +475,7 @@ function displayOrderSummary(data, isAuthPayment = false) {
             </div>
             <div class="line-item-container">
               <dd>Marketplace fee:</dd>
-              <dt>$${data.marketplaceFee}</dt>
+              <dt id="marketplace-fee">$${data.marketplaceFee}</dt>
             </div>
             <div class="line-item-container">
               <dd>Sales Tax:</dd>
@@ -478,6 +509,17 @@ function displayOrderSummary(data, isAuthPayment = false) {
     checkoutBox.innerHTML = `
         <h3>Order Summary</h3>
         ${lineItemsHTML}
+        ${isAuthPayment ? '' : `
+            <form id="welcome-form">
+              <label for="welcome-code">Welcome code</label>
+              <div>
+                <input id="welcome-code" required maxlength="16" autocomplete="off" placeholder="Enter your code">
+                <button type="submit" disabled>Apply</button>
+              </div>
+              <small>Enter shipping details first. Use your signup email.${data.promoDiscountApplied ? ' Replaces your current discount.' : ''}</small>
+              <div id="welcome-error" role="alert"></div>
+            </form>
+        `}
         ${authenticationBadgeHTML}
             <hr>
             <div class="line-item-container">
@@ -502,6 +544,13 @@ function displayOrderSummary(data, isAuthPayment = false) {
     // or immediately for auth payments which skip tax entirely) rather than
     // the disabled attribute alone -- see handleSubmit's guard and
     // updateSubmitState().
+    document.querySelector('#welcome-form')?.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!shipping || !isTaxReady || paying) return;
+        document.querySelector('#welcome-error').textContent = '';
+        const code = document.querySelector('#welcome-code').value.trim();
+        if (code) calculateTax(shipping.address, shipping.name, shipping.phone, code);
+    });
     document.querySelector('#submit').addEventListener('click', handleSubmit);
     updateSubmitState();
 }
@@ -593,13 +642,15 @@ async function updateOrderShipping(shippingFrom) {
 }
 
 function setLoading(isLoading) {
+    paying = isLoading;
+    updateSubmitState();
     if (isLoading) {
       // Disable the button and show a spinner
       document.querySelector("#submit").disabled = true;
       document.querySelector("#spinner").classList.remove("hidden");
       document.querySelector("#button-text").classList.add("hidden");
     } else {
-      document.querySelector("#submit").disabled = false;
+
       document.querySelector("#spinner").classList.add("hidden");
       document.querySelector("#button-text").classList.remove("hidden");
     }

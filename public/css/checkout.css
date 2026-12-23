@@ -450,3 +450,11 @@ p {
     }
 
 }
+#welcome-form { margin: 16px 0; font-size: 14px; }
+#welcome-form > div:first-of-type { display: flex; gap: 8px; margin: 6px 0; }
+#welcome-code { min-width: 0; flex: 1; padding: 10px; border: 1px solid #aaa; border-radius: 6px; }
+#welcome-form button { background: #111; color: white; padding: 10px 16px; border: none; border-radius: 6px; cursor: pointer; }
+#welcome-form button:disabled { opacity: .5; cursor: default; }
+#welcome-error { color: #b00; }
+#welcome-saving { color: #167041; }
+#welcome-form[hidden], #welcome-saving[hidden] { display: none; }

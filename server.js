@@ -597,6 +597,10 @@ async function handleShipstationTrackingUpdate(orderRef, labelId, data) {
 }
 
 app.use(express.json());
+const { signupHandler, preferenceHandler, reserveWelcome } = require("./services/welcomeOffer");
+app.post("/api/welcome", signupHandler(db, resendClient));
+app.get("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
+app.post("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here
 // -- server-side, the first time ACCOUNT_CREATED fires for a uid -- rather
@@ -2925,7 +2929,8 @@ function calculateSellerPayoutCents(order) {
   const sellerFeeCents = toCents(order.item?.sellerFee ?? order.item?.marketplaceFee);
 
   const listingPriceCents = subtotalCents - shippingCents - salesTaxCents - marketplaceFeeCents;
-  return listingPriceCents - sellerFeeCents;
+  // Hexxo funds the welcome credit, so it never reduces the seller's proceeds.
+  return listingPriceCents + (order.item?.welcomeCents || 0) - sellerFeeCents;
 }
 
 // Reads a seller's outstanding debts (e.g. return-shipping costs charged
@@ -4464,6 +4469,7 @@ function listingPaymentMetadata(item, pricing, salesTax) {
       marketplaceFee: Number(pricing.marketplaceFee.toFixed(2)),
       sellerFee: Number(pricing.sellerFee.toFixed(2)),
       listingPrice: Number(pricing.listingPrice.toFixed(2)),
+      ...(pricing.welcomeCents ? { welcomeCents: pricing.welcomeCents } : {}),
       originalPrice: pricing.originalPrice,
       promoDiscountApplied: pricing.promoDiscountApplied
     }),
@@ -4473,19 +4479,23 @@ function listingPaymentMetadata(item, pricing, salesTax) {
   };
 }
 
-async function computePromoPricing(listing, buyerId) {
+async function computePromoPricing(listing, buyerId, welcome = false) {
   const [{ codeWaiver: promoFeeWaived, remainingCents }, buyerProfileSnap] = await Promise.all([
     getSellerPromotion(listing.userId),
     db.collection('userProfiles').doc(buyerId).get()
   ]);
   const buyerProfile = buyerProfileSnap.exists ? buyerProfileSnap.data() : null;
-  const promoDiscountApplied = !!(buyerProfile?.promoCodeValid && buyerProfile.buyerDiscountRemaining > 0);
+  const promoDiscountApplied = !welcome && !!(buyerProfile?.promoCodeValid && buyerProfile.buyerDiscountRemaining > 0);
 
   const listingPrice = promoDiscountApplied
     ? listing.listingPrice * (1 - PROMO_BUYER_DISCOUNT_RATE)
     : listing.listingPrice;
 
-  const marketplaceFee = promoFeeWaived ? 0 : MARKETPLACE_FEE_RATE * listingPrice;
+  const welcomeCents = welcome ? Math.round(Math.round(listingPrice * 100) * 0.05) : 0;
+  const buyerPrice = welcome ? (Math.round(listingPrice * 100) - welcomeCents) / 100 : listingPrice;
+  const marketplaceFee = promoFeeWaived ? 0 : welcome
+    ? Math.round(buyerPrice * 100 * MARKETPLACE_FEE_RATE) / 100
+    : MARKETPLACE_FEE_RATE * listingPrice;
   // Legacy codes waive both sides. The 2027 allowance only covers seller fees.
   // The webhook allocates against the two-decimal price stored in metadata.
   const priceCents = Math.round(Number(listingPrice.toFixed(2)) * 100);
@@ -4493,9 +4503,9 @@ async function computePromoPricing(listing, buyerId) {
   // Match the payment transaction's cent rounding on partial waivers.
   const sellerFee = zeroFee2027WaivedCents > 0
     ? Math.round((priceCents - zeroFee2027WaivedCents) * MARKETPLACE_FEE_RATE) / 100
-    : marketplaceFee;
+    : welcome && !promoFeeWaived ? Math.round(priceCents * MARKETPLACE_FEE_RATE) / 100 : marketplaceFee;
 
-  return { listingPrice, originalPrice: listing.listingPrice, marketplaceFee, sellerFee,
+  return { listingPrice: buyerPrice, welcomeCents, originalPrice: listing.listingPrice, marketplaceFee, sellerFee,
     zeroFee2027WaivedCents, promoFeeWaived, promoDiscountApplied };
 }
 
@@ -4608,7 +4618,16 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
     if (paymentIntent.metadata.listing_id !== listingId || paymentIntent.metadata.seller_id !== listing.userId) {
       return res.status(400).json({ success: false, message: "Payment does not match listing" });
     }
-    const pricing = await computePromoPricing(listing, req.token.uid);
+    const currentItem = JSON.parse(paymentIntent.metadata.item);
+    const code = req.body.welcomeCode;
+    if (code && !currentItem.welcomeCents) {
+      const reserved = await reserveWelcome(db, stripe, req.token, code, paymentIntent.id);
+      if (!reserved) return res.status(400).json({
+        message: "Check the welcome code and account email. Only first orders qualify."
+      });
+    }
+    // Only a server-written Stripe quote or a successful reservation can grant this.
+    const pricing = await computePromoPricing(listing, req.token.uid, !!(currentItem.welcomeCents || code));
     const { listingPrice, marketplaceFee } = pricing;
 
     // Same reasoning as /order-summary -- the buyer never pays the courier
@@ -4641,7 +4660,6 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
     const tax = calculation.tax_amount_exclusive / 100;
     const total = parseFloat((marketplaceFee + delivery + tax + listingPrice).toFixed(2));
 
-    const currentItem = JSON.parse(paymentIntent.metadata.item);
     // name/phone are carried alongside the address fields here (rather than
     // as separate metadata keys) since buildOrderDataFromPaymentIntent just
     // JSON.parses this whole blob into buyerShippingAddress -- that's what
@@ -4659,6 +4677,9 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
       success: true,
       tax: tax.toFixed(2),
       total: total.toFixed(2),
+      welcomeCents: pricing.welcomeCents,
+      originalPrice: pricing.originalPrice,
+      marketplaceFee: marketplaceFee.toFixed(2),
       calculationId: calculation.id
     });
 
@@ -5737,6 +5758,9 @@ async function handlePaymentIntentSucceeded(paymentData){
         return null;
       }
 
+      // A declined payment can leave a pending order before the buyer adds a code.
+      const paid = buildOrderDataFromPaymentIntent(paymentData);
+      if (paid.item.welcomeCents) Object.assign(data, paid);
       let allocatedCents = 0;
       let promoRef;
       if (zeroFee2027WaivedCents > 0) {
@@ -5751,7 +5775,7 @@ async function handlePaymentIntentSucceeded(paymentData){
         }
         allocatedCents = Math.min(zeroFee2027WaivedCents, Math.max(0, capCents - waivedSalesCents));
         const quotedItem = JSON.parse(paymentData.metadata.item);
-        const priceCents = Math.round(Number(quotedItem.listingPrice) * 100);
+        const priceCents = Math.round(Number(quotedItem.listingPrice) * 100) + (quotedItem.welcomeCents || 0);
         if (!Number.isSafeInteger(priceCents) || priceCents < zeroFee2027WaivedCents) {
           throw new Error('Invalid promo sale amount');
         }
@@ -5762,6 +5786,7 @@ async function handlePaymentIntentSucceeded(paymentData){
       const appliedWaiver = codeFeeWaived || allocatedCents > 0;
       const orderRef = orderDoc ? orderDoc.ref : db.collection('orders').doc();
       const paymentFields = {
+        ...(paid.item.welcomeCents ? paid : {}),
         status: paymentData.status,
         fulfillmentStatus: 'processing',
         promoFeeWaived: appliedWaiver,
