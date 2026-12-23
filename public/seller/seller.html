@@ -381,20 +381,22 @@
             </div>
         </div> 
 
-        <div class="courier-rates-modal" id="courierRatesModal">
+        <div class="courier-rates-modal" id="courierRatesModal" role="dialog" aria-modal="true" aria-labelledby="courierTitle" tabindex="-1">
                 <div class="m-header">
-                    <h5>Select a carrier</h5>
-                    <div class="modal-exit" id="courierExitBtn">
-                        <i class="fa-solid fa-xmark"></i>
-                    </div>  
+                    <div class="title">
+                        <h5 id="courierTitle">Choose a shipping label</h5>
+                        <p>The label cost comes out of your payout after your item sells.</p>
+                    </div>
+                    <button type="button" class="modal-exit" id="courierExitBtn" aria-label="Close">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
                 </div>
 
-                <div class="carrier-panel" id="carrierPanel">
+                <div class="carrier-panel" id="carrierPanel" aria-live="polite">
                     <div class="carrier-rows-wrapper">
                         <!-- Dynamically -->
                     </div>
                 </div>
-                <p class="errorText" id="error-carrierPanel"></p>
 
                 <div class="m-footer">
                     <button type="button" class="btn" id="courierBackBtn">Back</button>
