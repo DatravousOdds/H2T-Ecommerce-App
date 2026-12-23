@@ -37,12 +37,17 @@ async function test() {
       return refs.reverse();
     }
   };
-  const reviews = await getProfileReviews(db, "seller");
+  const { reviews, ratingCount } = await getProfileReviews(db, "seller");
+  assert.deepEqual(ratingCount, {5: 3});
   assert.deepEqual(filters, [["sellerId","==","seller"], ["deliveryConfirmationStatus","==","approved"]]);
   assert.deepEqual(reviews, [
     {username:"Buyer", profileImage:"", comment:"Great", rating:5, createdAt:20},
     {username:"maya", profileImage:"https://example.com/a.jpg", comment:"Great", rating:5, createdAt:10}
   ]);
+  const original = data.deliveryConfirmations;
+  data.deliveryConfirmations = {blank: {...approved, comment: null, rating: 4}};
+  assert.deepEqual(await getProfileReviews(db, "seller"), {reviews: [], ratingCount: {4: 1}});
+  data.deliveryConfirmations = original;
   // Include repeated buyers and a partial final batch. Results must still
   // be globally ordered even when getAll returns documents out of order.
   for (let i = 0; i < 1000; i++) {
@@ -52,8 +57,8 @@ async function test() {
   }
   batches.length = 0;
   const large = await getProfileReviews(db, "seller");
-  assert.equal(large.length, 1002);
-  assert.equal(large[0].createdAt, 1099);
+  assert.equal(large.reviews.length, 1002);
+  assert.equal(large.reviews[0].createdAt, 1099);
   assert.ok(batches.every(size => size > 0 && size <= 200), JSON.stringify(batches));
   assert.equal(batches.reduce((a, b) => a + b, 0), 1008 + 452);
 

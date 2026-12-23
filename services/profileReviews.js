@@ -18,7 +18,8 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
     .where("deliveryConfirmationStatus", "==", "approved")
     .select("buyerId").get();
   if (disconnected()) return null;
-  if (orders.empty) return [];
+  const ratingCount = {};
+  if (orders.empty) return { reviews: [], ratingCount };
 
   const buyers = new Map(orders.docs.map(order => [order.id, order.data().buyerId]));
   const confirmations = readBatches(db, db.collection("deliveryConfirmations"), [...buyers.keys()],
@@ -30,11 +31,12 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
     if (review?.status !== "approved" || review.buyerId !== buyers.get(snapshot.id)) continue;
     if (typeof review.buyerId !== "string" || !review.buyerId || review.buyerId.includes("/")) continue;
     if (!Number.isInteger(review.rating) || review.rating < 1 || review.rating > 5) continue;
+    ratingCount[review.rating] = (ratingCount[review.rating] || 0) + 1;
     if (typeof review.comment !== "string" || !review.comment.trim()) continue;
     written.push(review);
   }
   if (disconnected()) return null;
-  if (!written.length) return [];
+  if (!written.length) return { reviews: [], ratingCount };
 
   const ids = new Set(written.map(review => review.buyerId));
   const profiles = readBatches(db, db.collection("userProfiles"), [...ids],
@@ -42,7 +44,7 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
   const authors = new Map();
   for await (const profile of profiles) authors.set(profile.id, profile.data());
   if (disconnected()) return null;
-  return written.map(review => {
+  const reviews = written.map(review => {
     const author = authors.get(review.buyerId);
     return {
       username: typeof author?.username === "string" && author.username.trim() || "Buyer",
@@ -52,6 +54,7 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
       createdAt: review.createdAt?.toMillis?.() ?? null
     };
   }).sort((a, b) => b.createdAt - a.createdAt);
+  return { reviews, ratingCount };
 }
 
 module.exports = { getProfileReviews };

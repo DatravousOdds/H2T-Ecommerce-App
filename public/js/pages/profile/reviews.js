@@ -4,18 +4,28 @@ import { auth, db, doc, onAuthStateChanged, onSnapshot } from "../../api/firebas
 
 const scores = [1, 2, 3, 4, 5];
 
-function renderReviews({ ratings, stats } = {}) {
-  // Older profiles can have inconsistent totals and rounded averages.
-  // Use the distribution for both whenever it is available.
+function distribution(buckets) {
   const counts = scores.map(score => {
-    const count = Number(ratings?.ratingCount?.[score]);
+    const count = Number(buckets?.[score]);
     return Number.isSafeInteger(count) && count > 0 ? count : 0;
   });
-  const counted = counts.reduce((sum, count) => sum + count, 0);
-  const total = counted || Number(ratings?.metrics?.totalRatings);
-  const average = counted
-    ? counts.reduce((sum, count, index) => sum + count * scores[index], 0) / counted
-    : Number(ratings?.metrics?.averageRating ?? stats?.rating);
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const points = counts.reduce((sum, count, index) => sum + count * scores[index], 0);
+  return { counts, total, average: total ? points / total : 0 };
+}
+
+function renderReviews({ ratings, stats } = {}, approvedCounts) {
+  // The two distributions overlap. Never add them together.
+  const profile = distribution(ratings?.ratingCount);
+  const approved = distribution(approvedCounts);
+  const best = approved.total >= profile.total ? approved : profile;
+  const historicalTotal = Number(ratings?.metrics?.totalRatings);
+  const historicalAverage = Number(ratings?.metrics?.averageRating ?? stats?.rating);
+  const useHistory = Number.isSafeInteger(historicalTotal) && historicalTotal > best.total
+    && historicalAverage >= 1 && historicalAverage <= 5;
+  const { counts } = best;
+  const total = useHistory ? historicalTotal : best.total;
+  const average = useHistory ? historicalAverage : best.average;
 
   const hasReviews = Number.isSafeInteger(total) && total > 0 && average >= 1 && average <= 5;
   const status = document.querySelector("#review-status");
@@ -36,8 +46,8 @@ function renderReviews({ ratings, stats } = {}) {
 
   // Profiles with only summary metrics have no known breakdown.
   const breakdown = document.querySelector("#review-content .rating-breakdown");
-  breakdown.hidden = !counted;
-  if (!counted) return;
+  breakdown.hidden = useHistory;
+  if (useHistory) return;
   scores.forEach((score, index) => {
     const count = counts[index];
     breakdown.querySelector(`#rating-count-${score}`).textContent =
@@ -107,7 +117,7 @@ async function loadComments(seller, signal) {
   if (!response.ok) throw new Error("Review request failed");
   const data = await response.json();
   if (!Array.isArray(data?.reviews)) throw new Error("Invalid review response");
-  return data.reviews;
+  return data;
 }
 
 export function initReviews(userData) {
@@ -122,6 +132,7 @@ export function initReviews(userData) {
   const retryLabel = retry.querySelector("span");
   let reviews = [];
   let expanded = false;
+  let currentProfile = userData;
   let lastRatings = JSON.stringify(userData.ratings ?? {});
   let activeRequest;
 
@@ -158,7 +169,8 @@ export function initReviews(userData) {
       });
       const next = await Promise.race([loadComments(seller, request.signal), aborted]);
       if (activeRequest !== request) return;
-      reviews = next;
+      reviews = next.reviews;
+      renderReviews(currentProfile, next.ratingCount);
       status.textContent = "";
       failure.hidden = true;
       displayComments();
@@ -200,6 +212,7 @@ export function initReviews(userData) {
       const key = JSON.stringify(profile?.ratings ?? {});
       if (key === lastRatings) return;
       lastRatings = key;
+      currentProfile = profile;
       renderReviews(profile);
       refreshComments();
     }, error => {

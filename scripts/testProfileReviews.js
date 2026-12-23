@@ -7,6 +7,7 @@ async function test(browser) {
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
   const html = fs.readFileSync("public/account/profile.html", "utf8");
   let reviews = [];
+  let ratingCount = {};
   let requests = 0;
   const preview = process.env.REVIEW_PREVIEW;
   await page.route("**/*", route => {
@@ -14,7 +15,7 @@ async function test(browser) {
     if (pathname === "/api/profile/reviews") {
       requests++;
       assert.equal(route.request().headers().authorization, "Bearer test");
-      return route.fulfill({ json: {reviews} });
+      return route.fulfill({ json: {reviews, ratingCount} });
     }
     if (preview && /^https:\/\/(cdnjs.cloudflare.com|fonts.googleapis.com|fonts.gstatic.com|rsms.me)\//.test(route.request().url())) return route.continue();
     if (pathname === "/profile") return route.fulfill({
@@ -84,8 +85,31 @@ async function test(browser) {
   await page.evaluate(() => updateRatings({ metrics: { totalRatings: 2, averageRating: 3 } }));
   assert.equal(await page.textContent("#average-rating"), "3.0");
   assert.equal(await summary.locator(".rating-breakdown").evaluate(el => el.hidden), true);
+  // A new star bucket can cover fewer orders than the historical summary.
+  await page.evaluate(() => updateRatings({
+    metrics: {totalRatings: 3, averageRating: 3.7}, ratingCount: {5: 1}
+  }));
+  assert.equal(await page.textContent("#total-ratings"), "3 ratings");
+  assert.equal(await page.textContent("#average-rating"), "3.7");
+  assert.equal(await summary.locator(".rating-breakdown").isVisible(), false);
+
+  // Delivery approval can succeed without a corresponding profile update.
+  ratingCount = {4: 1};
   await page.evaluate(() => updateRatings({ ratingCount: {} }));
-  assert.equal(await summary.evaluate(el => el.hidden), true);
+  await page.waitForFunction(() => document.querySelector("#total-ratings").textContent === "1 rating");
+  assert.equal(await summary.isVisible(), true);
+  assert.equal(await page.textContent("#average-rating"), "4.0");
+  reviews = [{username: "Buyer", rating: 5, comment: "Great", profileImage: ""}];
+  ratingCount = {4: 1, 5: 1};
+  await page.evaluate(() => updateRatings({ratingCount: {4: 1}}));
+  await page.locator(".buyer-review").first().waitFor();
+  assert.equal(await page.textContent("#current-rating"), "4.5");
+  assert.equal(await page.textContent("#total-ratings"), "2 ratings");
+  ratingCount = {};
+  reviews = [];
+  await page.evaluate(() => updateRatings({ ratingCount: {} }));
+  await page.locator("#review-status").waitFor();
+  assert.equal(await summary.isVisible(), false);
   reviews = [
     ["maya.k", 5, "The jacket looks exactly like the photos. Even the original tags were still attached.", "/images/profilePic_test.jpg"],
     ["jayden_23", 4, "Took a couple of days to ship, but the seller kept me updated. Sneakers arrived double boxed and in great shape.", ""],
