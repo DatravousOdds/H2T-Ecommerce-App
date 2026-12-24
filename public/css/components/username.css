@@ -1,0 +1,44 @@
+.username-field[data-state="available"] {
+  --handle-color: #15803d;
+}
+
+.username-field[data-state="error"] {
+  --handle-color: #b91c1c;
+}
+
+.username-field:is([data-state="available"], [data-state="error"]) :is(#signup-username, #profile-username) {
+  /* Profile inputs use an important border in forms.css. */
+  border-color: var(--handle-color) !important;
+  outline-color: var(--handle-color);
+  outline-offset: -2px;
+}
+
+.username-status {
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  pointer-events: none;
+  color: var(--handle-color);
+  visibility: hidden;
+}
+
+.username-status path {
+  display: none;
+}
+
+.username-field:is([data-state="available"], [data-state="error"]) .username-status {
+  visibility: visible;
+}
+
+.username-field[data-state="available"] .available,
+.username-field[data-state="error"] .error {
+  display: block;
+}
+
+:is(#username-hint, #usernameError)[data-state="error"] {
+  color: #b91c1c;
+}
+
+:is(#username-hint, #usernameError)[data-state="available"] {
+  color: #166534;
+}

@@ -609,6 +609,7 @@ async function handleShipstationTrackingUpdate(orderRef, labelId, data) {
 }
 
 app.use(express.json());
+require("./services/usernames").registerUsernameRoutes(app, db, verifyAuth);
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here
 // -- server-side, the first time ACCOUNT_CREATED fires for a uid -- rather
@@ -815,7 +816,7 @@ app.get('/api/brand-onboarding/me', verifyAuth, async (req, res) => {
       db.collection('upcomingBrands').doc(req.token.uid).get(),
       db.collection('userProfiles').doc(req.token.uid).get(),
     ]);
-    // New accounts start with an empty username, and applying requires one.
+    // Older accounts may still need to choose a username before applying.
     // Reported here so the page can ask before the owner fills in the form.
     const hasUsername = Boolean(profileSnap.data()?.username);
     if (!snap.exists) return res.json({ success: true, hasUsername, application: null });
@@ -4651,7 +4652,11 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
 // /create-checkout-session already made, so the mounted Payment Element can
 // pick it up via elements.fetchUpdates() before the buyer submits payment.
 app.post("/tax/calculate", verifyAuth, async (req, res) => {
-  const { paymentIntentId, listingId, address, name, phone } = req.body;
+  const { paymentIntentId, listingId, address, firstName, lastName, phone } = req.body;
+  if (![firstName, lastName, phone].every(value => typeof value === "string" && value.trim())) {
+    return res.status(400).json({ success: false, message: "Enter a first name, last name and phone number for delivery." });
+  }
+  const name = [firstName.trim(), lastName.trim()].join(" ");
 
   if (!paymentIntentId || !listingId || !address) {
     return res.status(400).json({ success: false, message: "paymentIntentId, listingId, and address are required" });

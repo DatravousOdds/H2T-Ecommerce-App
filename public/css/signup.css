@@ -64,42 +64,6 @@ input[type="email"] {
   display: block;
 }
 
-/* checkbox styles */
-
-.checkbox {
-  -webkit-appearance: none;
-  position: relative;
-  width: 15px;
-  height: 15px;
-  border-radius: 2px;
-  background: #fff;
-  border: 1px solid #383838;
-  cursor: pointer;
-}
-
-.checkbox:checked {
-  background: red;
-}
-
-.checkbox::after {
-  content: "";
-  position: absolute;
-  top: 60%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 80%;
-  height: 100%;
-  pointer-events: none;
-  background-image: url(../images/check.png);
-  background-size: contain;
-  background-repeat: no-repeat;
-  display: none;
-}
-
-.checkbox:checked::after {
-  display: block;
-}
-
 label {
   text-transform: capitalize;
   display: inline-block;
@@ -204,42 +168,6 @@ label a {
     display: block;
   }
 
-  /* checkbox styles */
-
-  .checkbox {
-    -webkit-appearance: none;
-    position: relative;
-    width: 15px;
-    height: 15px;
-    border-radius: 2px;
-    background: #fff;
-    border: 1px solid #3838381f;
-    cursor: pointer;
-  }
-
-  .checkbox:checked {
-    background: red;
-  }
-
-  .checkbox::after {
-    content: "";
-    position: absolute;
-    top: 60%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 80%;
-    height: 100%;
-    pointer-events: none;
-    background-image: url(../images/check.png);
-    background-size: contain;
-    background-repeat: no-repeat;
-    display: none;
-  }
-
-  .checkbox:checked::after {
-    display: block;
-  }
-
   label {
     text-transform: capitalize;
     display: inline-block;
@@ -297,5 +225,179 @@ label a {
     text-align: center;
     line-height: 30px;
     font-weight: 500;
+  }
+}
+
+.signup-page .username-field {
+  position: relative;
+}
+
+.username-field > span {
+  position: absolute;
+  left: 14px;
+  top: 24px;
+  transform: translateY(-50%);
+  color: #5a5a5a;
+  font-size: 1rem;
+  pointer-events: none;
+}
+
+.signup-page #signup-username {
+  padding: 0 44px 0 36px;
+}
+
+.signup-page .signup-promo {
+  margin: -8px 0 8px;
+  font-size: 0.875rem;
+  text-transform: none;
+}
+
+.signup-promo summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  color: #b91c1c;
+  font-weight: 500;
+  padding: 8px 0;
+}
+
+.signup-promo summary::-webkit-details-marker {
+  display: none;
+}
+
+.signup-promo summary span {
+  position: relative;
+  width: 16px;
+  height: 16px;
+}
+
+.signup-promo summary span::before,
+.signup-promo summary span::after {
+  content: "";
+  position: absolute;
+  inset: 7px 1px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.signup-promo summary span::after {
+  transform: rotate(90deg);
+}
+
+.signup-promo[open] summary span::after {
+  transform: rotate(0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .signup-promo summary span::after {
+    transition: transform 160ms ease;
+  }
+}
+
+.signup-promo label {
+  display: block;
+}
+
+.auth-page #username-hint {
+  margin: -12px 0 18px;
+  color: #5a5a5a;
+  font-size: 0.8125rem;
+  text-transform: none;
+}
+
+.signup-page #signup-terms {
+  margin: 12px 0 0;
+  color: #5a5a5a;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: center;
+  text-transform: none;
+}
+
+.signup-page #signup-terms a {
+  color: #b91c1c;
+  text-decoration: underline;
+}
+
+.signup-page .login-fields .auth-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: -8px 0 4px;
+  color: #4a4a4a;
+  font-weight: 400;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.auth-check .checkbox {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid #8f8f8f;
+  border-radius: 5px;
+  background: white;
+  cursor: pointer;
+}
+
+.auth-check .checkbox:checked {
+  border-color: red;
+  background: red;
+}
+
+.auth-check .checkbox::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  box-sizing: border-box;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg) scale(0);
+}
+
+.auth-check .checkbox:checked::after {
+  transform: translateY(-1px) rotate(45deg) scale(1);
+}
+
+@media (hover: hover) {
+  .auth-check:hover .checkbox {
+    border-color: red;
+    box-shadow: 0 0 0 4px rgb(255 0 0 / 8%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-check .checkbox {
+    transition: background-color 160ms, border-color 160ms, box-shadow 160ms, transform 140ms;
+  }
+
+  .auth-check:active .checkbox {
+    transform: scale(0.9);
+  }
+
+  .auth-check .checkbox::after {
+    transition: transform 120ms ease-in;
+  }
+
+  .auth-check .checkbox:checked::after {
+    transition: transform 260ms cubic-bezier(0.25, 1.8, 0.45, 1);
+  }
+}
+
+@media (forced-colors: active) {
+  .auth-check .checkbox {
+    appearance: auto;
+  }
+
+  .auth-check .checkbox::after {
+    content: none;
   }
 }

@@ -257,6 +257,24 @@
                 <p>Pick how you'll get it to the buyer.</p>
               </div>
             </div>
+            <div id="seller-contact" hidden>
+                <p>Before you list, add your shipping contact details. We'll save them to your profile.</p>
+                <div class="field-row">
+                    <div class="input-container">
+                        <label for="seller-first">First name</label>
+                        <input class="input-width-full input-bordered" id="seller-first" autocomplete="given-name" required>
+                    </div>
+                    <div class="input-container">
+                        <label for="seller-last">Last name</label>
+                        <input class="input-width-full input-bordered" id="seller-last" autocomplete="family-name" required>
+                    </div>
+                    <div class="input-container">
+                        <label for="seller-phone">Phone number</label>
+                        <input class="input-width-full input-bordered" id="seller-phone" type="tel" autocomplete="tel" placeholder="(555) 555-5555" required>
+                    </div>
+                </div>
+                <p role="alert" id="seller-contact-error" class="text-danger"></p>
+            </div>
             <div class="input-grid-wrapper">
                 <div class="shipping-btn-container">
                     <div class="container-header">
