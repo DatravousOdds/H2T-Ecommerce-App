@@ -128,10 +128,11 @@ Before installing, make sure you have:
 - A `.env` file in the project root defining:
   - `PORT` (optional, defaults to `3030`)
   - `FIREBASE_CONFIG`
+  - `STRIPE_PUBLISHABLE_KEY` matching the Stripe account and mode (required for test checkout)
   - `STRIPE_SECRET_KEY`
   - `STRIPE_ENDPOINT_SECRET`
   - `ADMIN_EMAIL`
-  - `RESEND_API_KEY`
+  - `RESEND_API_KEY` with email sending and Contacts read/write access for the verified hexxo.store domain
   - `KICKDB_KEY`
   - `SHIPSTATION_KEY`
   - `SHIPSTATION_SECRET_KEY`
@@ -171,3 +172,11 @@ Navigate to `http://localhost:3030` to browse listings, and to `/account` or `/a
 
  Project Link: https://github.com/DatravousOdds/H2T-Ecommerce-App
 
+
+### Homepage welcome offer
+
+The popup opens after 60 seconds. Dismissal lasts for the tab session. A successful signup suppresses it on that browser. The shared newsletter form also accepts guests. Resend Contacts is the subscription list for new-listing broadcasts. Existing unsubscribes are preserved until the user opts back in from Account Settings. Use Resend Broadcasts with its unsubscribe link to send campaigns.
+
+Keep Firestore collections `welcomeOffers`, `welcomeBuyers` and `welcomeRateLimits` restricted to the Admin SDK. The latest emailed code applies to the first listing order under the same email after shipping details are complete. Applying it in another checkout cancels the prior unpaid intent. The platform funds the discount and it replaces any buyer referral discount.
+
+Run `node scripts/testWelcomeOffer.js`, `node scripts/testSellerPromotion.js` and `node scripts/testPromoAllowanceRecovery.js` offline. Before rollout, verify delivery with a controlled inbox and exercise checkout with matching Stripe test keys and a separate test Firebase project.

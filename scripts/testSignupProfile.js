@@ -17,7 +17,7 @@ const firebase = `
     getDoc=async(key)=>({exists:()=>sessionStorage.getItem(key)!==null,data:()=>JSON.parse(sessionStorage.getItem(key))}),
     updateDoc=async(key,data)=>setDoc(key,{...JSON.parse(sessionStorage.getItem(key)),...data}),
     getDocs=async()=>({docs:[],forEach(){}}), collection=()=>{}, query=()=>{}, where=()=>{},
-    sendPasswordResetEmail=null, signInWithEmailAndPassword=null, signOut=null, addDoc=null, limit=null, startAfter=null,
+    sendEmailVerification=async()=>{window.verificationSent=true}, sendPasswordResetEmail=null, signInWithEmailAndPassword=null, signOut=null, addDoc=null, limit=null, startAfter=null,
     Timestamp={}, serverTimestamp=()=>1, getStorage=()=>({}), ref=()=>({}), uploadString=async()=>({}), getDownloadURL=async()=>"/images/default-avatar.svg", deleteDoc=null;
 `;
 
@@ -48,10 +48,19 @@ async function test(browser) {
     if (pathname === "/sell") return route.fulfill({path:"public/seller/seller.html"});
     if (pathname === "/seller/promotion" || pathname === "/orders/update-shipping") return route.fulfill({json:{}});
     if (pathname === "/checkout") return route.fulfill({path:"public/checkout.html"});
-    if (pathname === "/order-summary") return route.fulfill({json:{price:10,total:10}});
-    if (pathname === "/create-checkout-session") return route.fulfill({json:{clientSecret:"demo_secret_test"}});
+    if (pathname === "/order-summary") return route.fulfill({json:{price:10,originalPrice:10,total:10}});
+    if (pathname === "/create-checkout-session") return route.fulfill({json:{clientSecret:"demo_secret_test",livemode:false,publishableKey:"pk_test_fixture"}});
     if (pathname === "/tax/calculate") {
       taxes.push(route.request().postDataJSON());
+      if (taxes.at(-1).welcomeCode === "invalid") {
+        return route.fulfill({status:400,json:{message:"Invalid code"}});
+      }
+      if (taxes.at(-1).welcomeCode) {
+        if (taxes.filter(t => t.welcomeCode === "1234567890ABCDEF").length === 1) {
+          return route.fulfill({status:502,json:{message:"Temporary failure"}});
+        }
+        return route.fulfill({json:{tax:"1.00",total:"10.50",originalPrice:10,welcomeCents:50,marketplaceFee:"0.00"}});
+      }
       return route.fulfill({json:{tax:1,total:11}});
     }
     if (pathname === "/api/profile/username/available") {
@@ -192,10 +201,36 @@ async function test(browser) {
   await page.waitForFunction(()=>!document.querySelector("#submit").disabled);
   assert.equal(taxes.length,1);
   assert.equal(taxes[0].lastName,"De Leon");
+  await page.fill("#welcome-code","invalid");
+  assert(await page.isDisabled("#submit"));
+  await page.click("#welcome-form button");
+  await page.waitForSelector("#welcome-error:not(:empty)");
+  await page.waitForSelector("#welcome-form button:enabled");
+  assert(await page.isDisabled("#submit"));
+  await page.fill("#welcome-code","");
+  assert(await page.isEnabled("#submit"));
+  await page.fill("#welcome-code","1234567890ABCDEF");
+  await page.click("#welcome-form button");
+  await page.getByRole("button",{name:"Retry price update"}).click();
+  await page.waitForSelector("#welcome-saving");
+  assert.equal(taxes.at(-2).welcomeCode,"1234567890ABCDEF");
+  assert.equal(taxes.at(-1).firstName,"Jo");
+  assert.equal(taxes.at(-1).lastName,"De Leon");
+  assert.equal(taxes.at(-1).phone,"4155550142");
+  assert.equal(taxes.at(-1).welcomeCode,"1234567890ABCDEF");
+  assert.equal(await page.innerText("#welcome-saving strong"),"−$0.50");
+  assert.equal(await page.innerText("#summary-total"),"$10.50 USD");
   await page.evaluate(()=>changeShipping({complete:false,value:{}}));
   assert(await page.isDisabled("#submit"));
 
   await page.goto("https://local.test/profile?tab=profile");
+  await page.evaluate(async () => {
+    const settings = await import("/js/pages/profile/settings/settings.js");
+    await settings.initSettings({userId:"demo"});
+  });
+  assert(await page.isDisabled("#notif-newsletter"));
+  await page.evaluate(()=>document.querySelector("#notif-newsletter").closest(".settings__item").querySelector(".settings__item-description button").click());
+  await page.waitForFunction(()=>window.verificationSent);
   await page.evaluate(async()=>{
     const info = await import("/js/pages/profile/profile-info.js");
     const auth = await import("/js/auth/auth.js");

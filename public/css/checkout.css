@@ -450,3 +450,22 @@ p {
     }
 
 }
+#welcome-form { margin: 16px 0; font-size: 14px; }
+#welcome-form > div:first-of-type { display: flex; gap: 8px; margin: 6px 0; }
+#welcome-code { min-width: 0; flex: 1; padding: 10px; border: 1px solid #aaa; border-radius: 6px; }
+#welcome-form button { background: #111; color: white; padding: 10px 16px; border: none; border-radius: 6px; cursor: pointer; }
+#welcome-form button:disabled { opacity: .5; cursor: default; }
+#welcome-error { color: #b00; }
+.line-item-container.welcome-saving {
+    margin: 8px 0;
+    padding: 10px 12px;
+    gap: 12px;
+    border-radius: 8px;
+    background: #eaf7ef;
+    font-size: 14px;
+    font-weight: 600;
+}
+.welcome-saving span, .welcome-saving strong, .cart-item-price strong { color: #116039; }
+.welcome-saving strong { white-space: nowrap; }
+.cart-item-price s { color: #666; font-size: .85em; margin-right: 4px; }
+#welcome-form[hidden], #welcome-saving[hidden] { display: none; }

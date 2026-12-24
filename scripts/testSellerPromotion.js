@@ -19,6 +19,7 @@ const records = {
   sellerPromos: {}
 };
 const routes = {};
+const env = { STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_PUBLISHABLE_KEY: "pk_test_fixture" };
 function register(path, auth, handler) {
   assert.equal(auth, verifyAuth);
   routes[path] = handler;
@@ -33,6 +34,8 @@ vm.runInNewContext([
   zeroFeeSnapshot: { getPromo: async id => ({
     exists: !!records.sellerPromos[id], data: () => records.sellerPromos[id]
   }) },
+  process: { env }, stripeLive: false,
+  reserveWelcome: async (_db, _stripe, _token, code) => code === "valid",
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },
   isAuthenticationEligible: () => false,
@@ -41,7 +44,7 @@ vm.runInNewContext([
   }) }) }) },
   stripe: {
     paymentIntents: {
-      create: async data => (intent = { ...data, client_secret: "secret" }),
+      create: async data => (intent = { ...data, client_secret: "secret", livemode: false }),
       retrieve: async () => intent,
       update: async (_, data) => {
         intent = { ...data, metadata: { ...intent.metadata, ...data.metadata } };
@@ -64,13 +67,15 @@ async function request(path, body, uid = "buyer") {
 (async () => {
   const { estimateTakeHome } = await import("../public/js/pages/sellerSummary.js");
   const item = { listingId: "shoes", sellerId: "wrong", price: 1, sellerFee: 0 };
-  const tax = { paymentIntentId: "pi", listingId: "shoes", address: {} };
+  const tax = { paymentIntentId: "pi", listingId: "shoes", address: {}, firstName: "Test", lastName: "Buyer", phone: "4155550100" };
   async function check(expectedFee, waived, buyerFee = 17.50) {
     const promo = await request("/seller/promotion", {}, "seller");
     assert.equal(estimateTakeHome("250", promo).feeCents, Math.round(expectedFee * 100));
     const summary = await request("/order-summary", item);
     assert.equal(summary.total, 250 + buyerFee);
-    await request("/create-checkout-session", { priceData: [item] });
+    const session = await request("/create-checkout-session", { priceData: [item] });
+    assert.equal(session.livemode, false);
+    assert.equal(session.publishableKey, env.STRIPE_PUBLISHABLE_KEY);
     function verify(total) {
       const order = JSON.parse(intent.metadata.item);
       assert.equal(intent.metadata.seller_id, "seller");
@@ -84,6 +89,17 @@ async function request(path, body, uid = "buyer") {
     verify(summary.total + 1);
   }
 
+  for (const invalid of [undefined, "pk_live_fixture", "sk_test_fixture"]) {
+    env.STRIPE_PUBLISHABLE_KEY = invalid;
+    let status;
+    await routes["/create-checkout-session"]({ body: { priceData: [item] }, token: { uid: "buyer" } }, {
+      status(n) { status = n; return this; },
+      json(result) { assert.equal(result.publishableKey, undefined); }
+    });
+    assert.equal(status, 503);
+    assert.equal(intent, undefined);
+  }
+  env.STRIPE_PUBLISHABLE_KEY = "pk_test_fixture";
   await check(17.50, 0);
   const promo = records.sellerPromos.seller = { capCents: 1000000, waivedSalesCents: 0 };
   now = start - 1;
@@ -105,5 +121,20 @@ async function request(path, body, uid = "buyer") {
   records.userProfiles.seller.sellerFeeWaiversRemaining = 0;
   now = Date.parse("2028-01-01T08:00:00Z");
   await check(17.50, 0);
+  // Welcome pricing supersedes referrals and survives another address edit.
+  records.userProfiles.buyer = { promoCodeValid: true, buyerDiscountRemaining: 5 };
+  await request("/create-checkout-session", { priceData: [item] });
+  const result = await request("/tax/calculate", { ...tax, welcomeCode: "valid" });
+  assert.equal(result.welcomeCents, 1250);
+  await request("/tax/calculate", tax);
+  const paidItem = JSON.parse(intent.metadata.item);
+  assert.equal(JSON.parse(intent.metadata.shipping_to).name, "Test Buyer");
+  assert.equal(paidItem.listingPrice, 237.50);
+  assert.equal(paidItem.marketplaceFee, 16.63);
+  assert.equal(paidItem.sellerFee, 17.50);
+  assert.equal(intent.metadata.promo_discount_applied, "false");
+  assert.equal(intent.amount, 25513);
+  const payout = vm.runInNewContext(slice("function calculateSellerPayoutCents(", "\n}") + "\n}\ncalculateSellerPayoutCents");
+  assert.equal(payout({ subtotal: intent.amount / 100, item: paidItem }), 23250);
   console.log("Seller promotion listing and checkout checks passed.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

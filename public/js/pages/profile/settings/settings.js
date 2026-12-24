@@ -1,6 +1,6 @@
 "use strict";
 
-import { db, doc, getDoc, updateDoc } from "../../../api/firebase-client.js";
+import { auth, sendEmailVerification, db, doc, getDoc, updateDoc } from "../../../api/firebase-client.js";
 
 /**
  * Stored as a nested object on the user's own userProfiles doc, same
@@ -22,7 +22,7 @@ import { db, doc, getDoc, updateDoc } from "../../../api/firebase-client.js";
  *     do anything, which would be more confusing than a disabled control
  */
 
-const TOGGLE_IDS = ["notif-new-releases", "notif-price-drops", "notif-sales-promos", "notif-newsletter"];
+const TOGGLE_IDS = ["notif-new-releases", "notif-price-drops", "notif-sales-promos"];
 
 function toFieldName(elementId) {
   // "notif-new-releases" -> "newReleases"
@@ -121,6 +121,58 @@ function disableUnimplementedControls() {
   );
 }
 
+async function wireNewsletter(userId) {
+  const toggle = document.getElementById("notif-newsletter");
+  if (!toggle || toggle.dataset.wired) return;
+  toggle.dataset.wired = "true";
+  const description = toggle.closest(".settings__item")?.querySelector(".settings__item-description");
+  const label = description?.textContent;
+  const user = auth.currentUser;
+  if (!user || user.uid !== userId || !user.emailVerified) {
+    toggle.disabled = true;
+    if (!description) return;
+    description.textContent = "Verify your email to manage newsletter preferences. ";
+    if (user?.uid !== userId || !user.email) return;
+    const verify = document.createElement("button");
+    verify.type = "button";
+    verify.textContent = "Send verification email";
+    verify.addEventListener("click", async () => {
+      verify.disabled = true;
+      try {
+        await sendEmailVerification(user);
+        description.textContent = "Check your inbox, then refresh this page after verifying your email.";
+      } catch {
+        verify.disabled = false;
+        verify.textContent = "Couldn’t send email. Try again";
+      }
+    });
+    description.append(verify);
+    return;
+  }
+  async function sync(save) {
+    toggle.disabled = true;
+    try {
+      const token = await user.getIdToken(!save);
+      const response = await fetch("/api/newsletter", {
+        method: save ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: save ? JSON.stringify({ enabled: toggle.checked }) : undefined
+      });
+      if (!response.ok) throw new Error();
+      toggle.checked = (await response.json()).enabled;
+      if (save) await saveSetting(userId, "newsletter", toggle.checked);
+      if (description) description.textContent = label;
+      toggle.disabled = false;
+    } catch {
+      if (save) toggle.checked = !toggle.checked;
+      toggle.disabled = !save;
+      if (description) description.textContent = "Newsletter unavailable. Refresh to retry.";
+    }
+  }
+  toggle.addEventListener("change", () => sync(true));
+  await sync(false);
+}
+
 export async function initSettings(userData) {
   if (!userData?.userId) return;
 
@@ -133,6 +185,7 @@ export async function initSettings(userData) {
     console.error("Error loading settings:", error);
   }
 
+  wireNewsletter(userData.userId);
   wireNotificationToggles(userData.userId);
   wireLanguageSelect(userData.userId);
   wireDarkModeToggle(userData.userId);
