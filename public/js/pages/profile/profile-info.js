@@ -1,8 +1,9 @@
 "use strict";
 
 import { showAccountOwner } from "./accountList.js";
+import { bindUsernameCheck, saveIdentity, takenMessage, usernameErrorMessage } from "../../core/username.js";
 import { validateForm } from "../../core/global.js";
-import { db, doc, updateDoc } from "../../api/firebase-client.js";
+import { auth, db, doc, updateDoc } from "../../api/firebase-client.js";
 import { notification, populateStatesForCountry } from "./ui-helpers.js";
 import { checkUserStatus, updateCachedUser } from "../../auth/auth.js";
 
@@ -11,24 +12,6 @@ import { checkUserStatus, updateCachedUser } from "../../auth/auth.js";
 // ---------------------------------------------------------------------------
 // Database writes
 // ---------------------------------------------------------------------------
-
-// Returns true/false so callers can decide whether to refresh the cached
-// profile (checkUserStatus()/sessionStorage) after a successful write.
-export const updateProfile = async (userId, updateData) => {
-  try {
-    const userDocRef = doc(db, "userProfiles", userId);
-    await updateDoc(userDocRef, {
-      ...updateData,
-      lastUpdated: new Date()
-    });
-    notification.success("Profile updated successfully", "update");
-    return true;
-  } catch (error) {
-    console.error("Error fetching profile:", error);
-    notification.error("Error updating profile");
-    return false;
-  }
-};
 
 export const updateShippingInfo = async (userId, shippingData) => {
   console.log("shipping data:",shippingData)
@@ -65,7 +48,27 @@ export const updateShippingInfo = async (userId, shippingData) => {
 // Loading data into the form fields
 // ---------------------------------------------------------------------------
 
+function renderUsername(username) {
+  const handle = username?.trim().replace(/^@+/, "");
+  document.querySelector("#username").textContent = handle ? `@${handle}` : "My profile";
+}
+
+// Both forms write the same names. Keep an open edit intact if the user
+// changed it, but make Cancel restore the most recently saved value.
+function syncNames({ firstName, lastName }) {
+  for (const form of ["personal", "shipping"]) {
+    for (const [field, value] of [["fname", firstName], ["lname", lastName]]) {
+      const input = document.getElementById(`${form}-${field}`);
+      if (input.disabled || input.value === input.dataset.originalValue) {
+        input.value = value ?? "";
+      }
+      input.dataset.originalValue = value ?? "";
+    }
+  }
+}
+
 export function loadPersonalInfoData(userData) {
+  renderUsername(userData.username);
   const shipping = userData.shipping || {};
   document.querySelector("#personal-fname").value = userData.firstName || "";
   document.querySelector("#personal-lname").value = userData.lastName || "";
@@ -98,6 +101,11 @@ export function loadShippingInfoData(userData) {
  * behavior for each ".profile-section". Call once, after the DOM is ready.
  */
 export function initProfileInfo() {
+  document.addEventListener("profile-name-updated", ({ detail }) => {
+    renderUsername(detail.username);
+    syncNames(detail);
+  });
+
   const personalInformationForm = document.getElementById(
     "personalInformation"
   );
@@ -106,34 +114,44 @@ export function initProfileInfo() {
   );
 
   if (personalInformationForm) {
+    const handle = personalInformationForm.querySelector("#profile-username");
+    const feedback = bindUsernameCheck(handle, personalInformationForm.querySelector("#usernameError"), () => auth.currentUser);
+    personalInformationForm.querySelector(".cancel-btn").addEventListener("click", () => feedback());
     personalInformationForm.addEventListener("submit", async (e) => {
-      e.preventDefault(); // prevents form submission for validation checks
-      if (validateForm(personalInformationForm)) {
-        // Use the same cached-user source as the rest of the profile page
-        // (auth.js checkUserStatus) instead of localStorage, which is only
-        // ever populated on login - not on signup - and could be stale/absent.
-        const user = await checkUserStatus();
-        const firstName = document.querySelector("#personal-fname").value;
-        const lastName = document.querySelector("#personal-lname").value;
-        const phoneNumber = document.querySelector("#personal-phoneNumber").value;
-        const username = document.querySelector("#profile-username").value;
-
-        const updateData = {
-          firstName,
-          lastName,
-          username,
-          // Phone number is stored under `shipping.phoneNumber` since that's
-          // the single field both this form and the Shipping form read from.
-          // Dot-notation is required so updateDoc merges instead of replacing
-          // the whole `shipping` map.
-          "shipping.phoneNumber": phoneNumber
-        };
-
-        const success = await updateProfile(user.userId, updateData);
-        if (success) {
-          updateCachedUser({ firstName, lastName, username, shipping: { phoneNumber } });
-          showAccountOwner(await checkUserStatus());
+      e.preventDefault();
+      const form = personalInformationForm;
+      const save = form.querySelector(".save-btn");
+      if (save.disabled) return;
+      handle.value = handle.value.trim().replace(/^@/, "");
+      if (!validateForm(form)) {
+        const error = usernameErrorMessage(handle.value);
+        if (error) feedback(error, "error");
+        return;
+      }
+      feedback();
+      const firstName = form.querySelector("#personal-fname").value.trim();
+      const lastName = form.querySelector("#personal-lname").value.trim();
+      const phoneNumber = form.querySelector("#personal-phoneNumber").value;
+      const username = handle.value;
+      const fields = form.querySelectorAll("input:not(#personal-email), button");
+      fields.forEach(field => field.disabled = true);
+      let saved = false;
+      try {
+        await saveIdentity(auth.currentUser, { firstName, lastName, username, phoneNumber });
+        saved = true;
+        finishEditing(form);
+        updateCachedUser({ firstName, lastName, username, shipping: { phoneNumber } });
+        showAccountOwner(await checkUserStatus());
+        notification.success("Profile updated successfully", "update");
+      } catch (error) {
+        if (error.code === "taken" || error.code === "invalid_username") {
+          feedback(error.code === "taken" ? takenMessage : "Choose another username.", "error");
+        } else {
+          notification.error("Could not save your profile. Please try again.");
         }
+      } finally {
+        fields.forEach(field => field.disabled = saved && field.tagName === "INPUT");
+        if (!saved) handle.focus();
       }
     });
   }
@@ -145,9 +163,9 @@ export function initProfileInfo() {
         const user = await checkUserStatus();
         const shippingData = {
           firstName: document.querySelector("#shippingInformation #shipping-fname")
-            .value,
+            .value.trim(),
           lastName: document.querySelector("#shippingInformation #shipping-lname")
-            .value,
+            .value.trim(),
           address1: document.querySelector("#shippingInformation #shipping-address")
             .value,
           address2: document.querySelector(
@@ -168,6 +186,7 @@ export function initProfileInfo() {
 
         const success = await updateShippingInfo(user.userId, shippingData);
         if (success) {
+          finishEditing(shippingInformationForm);
           updateCachedUser({
             firstName: shippingData.firstName,
             lastName: shippingData.lastName,
@@ -190,13 +209,21 @@ export function initProfileInfo() {
   initEditSaveCancel();
 }
 
+function finishEditing(form) {
+  form.querySelectorAll("input, select").forEach(field => {
+    field.disabled = true;
+    field.classList.add("input-padding-none");
+    field.classList.remove("input-bordered");
+  });
+  form.querySelector(".action-buttons").style.display = "none";
+}
+
 function initEditSaveCancel() {
   const profileSection = document.querySelectorAll(".profile-section");
 
   profileSection.forEach((section) => {
     const edit = section.querySelectorAll(".edit-info-header");
     const allActionButtons = section.querySelectorAll(".action-buttons");
-    const saveBtn = section.querySelectorAll(".save-btn");
     const cancelBtn = section.querySelectorAll(".cancel-btn");
     // Email is excluded: changing it requires a Firebase Auth email update
     // (re-authentication), not just a Firestore write, so it isn't wired up yet
@@ -211,41 +238,6 @@ function initEditSaveCancel() {
 
     select.forEach((ele) => {
       ele.disabled = true;
-    });
-
-    // Handle save action for form
-    saveBtn.forEach((btn) => {
-      select.forEach((ele) => {
-        ele.disabled = true;
-      });
-
-      btn.addEventListener("click", () => {
-        let currentForm = null;
-
-        currentForm =
-          btn.id === "save-personal-info"
-            ? document.getElementById("personalInformation")
-            : document.getElementById("shippingInformation");
-
-        if (!currentForm) return; // exit early
-
-        if (validateForm(currentForm) === true) {
-          const formInputs = currentForm.querySelectorAll("input");
-          const formSelects = currentForm.querySelectorAll("select");
-
-          formInputs.forEach((input) => {
-            input.disabled = true;
-            input.classList.add("input-padding-none");
-            input.classList.remove("input-bordered");
-          });
-          formSelects.forEach((select) => {
-            select.disabled = true;
-          });
-          allActionButtons.forEach((action) => {
-            action.style.display = "none";
-          });
-        }
-      });
     });
 
     // Handle edit button click | Profile
