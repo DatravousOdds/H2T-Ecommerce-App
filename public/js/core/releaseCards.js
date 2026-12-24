@@ -50,24 +50,19 @@ export const releasesProductTemplate = (data) => {
 `;
 };
 
-export function emptyReleases(arrivals = []) {
-  const links = arrivals
-    .filter(item => item.listingType !== "release" && item.productName)
-    .slice(0, 4)
-    .map(item => `<li><a class="link-dark text-decoration-underline" href="/shop/product.html?id=${encodeURIComponent(item.id)}">${escapeHtml(item.productName)}</a></li>`)
-    .join("");
-  return `
+export const newestNote = "No upcoming drops yet. Here’s what just landed.";
+
+// Only shown when there are no releases and no listings either.
+export const emptyReleases = `
   <div class="chart-empty-state no-results-invite">
     <h3>Between drops</h3>
-    <p>Check back for the next release date or browse the latest listings from Hexxo sellers.</p>
-    ${links ? `<ul class="list-unstyled" aria-label="New arrivals">${links}</ul>` : ""}
+    <p>Check back for the next release date.</p>
     <a href="/shop/?sort=newest" class="no-results-cta">Shop new arrivals</a>
   </div>`;
-}
 
 export const noMatchingReleases = `
   <div class="chart-empty-state no-results-invite">
-    <h3>No releases match your filters</h3>
+    <h3>Nothing matches your filters</h3>
     <a href="/releases" class="no-results-cta">Reset filters</a>
   </div>
 `;

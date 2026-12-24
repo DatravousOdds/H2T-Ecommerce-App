@@ -1,5 +1,5 @@
 import { usernameErrorMessage } from "./username.js";
-import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter } from '../api/firebase-client.js';
+import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter, orderBy } from '../api/firebase-client.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { isAuthenticationEligible } from './authenticationEligibility.js';
@@ -739,6 +739,28 @@ const loadProducts = async (field,categoryMeta, state = { lastVisible: null, fil
   return menProducts.filter((docSnap) => isReleaseLive(docSnap.data()));
 
 };
+
+// Newest listings first, for the shop's "Just Dropped" view and the release
+// calendar between drops. loadProducts() only filters, so sorting by createdAt
+// needs its own query.
+async function loadNewestProducts(state) {
+  const productsCollection = collection(db, "listings");
+  const constraints = [where("status", "==", "active"), orderBy("createdAt", "desc")];
+  if (state.lastVisible) constraints.push(startAfter(state.lastVisible));
+
+  const q = query(productsCollection, ...constraints, limit(48));
+  const querySnapshot = await getDocs(q);
+
+  if (querySnapshot.empty) {
+    state.hasMore = false;
+    return [];
+  }
+
+  const docs = querySnapshot.docs;
+  state.lastVisible = docs[docs.length - 1];
+  state.hasMore = docs.length === 48;
+  return docs.filter(doc => isReleaseLive(doc.data()));
+}
 
 const renderFilterTags = (filterTagsArray) => {
   const filterDisplay = document.getElementById("filterDisplay");
@@ -1509,6 +1531,7 @@ export {
   clearError,
   formatFirebaseDate,
   loadProducts,
+  loadNewestProducts,
   isReleaseLive,
   matchesPriceBuckets,
   renderFilterTags,

@@ -70,7 +70,7 @@
     <section id="page-header" class="release-header margin-l-r-sm">
       <h1 class="h2">Release Calendar</h1>
 
-      <p>Track sneaker and apparel drops on Hexxo.</p>
+      <p id="releaseNote">Track sneaker and apparel drops on Hexxo.</p>
     </section>
 
     <!-- Breadcrumbs -->
@@ -84,24 +84,16 @@
         </ol>
       </div>
 
-    <section class="margin-l-r-sm mb-4" aria-labelledby="calendar-guide">
-      <h2 id="calendar-guide" class="h5">How the release calendar works</h2>
-      <p>Upcoming drops appear in date order, starting with the next release.
-        Between drops, the calendar shows past releases, newest first.
-        Use the Type filter to switch between them.</p>
-      <p>Once a drop goes live, look for available items in
-        <a class="link-dark text-decoration-underline" href="/shop/">the marketplace</a>
-        or <a class="link-dark text-decoration-underline" href="/brands">browse by brand</a>.</p>
-    </section>
-
     <!-- begin of Products-->
-    <section class="margin-l-r-sm product-page">
+    <section class="product-page">
       
       <!-- Filter -->
-      <div id="filter-section" class="filter-section">
-          <h2>Filter by</h2>
-          
-          <div class="filter-option" style="border: 2px solid transparent">
+      <details class="shop-filters">
+        <summary><h2>Filter by</h2></summary>
+        <div id="filter-section" class="filter-section">
+
+          <!-- releases.js shows this only when there are releases to sort by type -->
+          <div class="filter-option" id="typeFilter" style="border: 2px solid transparent" hidden>
             <div class="expand-details filter">
               <button type="button" class="filter-btn">Type</button>
               <i class="fa-solid fa-plus"></i>
@@ -168,8 +160,8 @@
                 <label for="supreme">Supreme</label>
               </div>
               <div>
-                <input name="brand" type="checkbox" class="check" id="shoes" value="new-balance" />
-                <label for="shoes">New Balance</label>
+                <input name="brand" type="checkbox" class="check" id="new-balance" value="new-balance" />
+                <label for="new-balance">New Balance</label>
               </div>
             </div>
             <hr style="width: 100%; text-align: left; margin-left: 0" />
@@ -227,7 +219,7 @@
               <i class="fa-solid fa-plus"></i>
             </div>
 
-            <div class="filter-container price-filter" data-filter-type="price">
+            <div class="filter-container" data-filter-type="categoryMeta">
               <div>
                 <input type="checkbox" class="check" id="unisex" value="unisex" />
                 <label for="unisex">Unisex</label>
@@ -247,8 +239,8 @@
             </div>
             <hr style="width: 100%; text-align: left; margin-left: 0" />
           </div>
-          
-      </div>
+        </div>
+      </details>
 
       <!-- Main content: results/sort + product grid stack independently of the filter sidebar -->
       <div class="main-content">
@@ -299,6 +291,15 @@
 
     </section>
     <!-- end of Products-->
+
+    <details class="calendar-guide">
+      <summary><h2>How the release calendar works</h2></summary>
+      <p>Upcoming drops appear in date order, starting with the next release.
+        Between drops, you’ll see past releases, or the newest listings when there are none.
+        Once a drop goes live, look for available items in
+        <a class="link-dark text-decoration-underline" href="/shop/">the marketplace</a>
+        or <a class="link-dark text-decoration-underline" href="/brands">browse by brand</a>.</p>
+    </details>
     </main>
     <!-- newsletter -->
       <section id="newsletter" class="section-p1">

@@ -41,13 +41,15 @@ const drop = (productName, offset) => ({
   const recent = await renderReleases(releases, [older, invalid, past], () => assert.fail("unneeded read"));
   assert(recent.includes("Released") && recent.indexOf("Old drop") < recent.indexOf("Older drop"));
   const none = await renderReleases(releases, [invalid], async () => [
-    { productName: "New <shoe> $&", id: "a b" },
-    { productName: "Hidden release", id: "other", listingType: "release" },
+    { productName: "New <shoe> $&", id: "a b", listingPrice: 50, size: "M", condition: "good", images: [{ url: "https://x.test/1.jpg" }] },
   ]);
-  assert(none.includes("0 results") && none.includes("Between drops"));
+  assert(none.includes("1 result<") && none.includes("just landed") && !none.includes("Between drops</h3>"));
   assert(none.includes("New &lt;shoe&gt; $&amp;") && none.includes("product.html?id=a%20b"));
-  assert(!none.includes("Hidden release"));
-  assert((await renderReleases(releases, [])).includes("Shop new arrivals"));
+  assert(none.includes("$50.00") && none.includes("https://x.test/1.jpg") && none.includes("Size M | good"));
+  assert(!recent.includes("just landed"));
+  const nothing = await renderReleases(releases, [], async () => []);
+  assert(nothing.includes("0 results") && nothing.includes("Between drops</h3>") && nothing.includes("Shop new arrivals"));
+  assert((await renderReleases(releases, [])).includes("Between drops</h3>"));
   const calendar = await renderReleases(releases, [drop("Later", 200000), past, drop("First <script> $&", 100000)]);
   assert.match(calendar, /id="productsContainer">\s*<div class="pro pro-upcoming"/);
   assert(calendar.includes("2 results") && calendar.includes("First &lt;script&gt; $&amp;"));

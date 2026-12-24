@@ -1,3 +1,5 @@
+const { renderShopPage } = require("./shopPage");
+
 // Use the browser's card templates so the first paint matches the interactive page.
 async function renderBrands(template, names, published) {
   const { brandGrids, renderUpcomingBrandCard } = await import("../public/js/core/brandCards.js");
@@ -16,13 +18,21 @@ async function renderBrands(template, names, published) {
 }
 
 async function renderReleases(template, docs, loadArrivals) {
-  const { releasesProductTemplate, emptyReleases, calendarReleases } =
+  const { releasesProductTemplate, emptyReleases, calendarReleases, newestNote } =
     await import("../public/js/core/releaseCards.js");
   const releases = calendarReleases(docs);
+  if (!releases.length) {
+    // No dated releases: fill the page with the newest listings, as the shop does.
+    const newest = await loadArrivals?.();
+    if (newest?.length) {
+      return renderShopPage(template, newest)
+        .replace(/(id="releaseNote">)[^<]*/, (_, open) => open + newestNote);
+    }
+  }
   const cards = releases.map(doc =>
     `<div class="pro pro-upcoming">${releasesProductTemplate(doc.data())}</div>`
   ).join("");
-  const content = cards || emptyReleases(await loadArrivals?.());
+  const content = cards || emptyReleases;
   return template
     .replace("<!-- release cards -->", () => content)
     .replace('id="pageResults">', tag => tag + releases.length + (releases.length === 1 ? " result" : " results"));

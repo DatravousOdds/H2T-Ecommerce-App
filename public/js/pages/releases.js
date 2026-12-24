@@ -1,9 +1,9 @@
 
 import { checkUserStatus } from '../auth/auth.js';
-import { loadProducts, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
+import { loadProducts, loadNewestProducts, displayProducts as displayListings, matchesPriceBuckets, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import { releasesProductTemplate, emptyReleases, calendarReleases, noMatchingReleases } from '../core/releaseCards.js';
+import { releasesProductTemplate, emptyReleases, calendarReleases, noMatchingReleases, newestNote } from '../core/releaseCards.js';
 
 initCartDrawer();
 
@@ -13,6 +13,16 @@ const sortOption = document.querySelectorAll("#sort-container .sort-content a");
 const sortContainer = document.getElementById("sort-container");
 
 const filterSection = document.getElementById("filter-section");
+
+// Same panel as shop.js: open beside the grid on desktop, folded on phones.
+const filterPanel = document.querySelector(".shop-filters");
+const desktop = window.matchMedia("(min-width: 992px)");
+const syncFilterPanel = () => {
+  filterPanel.open = desktop.matches;
+  filterPanel.querySelector("summary").tabIndex = desktop.matches ? -1 : 0;
+};
+syncFilterPanel();
+desktop.addEventListener("change", syncFilterPanel);
 
 const appliedFilters = document.getElementById("appliedFilters");
 const filterDisplay = document.getElementById("filterDisplay");
@@ -48,10 +58,12 @@ const state = {
   filters: new Map(),
 };
 
-// Keep the server-provided new arrival links when refreshing an empty calendar.
-const betweenDrops = productsContainer.querySelector(".no-results-invite")?.outerHTML || emptyReleases();
+// True when there are no dated releases, so the page shows the newest listings.
+let showingNewest = false;
 
 const displayProducts = (products, template) => {
+  if (showingNewest && products.length) return displayListings(products, "productsContainer");
+
   const productsContainer = document.getElementById("productsContainer");
   // clear existing products
   productsContainer.innerHTML = "";
@@ -59,7 +71,7 @@ const displayProducts = (products, template) => {
   if (products.length === 0) {
     // Reuses .chart-empty-state so this matches the price-history empty state on product.html.
     const filtering = [...state.filters.keys()].some(key => key !== "sort");
-    productsContainer.innerHTML = filtering ? noMatchingReleases : betweenDrops;
+    productsContainer.innerHTML = filtering ? noMatchingReleases : emptyReleases;
     updateResultsCount(products.length);
     return;
   }
@@ -96,8 +108,17 @@ const renderReleaseSkeletons = (count = 12) => {
 // must not change the Firestore cursor or query a nonexistent "type" field.
 const paging = { lastVisible: null, filters: new Map() };
 if (!productsContainer.childElementCount) renderReleaseSkeletons();
-const products = await loadProducts("listingType", "release", paging);
+let products = await loadProducts("listingType", "release", paging);
 let filteredProducts = calendarReleases(products);
+showingNewest = !filteredProducts.length;
+if (showingNewest) {
+  paging.lastVisible = null;
+  products = await loadNewestProducts(paging);
+  filteredProducts = products;
+  if (products.length) document.getElementById("releaseNote").textContent = newestNote;
+} else {
+  document.getElementById("typeFilter").hidden = false;
+}
 displayProducts(filteredProducts, releasesProductTemplate);
 updateLoadMoreVisibility();
 
@@ -261,7 +282,9 @@ loadMoreBtn.addEventListener("click", async () => {
   setButtonLoading(loadMoreBtn, true);
 
   try {
-    const next = await loadProducts("listingType", "release", paging);
+    const next = showingNewest
+      ? await loadNewestProducts(paging)
+      : await loadProducts("listingType", "release", paging);
     products.push(...next);
     filterProducts(products, state.filters);
   } catch (error) {
@@ -291,12 +314,20 @@ sortOption.forEach((link) => {
 });
 
 
+const matchesFilter = (data, key, values) => {
+  if (key === "price") return matchesPriceBuckets(data.listingPrice, values);
+  // Sellers type the brand, so "New Balance" has to match "new-balance".
+  if (key === "brand") return values.includes(data.brand?.trim().toLowerCase().replace(/\s+/g, "-"));
+  return values.includes(data[key]);
+};
+
 const filterProducts = (products, filters) => {
-  const filtered = calendarReleases(products, filters.get("type")).filter(product => {
+  const source = showingNewest ? products : calendarReleases(products, filters.get("type"));
+  const filtered = source.filter(product => {
     const data = product.data();
     for (const [key, values] of filters) {
       if (key === "sort" || key === "type") continue;
-      if(!values.includes(data[key])) {
+      if (!matchesFilter(data, key, values)) {
         return false;
       }
     }
@@ -320,9 +351,9 @@ const sortProducts = (sortType) => {
   console.log("Sorted Products:",sortedProducts)
 
   if (sortType === "Price: Low-High") {
-    sortedProducts = sortedProducts.sort((a, b) => a.data().originalPrice - b.data().originalPrice);
+    sortedProducts = sortedProducts.sort((a, b) => a.data().listingPrice - b.data().listingPrice);
   } else if (sortType === "Price: High-Low") {
-    sortedProducts = sortedProducts.sort((a, b) => b.data().originalPrice - a.data().originalPrice);
+    sortedProducts = sortedProducts.sort((a, b) => b.data().listingPrice - a.data().listingPrice);
   } else if (sortType === "Newest") {
     sortedProducts = sortedProducts.sort((a, b) => b.data().createdAt - a.data().createdAt);
   } else if (sortType === "Featured") {

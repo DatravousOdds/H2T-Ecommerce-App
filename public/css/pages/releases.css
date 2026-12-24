@@ -25,7 +25,6 @@
 body {
   background-color: var(--background-color);
   color: var(--primary-color);
-  font-family: "Oswald", sans-serif !important;
 }
 
 /* Releases */
@@ -43,9 +42,30 @@ body {
   box-shadow: 0 2px 6px rgba(229, 56, 59, 0.4); /* colored glow */
 }
 
-/* .release-header {
-  background-image: url('');
-} */
+/* .filter-option's display would otherwise win over the attribute. */
+#typeFilter[hidden] {
+  display: none;
+}
+
+.calendar-guide {
+  margin: 2rem var(--margin-xl);
+  border-top: 1px solid #ddd;
+}
+
+.calendar-guide summary {
+  cursor: pointer;
+  padding-block: 1rem;
+}
+
+.calendar-guide h2 {
+  display: inline;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.calendar-guide p {
+  max-width: 70ch;
+}
 
 .release-date-wrapper > div {
   color: #fff;

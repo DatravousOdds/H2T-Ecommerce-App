@@ -1464,6 +1464,11 @@ const SHOP_PAGE_FILTERS = ["category", "brand", "maxPrice", "onSale", "sort"];
 const SHOP_PAGE_TTL_MS = 5 * 60 * 1000;
 const shopPages = {};
 
+const shopCardData = (snapshot) => snapshot.docs
+  .map((doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) }))
+  // Same rule as isReleaseLive() in public/js/core/global.js.
+  .filter((listing) => listing.listingType !== "release" || listing.releaseDate?.toDate() <= new Date());
+
 async function loadShopPage(page, templatePath) {
   const active = db.collection("listings").where("status", "==", "active");
   const file = fs.promises.readFile(templatePath, "utf8");
@@ -1480,20 +1485,14 @@ async function loadShopPage(page, templatePath) {
     ]);
     return renderReleases(template, snapshot.docs, async () => {
       // Only read new arrivals when the calendar has no dated releases.
-      const arrivals = await active.orderBy("createdAt", "desc").limit(8)
-        .select("productName", "listingType").get();
-      return arrivals.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      return shopCardData(await SHOP_PAGE_LISTINGS.shop(active).limit(48).get());
     });
   }
   const [template, snapshot] = await Promise.all([
     file,
     SHOP_PAGE_LISTINGS[page](active).limit(48).get(),
   ]);
-  const listings = snapshot.docs
-    .map((doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) }))
-    // Same rule as isReleaseLive() in public/js/core/global.js.
-    .filter((listing) => listing.listingType !== "release" || listing.releaseDate?.toDate() <= new Date());
-  return renderShopPage(template, listings);
+  return renderShopPage(template, shopCardData(snapshot));
 }
 
 function shopPage(page) {
