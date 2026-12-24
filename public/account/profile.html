@@ -54,6 +54,7 @@
       integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN"
       crossorigin="anonymous"
     /> -->
+    <link rel="stylesheet" href="css/components/username.css" />
   </head>
   <body>
     <section id="header">
@@ -102,6 +103,14 @@
                   <i class="fa-solid fa-certificate"></i>
                   <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.3 7.8-8 9-4.7-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></svg>
                   <span class="account-label">Certificates</span>
+                </a>
+              </li>
+              <!-- Its own page, not a tab here, so no data-tab. After the
+                   four tiles, which phones show as a 2x2 grid. -->
+              <li class="tab-btn">
+                <a href="/brand-onboarding">
+                  <i class="fa-solid fa-store"></i>
+                  <span class="account-label">My Brand</span>
                 </a>
               </li>
               <li class="tab-btn" data-tab="payment-information">
@@ -247,8 +256,7 @@
                       </div>
                       <div id="stats-counter">following</div>
                     </div>
-                    <!-- Rating -- hidden by default; profile.js only reveals this once
-                         it confirms totalRatings > 0, to avoid showing a fake rating -->
+                    <!-- Rating -->
                     <div id="rating" class="spacing-1 center-text" style="display: none">
                       <div id="rating-counter" class="rating-counter">
                         <h5 id="current-rating"></h5>
@@ -383,7 +391,8 @@
                         type="text"
                         name="fname"
                         id="personal-fname"
-                        placeholder="Your name.."
+                        autocomplete="given-name"
+                        placeholder="First name"
                         value=""
                         disabled
                       />
@@ -397,7 +406,8 @@
                         type="text"
                         name="lname"
                         id="personal-lname"
-                        placeholder="Your last name..."
+                        autocomplete="family-name"
+                        placeholder="Last name"
                         value=""
                         disabled
                       />
@@ -434,16 +444,29 @@
 
                     <div class="form-group">
                       <label for="profile-username">Username</label>
-                      <input
-                        class="input-padding-none input-text-muted"
-                        type="text"
-                        name="profile-username"
-                        id="profile-username"
-                        placeholder="Choose a username"
-                        value=""
-                        disabled
-                      />
-                      <span class="error-message" id="usernameError"></span>
+                      <div class="username-field">
+                        <input
+                          class="input-padding-none input-text-muted"
+                          type="text"
+                          name="profile-username"
+                          id="profile-username"
+                          aria-describedby="usernameError"
+                          autocomplete="username"
+                          autocapitalize="none"
+                          spellcheck="false"
+                          placeholder="Choose a username"
+                          value=""
+                          disabled
+                        />
+                        <svg class="username-status" aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
+                          <circle cx="10" cy="10" r="9" fill="currentColor" />
+                          <g fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path class="available" d="M5.5 10l3 3 6-6" />
+                            <path class="error" d="M7 7l6 6m0-6l-6 6" />
+                          </g>
+                        </svg>
+                      </div>
+                      <span class="error-message" id="usernameError" role="status" aria-live="polite"></span>
                     </div>
 
                     <!-- Button to submit or reset form -->
@@ -525,7 +548,7 @@
                   <!-- Shipping Form -->
                   <form action="#" id="shippingInformation">
                     <div class="form-group">
-                      <label for="fname"
+                      <label for="shipping-fname"
                         >First Name <span class="required">*</span></label
                       >
                       <input
@@ -533,7 +556,8 @@
                         type="text"
                         name="fname"
                         id="shipping-fname"
-                        placeholder="Your name.."
+                        autocomplete="shipping given-name"
+                        placeholder="First name"
                         value=""
                         disabled
                       />
@@ -548,7 +572,8 @@
                         type="text"
                         name="lname"
                         id="shipping-lname"
-                        placeholder="Your last name..."
+                        autocomplete="shipping family-name"
+                        placeholder="Last name"
                         value=""
                         disabled
                       />
@@ -676,23 +701,15 @@
                 <h2>Reviews</h2>
                 <hr />
 
-                <div class="review-wrapper">
-                  <!-- Rating Content -->
+                <p id="review-status" role="status">Loading reviews…</p>
+                <div class="review-wrapper" hidden>
                   <div class="rating-container">
                     <div class="rating-overall">
-                      <h2 id="average-rating"><span class="skeleton" style="display:inline-block; width:30px; height:1em;"></span></h2>
+                      <h2 id="average-rating"></h2>
                     </div>
                     <div class="rating-details">
-                      <div class="rating-stars">
-                        <i class="fa-solid fa-star"></i>
-                        <i class="fa-solid fa-star"></i>
-                        <i class="fa-solid fa-star"></i>
-                        <i class="fa-solid fa-star"></i>
-                        <i class="fa-regular fa-star"></i>
-                      </div>
-                      <div id="total-ratings" class="rating-count">
-                        <span class="skeleton" style="display:inline-block; width:80px; height:0.9em;"></span>
-                      </div>
+                      <div class="rating-stars" role="img"></div>
+                      <div id="total-ratings" class="rating-count"></div>
                     </div>
                   </div>
                   <!-- Rating Breakdown -->
@@ -702,9 +719,7 @@
                         <div class="rating-bar-fill" data-rating="5"></div>
                       </div>
                       <p class="review-overall">5.0</p>
-                      <p id="rating-count-5" class="review-counter">
-                        <span class="skeleton" style="display:inline-block; width:70px; height:0.9em;"></span>
-                      </p>
+                      <p id="rating-count-5" class="review-counter"></p>
                     </div>
 
                     <div class="rating-process">
@@ -712,9 +727,7 @@
                         <div class="rating-bar-fill" data-rating="4"></div>
                       </div>
                       <p class="review-overall">4.0</p>
-                      <p id="rating-count-4" class="review-counter">
-                        <span class="skeleton" style="display:inline-block; width:70px; height:0.9em;"></span>
-                      </p>
+                      <p id="rating-count-4" class="review-counter"></p>
                     </div>
 
                     <div class="rating-process">
@@ -722,575 +735,60 @@
                         <div class="rating-bar-fill" data-rating="3"></div>
                       </div>
                       <p class="review-overall">3.0</p>
-                      <p id="rating-count-3" class="review-counter">
-                        <span class="skeleton" style="display:inline-block; width:70px; height:0.9em;"></span>
-                      </p>
+                      <p id="rating-count-3" class="review-counter"></p>
                     </div>
                     <div class="rating-process">
                       <div class="rating-bar">
                         <div class="rating-bar-fill" data-rating="2"></div>
                       </div>
                       <p class="review-overall">2.0</p>
-                      <p id="rating-count-2" class="review-counter">
-                        <span class="skeleton" style="display:inline-block; width:70px; height:0.9em;"></span>
-                      </p>
+                      <p id="rating-count-2" class="review-counter"></p>
                     </div>
                     <div class="rating-process">
                       <div class="rating-bar">
                         <div class="rating-bar-fill" data-rating="1"></div>
                       </div>
                       <p class="review-overall">1.0</p>
-                      <p id="rating-count-1" class="review-counter">
-                        <span class="skeleton" style="display:inline-block; width:70px; height:0.9em;"></span>
-                      </p>
+                      <p id="rating-count-1" class="review-counter"></p>
                     </div>
                   </div>
                 </div>
 
-                <!-- Rating Feedback -->
-                <div class="rating-feedback">
-                  <div class="feedback">
-                    <span class="rating-style">4.0</span>
-                    Cleanliness
+                <section id="buyer-reviews" hidden aria-labelledby="buyer-reviews-title">
+                  <div class="buyer-reviews-heading">
+                    <h3 id="buyer-reviews-title">Written reviews <span id="buyer-review-count"></span></h3>
+                    <select id="buyer-review-sort" aria-label="Sort buyer reviews">
+                      <option value="newest">Newest first</option>
+                      <option value="highest">Highest rated</option>
+                      <option value="lowest">Lowest rated</option>
+                    </select>
                   </div>
-                  <div class="feedback">
-                    <span class="rating-style">4.0</span>
-                    Safety & Security
-                  </div>
-                  <div class="feedback">
-                    <span class="rating-style">4.0</span>
-                    Staff
-                  </div>
-                  <div class="feedback">
-                    <span class="rating-style">4.0</span>
-                    Cleanliness
-                  </div>
+                  <div id="buyer-review-list"></div>
+                  <button type="button" class="btn btn-secondary btn-width-full" id="buyer-review-toggle" aria-controls="buyer-review-list" hidden></button>
+                </section>
+                <div id="buyer-review-loading" hidden aria-hidden="true">
+                  <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line long"></span></div>
+                  <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line medium"></span></div>
                 </div>
-                <!-- Reviews -->
-                <article class="review-card">
-                  <header class="user-review">
-                    <div class="user-info">
-                      <!-- User Image -->
-                      <div class="user-image-wrapper">
-                        <img
-                          class="user-review-img"
-                          src="images/user-2.png"
-                          alt="user-image"
-                          width="50px"
-                          height="50px"
-                        />
-                      </div>
-
-                      <!-- Username and Rating -->
-                      <div class="username-and-rating">
-                        <h3 class="username-wrapper">Alexander Rity</h3>
-                        <div
-                          class="rating-display"
-                          aria-label="5 out of 5 stars"
-                        >
-                          <div class="rating-stars">
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <!-- Rating Timestamp -->
-                    <time class="rating-timestamp" datetime="2024-12-09">
-                      2 days ago
-                    </time>
-                  </header>
-
-                  <!-- Review Details -->
-                  <p class="review-details">
-                    Easy booking, great value! Cozy rooms at a reasonable price
-                    in Sheffield's vibrant center. Suprisingly quiet with nearby
-                    Traveller's accommodations. Highly recommended!
-                  </p>
-                  <!-- Review Controls -->
-                  <div class="review-controls">
-                    <div class="review-controls-wrapper">
-                      <!-- Reply Button -->
-                      <button class="reply-btn">
-                        <i class="fa-solid fa-reply"></i>
-                        Reply
-                      </button>
-                      <!-- Like Button -->
-                      <button class="like-btn">
-                        <i class="fa-solid fa-heart"></i>
-                        Like
-                      </button>
-                      <!-- Hide replies -->
-                      <button class="hide-replies hidden">
-                        <i class="fa-solid fa-xmark"></i>
-                        Hide replies
-                      </button>
-                    </div>
-                    <!-- View all replies -->
-                    <div class="view-all-replies">View all replies (2)</div>
-                  </div>
-
-                  <!-- Reply form -->
-                  <div class="reply-form-wrapper">
-                    <form class="reply-form">
-                      <textarea
-                        name="reply"
-                        id="reply-textarea-1"
-                        placeholder="Write a reply..."
-                      ></textarea>
-                      <div class="reply-btn-wrapper">
-                        <button type="button" class="cancel-reply">
-                          Cancel
-                        </button>
-                        <button type="submit" class="reply-btn">Reply</button>
-                      </div>
-                    </form>
-                  </div>
-
-                  <!-- New replies section -->
-                  <div class="review-replies hidden">
-                    <!-- code to display all replies -->
-                  </div>
-                </article>
-
-                <article class="review-card">
-                  <header class="user-review">
-                    <div class="user-info">
-                      <!-- User Image -->
-                      <div class="user-image-wrapper">
-                        <img
-                          class="user-review-img"
-                          src="images/user-2.png"
-                          alt="user-image"
-                          width="50px"
-                          height="50px"
-                        />
-                      </div>
-
-                      <!-- Username and Rating -->
-                      <div class="username-and-rating">
-                        <h3 class="username-wrapper">Alexander Rity</h3>
-                        <div
-                          class="rating-display"
-                          aria-label="5 out of 5 stars"
-                        >
-                          <div class="rating-stars">
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                            <i class="fa-solid fa-star" aria-hidden="true"></i>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    <!-- Rating Timestamp -->
-                    <time class="rating-timestamp" datetime="2024-12-09">
-                      2 days ago
-                    </time>
-                  </header>
-
-                  <!-- Review Details -->
-                  <p class="review-details">
-                    Easy booking, great value! Cozy rooms at a reasonable price
-                    in Sheffield's vibrant center. Suprisingly quiet with nearby
-                    Traveller's accommodations. Highly recommended!
-                  </p>
-                  <!-- Review Controls -->
-                  <div class="review-controls">
-                    <div class="review-controls-wrapper">
-                      <!-- Reply Button -->
-                      <button class="reply-btn">
-                        <i class="fa-solid fa-reply"></i>
-                        Reply
-                      </button>
-                      <!-- Like Button -->
-                      <button class="like-btn">
-                        <i class="fa-solid fa-heart"></i>
-                        Like
-                      </button>
-                      <!-- Hide replies -->
-                      <button class="hide-replies hidden">
-                        <i class="fa-solid fa-xmark"></i>
-                        Hide replies
-                      </button>
-                    </div>
-                    <!-- View all replies -->
-                    <div class="view-all-replies">View all replies (2)</div>
-                  </div>
-
-                  <!-- Reply form -->
-                  <div class="reply-form-wrapper">
-                    <form class="reply-form">
-                      <textarea
-                        name="reply"
-                        id="reply-textarea-2"
-                        placeholder="Write a reply..."
-                      ></textarea>
-                      <div class="reply-btn-wrapper">
-                        <button type="button" class="cancel-reply">
-                          Cancel
-                        </button>
-                        <button type="submit" class="reply-btn">Reply</button>
-                      </div>
-                    </form>
-                  </div>
-
-                  <!-- New replies section -->
-                  <div class="review-replies hidden">
-                    <!-- code to display all replies -->
-                  </div>
-                </article>
-
-                <div class="see-more">
-                  <div id="see-all-reviews" class="see-all-reviews">
-                    <a href="#" class="read-more">See all reviews</a>
-                    <i class="fa-solid fa-angle-down"></i>
-                  </div>
-                </div>
-
-                <!-- See all reviews menu -->
-                <div id="reviews-modal" class="review-menu">
-                  <div class="review-content">
-                    <div class="review-header">
-                      <h2>All Reviews</h2>
-                      <button class="review-close">
-                        <i class="fa-solid fa-xmark"></i>
-                      </button>
-                    </div>
-                    <div class="review-list">
-                      <!-- code to display all reviews -->
-                      <article class="review-card">
-                        <header class="user-review">
-                          <div class="user-info">
-                            <!-- User Image -->
-                            <div class="user-image-wrapper">
-                              <img
-                                class="user-review-img"
-                                src="images/user-2.png"
-                                alt="user-image"
-                                width="50px"
-                                height="50px"
-                              />
-                            </div>
-
-                            <!-- Username and Rating -->
-                            <div class="username-and-rating">
-                              <h3 class="username-wrapper">Alexander Rity</h3>
-                              <div
-                                class="rating-display"
-                                aria-label="5 out of 5 stars"
-                              >
-                                <div class="rating-stars">
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          <!-- Rating Timestamp -->
-                          <time class="rating-timestamp" datetime="2024-12-09">
-                            2 days ago
-                          </time>
-                        </header>
-
-                        <!-- Review Details -->
-                        <p class="review-details">
-                          Easy booking, great value! Cozy rooms at a reasonable
-                          price in Sheffield's vibrant center. Suprisingly quiet
-                          with nearby Traveller's accommodations. Highly
-                          recommended!
-                        </p>
-                        <!-- Review Controls -->
-                        <div class="review-controls">
-                          <div class="review-controls-wrapper">
-                            <!-- Reply Button -->
-                            <button class="reply-btn">
-                              <i class="fa-solid fa-reply"></i>
-                              Reply
-                            </button>
-                            <!-- Like Button -->
-                            <button class="like-btn">
-                              <i class="fa-solid fa-heart"></i>
-                              Like
-                            </button>
-                            <!-- Hide replies -->
-                            <button class="hide-replies hidden">
-                              <i class="fa-solid fa-xmark"></i>
-                              Hide replies
-                            </button>
-                          </div>
-                          <!-- View all replies -->
-                          <div class="view-all-replies">
-                            View all replies (2)
-                          </div>
-                        </div>
-
-                        <!-- Reply form -->
-                        <div class="reply-form-wrapper">
-                          <form class="reply-form">
-                            <textarea
-                              name="reply"
-                              id="reply-textarea-3"
-                              placeholder="Write a reply..."
-                            ></textarea>
-                            <div class="reply-btn-wrapper">
-                              <button type="button" class="cancel-reply">
-                                Cancel
-                              </button>
-                              <button type="submit" class="reply-btn">
-                                Reply
-                              </button>
-                            </div>
-                          </form>
-                        </div>
-
-                        <!-- New replies section -->
-                        <div class="review-replies hidden">
-                          <!-- code to display all replies -->
-                        </div>
-                      </article>
-                      <article class="review-card">
-                        <header class="user-review">
-                          <div class="user-info">
-                            <!-- User Image -->
-                            <div class="user-image-wrapper">
-                              <img
-                                class="user-review-img"
-                                src="images/user-2.png"
-                                alt="user-image"
-                                width="50px"
-                                height="50px"
-                              />
-                            </div>
-
-                            <!-- Username and Rating -->
-                            <div class="username-and-rating">
-                              <h3 class="username-wrapper">Alexander Rity</h3>
-                              <div
-                                class="rating-display"
-                                aria-label="5 out of 5 stars"
-                              >
-                                <div class="rating-stars">
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          <!-- Rating Timestamp -->
-                          <time class="rating-timestamp" datetime="2024-12-09">
-                            2 days ago
-                          </time>
-                        </header>
-
-                        <!-- Review Details -->
-                        <p class="review-details">
-                          Easy booking, great value! Cozy rooms at a reasonable
-                          price in Sheffield's vibrant center. Suprisingly quiet
-                          with nearby Traveller's accommodations. Highly
-                          recommended!
-                        </p>
-                        <!-- Review Controls -->
-                        <div class="review-controls">
-                          <div class="review-controls-wrapper">
-                            <!-- Reply Button -->
-                            <button class="reply-btn">
-                              <i class="fa-solid fa-reply"></i>
-                              Reply
-                            </button>
-                            <!-- Like Button -->
-                            <button class="like-btn">
-                              <i class="fa-solid fa-heart"></i>
-                              Like
-                            </button>
-                            <!-- Hide replies -->
-                            <button class="hide-replies hidden">
-                              <i class="fa-solid fa-xmark"></i>
-                              Hide replies
-                            </button>
-                          </div>
-                          <!-- View all replies -->
-                          <div class="view-all-replies">
-                            View all replies (2)
-                          </div>
-                        </div>
-
-                        <!-- Reply form -->
-                        <div class="reply-form-wrapper">
-                          <form class="reply-form">
-                            <textarea
-                              name="reply"
-                              id="reply-textarea-4"
-                              placeholder="Write a reply..."
-                            ></textarea>
-                            <div class="reply-btn-wrapper">
-                              <button type="button" class="cancel-reply">
-                                Cancel
-                              </button>
-                              <button type="submit" class="reply-btn">
-                                Reply
-                              </button>
-                            </div>
-                          </form>
-                        </div>
-
-                        <!-- New replies section -->
-                        <div class="review-replies hidden">
-                          <!-- code to display all replies -->
-                        </div>
-                      </article>
-                      <article class="review-card">
-                        <header class="user-review">
-                          <div class="user-info">
-                            <!-- User Image -->
-                            <div class="user-image-wrapper">
-                              <img
-                                class="user-review-img"
-                                src="images/user-2.png"
-                                alt="user-image"
-                                width="50px"
-                                height="50px"
-                              />
-                            </div>
-
-                            <!-- Username and Rating -->
-                            <div class="username-and-rating">
-                              <h3 class="username-wrapper">Alexander Rity</h3>
-                              <div
-                                class="rating-display"
-                                aria-label="5 out of 5 stars"
-                              >
-                                <div class="rating-stars">
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                  <i
-                                    class="fa-solid fa-star"
-                                    aria-hidden="true"
-                                  ></i>
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                          <!-- Rating Timestamp -->
-                          <time class="rating-timestamp" datetime="2024-12-09">
-                            2 days ago
-                          </time>
-                        </header>
-
-                        <!-- Review Details -->
-                        <p class="review-details">
-                          Easy booking, great value! Cozy rooms at a reasonable
-                          price in Sheffield's vibrant center. Suprisingly quiet
-                          with nearby Traveller's accommodations. Highly
-                          recommended!
-                        </p>
-                        <!-- Review Controls -->
-                        <div class="review-controls">
-                          <div class="review-controls-wrapper">
-                            <!-- Reply Button -->
-                            <button class="reply-btn">
-                              <i class="fa-solid fa-reply"></i>
-                              Reply
-                            </button>
-                            <!-- Like Button -->
-                            <button class="like-btn">
-                              <i class="fa-solid fa-heart"></i>
-                              Like
-                            </button>
-                            <!-- Hide replies -->
-                            <button class="hide-replies hidden">
-                              <i class="fa-solid fa-xmark"></i>
-                              Hide replies
-                            </button>
-                          </div>
-                          <!-- View all replies -->
-                          <div class="view-all-replies">
-                            View all replies (2)
-                          </div>
-                        </div>
-
-                        <!-- Reply form -->
-                        <div class="reply-form-wrapper">
-                          <form class="reply-form">
-                            <textarea
-                              name="reply"
-                              id="reply-textarea-5"
-                              placeholder="Write a reply..."
-                            ></textarea>
-                            <div class="reply-btn-wrapper">
-                              <button type="button" class="cancel-reply">
-                                Cancel
-                              </button>
-                              <button type="submit" class="reply-btn">
-                                Reply
-                              </button>
-                            </div>
-                          </form>
-                        </div>
-
-                        <!-- New replies section -->
-                        <div class="review-replies hidden">
-                          <!-- code to display all replies -->
-                        </div>
-                      </article>
-                    </div>
+                <div class="review-feedback">
+                  <span id="buyer-review-status" role="status"></span>
+                  <div id="buyer-review-error" hidden>
+                    <svg class="review-message-icon" aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>
+                      <path d="M12 7v4m0 3h.01"/>
+                    </svg>
+                    <h3>Written reviews couldn’t load</h3>
+                    <p id="review-retry-help">Check your connection or try again in a moment.</p>
+                    <button type="button" class="btn btn-secondary" id="buyer-review-retry" aria-describedby="review-retry-help">
+                      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/>
+                      </svg>
+                      <span>Try again</span>
+                    </button>
                   </div>
                 </div>
               </div>
+              <!-- End profile reviews -->
             </div>
           </div>
         </div>

@@ -67,7 +67,7 @@ async function request(path, body, uid = "buyer") {
 (async () => {
   const { estimateTakeHome } = await import("../public/js/pages/sellerSummary.js");
   const item = { listingId: "shoes", sellerId: "wrong", price: 1, sellerFee: 0 };
-  const tax = { paymentIntentId: "pi", listingId: "shoes", address: {} };
+  const tax = { paymentIntentId: "pi", listingId: "shoes", address: {}, firstName: "Test", lastName: "Buyer", phone: "4155550100" };
   async function check(expectedFee, waived, buyerFee = 17.50) {
     const promo = await request("/seller/promotion", {}, "seller");
     assert.equal(estimateTakeHome("250", promo).feeCents, Math.round(expectedFee * 100));
@@ -128,6 +128,7 @@ async function request(path, body, uid = "buyer") {
   assert.equal(result.welcomeCents, 1250);
   await request("/tax/calculate", tax);
   const paidItem = JSON.parse(intent.metadata.item);
+  assert.equal(JSON.parse(intent.metadata.shipping_to).name, "Test Buyer");
   assert.equal(paidItem.listingPrice, 237.50);
   assert.equal(paidItem.marketplaceFee, 16.63);
   assert.equal(paidItem.sellerFee, 17.50);

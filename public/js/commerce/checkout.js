@@ -153,8 +153,20 @@ async function initializeCheckout() {
     const paymentElement = elements.create("payment");
     paymentElement.mount("#payment-element");
 
+    // Collect contact details once, on billing only for services with no delivery.
+    const contactOptions = {
+        display: { name: "split" },
+        fields: { phone: "always" },
+        validation: { phone: { required: "always" } },
+        defaultValues: {
+            firstName: currentUser.firstName || "",
+            lastName: currentUser.lastName || "",
+            phone: currentUser.shipping?.phoneNumber || currentUser.phoneNumber || ""
+        }
+    };
     const billingAddressElement = elements.create("address", {
-        mode: "billing"
+        mode: "billing",
+        ...(isAuthPayment ? contactOptions : {})
     });
     billingAddressElement.mount("#billing-address-element");
 
@@ -167,12 +179,7 @@ async function initializeCheckout() {
         const shippingAddressElement = elements.create("address", {
             mode: "shipping",
             allowedCountries: ["US"],
-            // ShipStation requires a phone on the ship-to address to
-            // purchase a shipping label. fields.phone alone only makes the
-            // field collectible -- validation.phone.required is what actually
-            // makes the Element withhold event.complete until it's filled in.
-            fields: { phone: "always" },
-            validation: { phone: { required: "always" } }
+            ...contactOptions
         });
         shippingAddressElement.mount("#shipping-address-element");
         shippingAddressElement.on("change", handleShippingAddressChange);
@@ -180,17 +187,17 @@ async function initializeCheckout() {
 };
 
 function handleShippingAddressChange(event) {
-    shipping = event.complete ? event.value : null;
-    if (!event.complete) {
-        ++taxRequestSeq;
+    const { firstName, lastName, phone } = event.value;
+    if (!event.complete || !firstName?.trim() || !lastName?.trim() || !phone?.trim()) {
+        // Discard any pending tax response for the previous, complete address.
+        shipping = null;
+        taxRequestSeq++;
         isTaxReady = false;
         updateSubmitState();
         return;
     }
-    // name/phone ride along with address here since this is the only point
-    // the buyer's contact info is captured -- both are required later to
-    // actually purchase the ShipStation label (shipTo needs them).
-    calculateTax(event.value.address, event.value.name, event.value.phone);
+    shipping = event.value;
+    calculateTax(shipping);
 
     // This Address Element is now the only place the buyer enters a
     // delivery address (the old standalone "Shipping Address" card/profile
@@ -210,7 +217,8 @@ function handleShippingAddressChange(event) {
 // slower, earlier calculation overwriting a newer one if the buyer edits
 // the address again before the first call resolves.
 // Serialize Stripe updates as well as ignoring stale UI responses.
-function calculateTax(address, name, phone, code = appliedCode) {
+function calculateTax(contact, code = appliedCode) {
+    const { address, firstName, lastName, phone } = contact;
     const requestId = ++taxRequestSeq;
     isTaxReady = false;
     updateSubmitState();
@@ -223,7 +231,7 @@ function calculateTax(address, name, phone, code = appliedCode) {
                     "Content-Type": "application/json",
                     "Authorization": `Bearer ${currentUser.idToken}`
                 },
-                body: JSON.stringify({ paymentIntentId, listingId, address, name, phone, welcomeCode: code })
+                body: JSON.stringify({ paymentIntentId, listingId, address, firstName, lastName, phone, welcomeCode: code })
             });
 
             const result = await response.json();
@@ -234,7 +242,7 @@ function calculateTax(address, name, phone, code = appliedCode) {
             if (!response.ok) {
                 if (code && response.status === 400 && !appliedCode) {
                     document.querySelector('#welcome-error').textContent = result.message;
-                    calculateTax(address, name, phone);
+                    calculateTax(contact);
                     return;
                 }
                 showMessage(result.message || "We couldn't calculate tax for that address. Please double-check it and try again.");
@@ -562,7 +570,7 @@ function displayOrderSummary(data, isAuthPayment = false) {
         if (!shipping || !isTaxReady || paying) return;
         document.querySelector('#welcome-error').textContent = '';
         const code = document.querySelector('#welcome-code').value.trim();
-        if (code) calculateTax(shipping.address, shipping.name, shipping.phone, code);
+        if (code) calculateTax(shipping, code);
     });
     document.querySelector('#submit').addEventListener('click', handleSubmit);
     updateSubmitState();

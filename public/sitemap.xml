@@ -56,12 +56,12 @@
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://www.hexxo.store/sell-to-us/</loc>
+    <loc>https://www.hexxo.store/about</loc>
     <changefreq>monthly</changefreq>
-    <priority>0.6</priority>
+    <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://www.hexxo.store/about</loc>
+    <loc>https://www.hexxo.store/how-it-works</loc>
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>

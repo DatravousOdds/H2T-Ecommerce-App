@@ -14,9 +14,11 @@ const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate }
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
 const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues } = require('./services/adminStats');
+const { getProfileReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
+const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
 
 // Hexxo only lists clothing/accessories, so USPS's restricted-content rate
@@ -60,6 +62,7 @@ const region = "us-east-1";
 const bucketName = "ecom-websiteh2t";
 const accessKeyId = process.env.aws_access_key_id;
 const secretKeyId = process.env.aws_secret_access_key;
+// Shown to people on /how-it-works and in the /contact FAQ. Update those too.
 const MARKETPLACE_FEE_RATE = 0.07
 const DELIVERY_CONFIRMATION_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
 // Referral perk granted at signup when a promo code validates against the
@@ -263,6 +266,7 @@ async function sendUserEmail(to, notificationType, data) {
   }
 }
 
+// This price and these brands are listed on /how-it-works. Update it too.
 const AUTHENTICATION_MIN_PRICE = 150;
 const SNEAKER_FOOTWEAR_BRANDS = [
   "nike", "jordan", "adidas", "yeezy", "new balance", "asics", "vans",
@@ -368,6 +372,14 @@ app.get("/shop/product.html", async (req, res) => {
     console.error("Product page details failed:", error.message);
     res.sendFile(templatePath);
   }
+});
+
+// Catch old shop links before express.static serves the unpopulated template.
+app.get("/shop/shop.html", (req, res) => {
+  const query = req.url.slice(req.path.length);
+  if (query === "?category=accessories") return res.redirect(301, "/accessories");
+  if (query === "?category=collectibles") return res.redirect(301, "/collectibles");
+  res.redirect(301, "/shop/" + query);
 });
 
 // middlewares
@@ -601,6 +613,7 @@ const { signupHandler, preferenceHandler, reserveWelcome } = require("./services
 app.post("/api/welcome", signupHandler(db, resendClient));
 app.get("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 app.post("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
+require("./services/usernames").registerUsernameRoutes(app, db, verifyAuth);
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here
 // -- server-side, the first time ACCOUNT_CREATED fires for a uid -- rather
@@ -807,7 +820,7 @@ app.get('/api/brand-onboarding/me', verifyAuth, async (req, res) => {
       db.collection('upcomingBrands').doc(req.token.uid).get(),
       db.collection('userProfiles').doc(req.token.uid).get(),
     ]);
-    // New accounts start with an empty username, and applying requires one.
+    // Older accounts may still need to choose a username before applying.
     // Reported here so the page can ask before the owner fills in the form.
     const hasUsername = Boolean(profileSnap.data()?.username);
     if (!snap.exists) return res.json({ success: true, hasUsername, application: null });
@@ -1164,6 +1177,25 @@ function formatBrandEmailDate(date) {
   return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Chicago' });
 }
 
+// Count inactive queues without transferring applicant details to the browser.
+app.get('/api/admin/brand-applications/counts', verifyAuth, async (req, res) => {
+  if (req.token.admin !== true) {
+    return res.status(403).json({ success: false, message: 'Admin only' });
+  }
+
+  try {
+    const statuses = ['pending_review', 'assets_submitted', 'published', 'unpublished'];
+    const counts = await Promise.all(statuses.map(async (status) => {
+      const snapshot = await db.collection('upcomingBrands').where('status', '==', status).count().get();
+      return [status, snapshot.data().count];
+    }));
+    res.json({ counts: Object.fromEntries(counts) });
+  } catch (error) {
+    console.error('Error counting brand applications:', error);
+    res.status(500).json({ success: false, message: 'Could not load queue counts.' });
+  }
+});
+
 // Applications in one status, newest first. The full EIN isn't in these
 // docs (it's in brandApplicationsPrivate), so whole docs are safe to return.
 app.get('/api/admin/brand-applications', verifyAuth, async (req, res) => {
@@ -1284,6 +1316,10 @@ app.post('/api/admin/brand-applications/:uid/decision', verifyAuth, async (req, 
     // admin is told so they can follow up with the owner.
     // emailSent stays null for actions that don't email anyone (the toggles)
     const { application } = result;
+    // The link opens whatever step the owner is on. createNotification never throws.
+    if (action.notify) {
+      await createNotification(req.params.uid, 'brand', action.notify.title, action.notify.message(application.brandName), '/brand-onboarding');
+    }
     let emailSent = null;
     if (action.email) {
       emailSent = await sendUserEmail(application.contactEmail, action.email, {
@@ -1328,22 +1364,26 @@ app.post('/rates/compare', async (req, res) => {
       }
     })
 
+   // A rejected key comes back as plain text, so check before parsing it.
+   if (!request.ok) throw new Error(`ShipStation /carriers responded ${request.status}`);
+
    const data = await request.json();
-   // TEMPORARY: walleted carriers (Stamps.com, ups_walleted, fedex_walleted)
-   // quote rates fine but fail label purchase with InsufficientFundsException
-   // until the ShipStation wallet is funded -- excluded here so testing only
-   // surfaces carriers that can actually complete a real label purchase.
-   // Remove this filter once the wallet is funded.
+   // Only the carriers paid from the ShipStation wallet: their rates are the
+   // cheaper ones. Buying a label fails if the wallet runs out.
    const codes = data.filter(d => d.requiresFundedAccount).map(d => d.code);
 
    const rates = codes.map(code => getRatesForCarrier(code, req.body));
    const carrierRates = await Promise.allSettled(rates);
+   carrierRates.forEach((result, i) => {
+     if (result.status === "rejected") console.error(`No rates from ${codes[i]}:`, result.reason.message);
+   });
    const lowestRates = carrierRates.filter(carrier => carrier.status === "fulfilled").map(v => v.value).flat().filter(rate => !isRestrictedCourierRate(rate)).sort((a, b) => (a.shipmentCost + a.otherCost) - (b.shipmentCost + b.otherCost))
 
    return res.json(lowestRates);
 
   } catch (error) {
-    return res.status(500).json({success: false, message: error})
+    console.error('Could not load shipping rates:', error.message);
+    return res.status(500).json({success: false, message: 'Could not load shipping rates'})
   }
 })
 
@@ -1425,8 +1465,27 @@ const shopPages = {};
 
 async function loadShopPage(page, templatePath) {
   const active = db.collection("listings").where("status", "==", "active");
+  const file = fs.promises.readFile(templatePath, "utf8");
+  if (page === "brands") {
+    const [template, snapshot, published] = await Promise.all([
+      file, active.select("brand").get(), loadUpcomingBrands(),
+    ]);
+    return renderBrands(template, snapshot.docs.map(doc => doc.get("brand")), published);
+  }
+  if (page === "releases") {
+    // Same first page as loadProducts("listingType", "release") in releases.js.
+    const [template, snapshot] = await Promise.all([
+      file, active.where("listingType", "==", "release").limit(48).get(),
+    ]);
+    return renderReleases(template, snapshot.docs, async () => {
+      // Only read new arrivals when the calendar has no dated releases.
+      const arrivals = await active.orderBy("createdAt", "desc").limit(8)
+        .select("productName", "listingType").get();
+      return arrivals.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+    });
+  }
   const [template, snapshot] = await Promise.all([
-    fs.promises.readFile(templatePath, "utf8"),
+    file,
     SHOP_PAGE_LISTINGS[page](active).limit(48).get(),
   ]);
   const listings = snapshot.docs
@@ -1438,17 +1497,20 @@ async function loadShopPage(page, templatePath) {
 
 function shopPage(page) {
   const templatePath = path.join(staticPth, `shop/${page}.html`);
+  const catalog = page === "brands" || page === "releases";
   const cached = (shopPages[page] = { html: null, expiresAt: 0, pending: null });
 
   return async (req, res) => {
     // Filtered links show other listings, which the page's script loads.
-    if (SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
+    if (!catalog && SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
 
     if (Date.now() >= cached.expiresAt) {
+      // Fall back to the client instead of showing expired drops or unpublished labels.
+      if (catalog) cached.html = null;
       cached.pending ??= loadShopPage(page, templatePath)
         .then((html) => {
           cached.html = html;
-          cached.expiresAt = Date.now() + SHOP_PAGE_TTL_MS;
+          cached.expiresAt = Date.now() + (page === "brands" ? UPCOMING_BRANDS_TTL_MS : SHOP_PAGE_TTL_MS);
         })
         .catch((error) => {
           console.error(`Shop page ${page} failed:`, error.message);
@@ -1536,14 +1598,14 @@ app.get("/sell-to-us", (req, res) => {
   res.sendFile(path.join(staticPth, "sell-to-us/sell-to-us.html"));
 });
 // releases route
-app.get("/releases", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/releases.html"));
-});
+app.get("/releases", shopPage("releases"));
 // shop landing route
 app.get("/shop", shopPage("shop"));
 // brands route
-app.get("/brands", (req, res) => {
-  res.sendFile(path.join(staticPth, "shop/brands.html"));
+app.get("/brands", shopPage("brands"));
+// how it works route
+app.get("/how-it-works", (req, res) => {
+  res.sendFile(path.join(staticPth, "static/howItWorks.html"));
 });
 // about route
 app.get("/about", (req, res) => {
@@ -1891,6 +1953,19 @@ app.get("/api/cart", verifyAuth, async (req, res) => {
 
 })
 
+
+app.get("/api/profile/reviews", verifyAuth, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const result = await getProfileReviews(db, req.token.uid, () => res.destroyed);
+    if (res.destroyed) return;
+    return res.json(result);
+  } catch (error) {
+    if (res.destroyed) return;
+    console.error("Failed to load buyer reviews", error);
+    return res.status(500).json({ message: "Unable to load buyer reviews" });
+  }
+});
 
 // Public seller-profile data for product pages/seller profile pages. Same
 // reasoning as sales-history below: userProfiles docs carry stripeCustomerId
@@ -4594,7 +4669,11 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
 // /create-checkout-session already made, so the mounted Payment Element can
 // pick it up via elements.fetchUpdates() before the buyer submits payment.
 app.post("/tax/calculate", verifyAuth, async (req, res) => {
-  const { paymentIntentId, listingId, address, name, phone } = req.body;
+  const { paymentIntentId, listingId, address, firstName, lastName, phone } = req.body;
+  if (![firstName, lastName, phone].every(value => typeof value === "string" && value.trim())) {
+    return res.status(400).json({ success: false, message: "Enter a first name, last name and phone number for delivery." });
+  }
+  const name = [firstName.trim(), lastName.trim()].join(" ");
 
   if (!paymentIntentId || !listingId || !address) {
     return res.status(400).json({ success: false, message: "paymentIntentId, listingId, and address are required" });

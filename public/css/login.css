@@ -263,13 +263,13 @@ input[type="password"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   text-align: center;
 }
 
 .auth-page .logo {
-  width: 48px;
-  height: 48px;
+  width: 72px;
+  height: auto;
 }
 
 /* !important only because the older .login-form h1 rule above uses it */
@@ -397,33 +397,6 @@ input[type="password"] {
   color: inherit;
 }
 
-/* Signup consent rows: checkbox beside wrapping label text */
-.auth-page .auth-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.auth-page .auth-check .checkbox {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin-top: 1px;
-  border-color: #8f8f8f;
-}
-
-.auth-page .auth-check label {
-  margin: 0;
-  font-weight: 400;
-  line-height: 1.5;
-  color: #4a4a4a;
-}
-
-.auth-page .auth-check a {
-  color: #b91c1c;
-}
-
 /* Forgot password: way back to login, sized as a tap target */
 .auth-page .auth-back-link {
   justify-self: center;
@@ -439,8 +412,12 @@ input[type="password"] {
 @media (max-width: 480px) {
   .login-page-layout.auth-page {
     justify-content: flex-start;
-    padding: 64px 24px 32px;
+    padding: 16px 24px 32px;
     background: #fff;
+  }
+
+  .auth-page .logo {
+    width: 64px;
   }
 
   .auth-page .login-card {

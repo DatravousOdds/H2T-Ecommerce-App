@@ -1,347 +1,238 @@
 "use strict";
 
-import { notification, formatTimestamp, formatFollowers } from "./ui-helpers.js";
-import { escapeHtml } from "../../core/escapeHtml.js";
+import { auth, db, doc, onAuthStateChanged, onSnapshot } from "../../api/firebase-client.js";
 
-// ---------------------------------------------------------------------------
-// Data load
-// ---------------------------------------------------------------------------
+const scores = [1, 2, 3, 4, 5];
 
-export function loadReviewData(userData) {
-  // Existing accounts predate the `ratings` field, so fall back to empty
-  // rather than throwing on userData.ratings.metrics being undefined.
-  const ratings = userData.ratings || {};
-  const metrics = ratings.metrics || {};
-  const ratingCounts = ratings.ratingCount || {};
-  const totalRatings = metrics.totalRatings || 0;
+function distribution(buckets) {
+  const counts = scores.map(score => {
+    const count = Number(buckets?.[score]);
+    return Number.isSafeInteger(count) && count > 0 ? count : 0;
+  });
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const points = counts.reduce((sum, count, index) => sum + count * scores[index], 0);
+  return { counts, total, average: total ? points / total : 0 };
+}
 
-  document.querySelector("#average-rating").textContent =
-    metrics.averageRating || 0;
+function renderReviews({ ratings, stats } = {}, approvedCounts) {
+  // The two distributions overlap. Never add them together.
+  const profile = distribution(ratings?.ratingCount);
+  const approved = distribution(approvedCounts);
+  const best = approved.total >= profile.total ? approved : profile;
+  const historicalTotal = Number(ratings?.metrics?.totalRatings);
+  const historicalAverage = Number(ratings?.metrics?.averageRating ?? stats?.rating);
+  const useHistory = Number.isSafeInteger(historicalTotal) && historicalTotal > best.total
+    && historicalAverage >= 1 && historicalAverage <= 5;
+  const { counts } = best;
+  const total = useHistory ? historicalTotal : best.total;
+  const average = useHistory ? historicalAverage : best.average;
+
+  const hasReviews = Number.isSafeInteger(total) && total > 0 && average >= 1 && average <= 5;
+  const status = document.querySelector("#review-status");
+  status.textContent = hasReviews ? "" : "No reviews yet.";
+  status.hidden = hasReviews || !document.querySelector("#buyer-reviews").hidden;
+  document.querySelector("#review-content .review-wrapper").hidden = !hasReviews;
+  document.querySelector("#rating").style.display = hasReviews ? "" : "none";
+  if (!hasReviews) return;
+
+  const value = average.toFixed(1);
+  document.querySelector("#current-rating").textContent = value;
+  document.querySelector("#average-rating").textContent = value;
   document.querySelector("#total-ratings").textContent =
-    `${formatFollowers(totalRatings)} ratings`;
+    `${total.toLocaleString()} ${total === 1 ? "rating" : "ratings"}`;
 
-  for (let i = 1; i <= 5; i++) {
-    const ratingCount = ratingCounts[i] || 0;
-    const element = document.querySelector(`#rating-count-${i}`);
-    if (element) {
-      const reviewText = ratingCount === 1 ? "review" : "reviews";
-      element.textContent = `${ratingCount} ${reviewText}`;
-    }
+  const stars = document.querySelector("#review-content .rating-stars");
+  renderStars(stars, average);
 
-    const fillElement = document.querySelector(`.rating-bar-fill[data-rating="${i}"]`);
-    if (fillElement) {
-      const percentage = totalRatings > 0 ? (ratingCount/totalRatings) * 100 : 0;
-      fillElement.style.width = `${percentage}%`;
-    }
-    
-    
+  // Profiles with only summary metrics have no known breakdown.
+  const breakdown = document.querySelector("#review-content .rating-breakdown");
+  breakdown.hidden = useHistory;
+  if (useHistory) return;
+  scores.forEach((score, index) => {
+    const count = counts[index];
+    breakdown.querySelector(`#rating-count-${score}`).textContent =
+      `${count.toLocaleString()} ${count === 1 ? "rating" : "ratings"}`;
+    breakdown.querySelector(`[data-rating="${score}"]`).style.width = `${count / total * 100}%`;
+  });
+}
+
+function renderStars(stars, average) {
+  stars.setAttribute("aria-label", `${average.toFixed(1)} out of 5 stars`);
+  const rounded = Math.round(average * 2) / 2;
+  stars.replaceChildren(...scores.map(score => {
+    const icon = document.createElement("i");
+    icon.className = score <= rounded ? "fa-solid fa-star"
+      : score === rounded + 0.5 ? "fa-solid fa-star-half-stroke" : "fa-regular fa-star";
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  }));
+}
+
+const defaultAvatar = "/images/default-avatar.svg";
+const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+function reviewCard(review) {
+  const card = document.createElement("article");
+  card.className = "buyer-review";
+  const avatar = document.createElement("img");
+  avatar.alt = "";
+  avatar.width = avatar.height = 40;
+  avatar.loading = "lazy";
+  avatar.referrerPolicy = "no-referrer";
+  avatar.addEventListener("error", () => { avatar.src = defaultAvatar; }, { once: true });
+  avatar.src = /^(https:\/\/|\/(?!\/))/.test(review.profileImage) ? review.profileImage : defaultAvatar;
+
+  const author = document.createElement("div");
+  const name = document.createElement("strong");
+  name.textContent = review.username;
+  const stars = document.createElement("div");
+  stars.className = "rating-stars";
+  stars.setAttribute("role", "img");
+  renderStars(stars, review.rating);
+  author.append(name, stars);
+  card.append(avatar, author);
+  if (review.createdAt) {
+    const date = document.createElement("time");
+    date.dateTime = new Date(review.createdAt).toISOString();
+    date.textContent = dateFormat.format(review.createdAt);
+    card.append(date);
   }
+  const comment = document.createElement("p");
+  comment.textContent = review.comment;
+  card.append(comment);
+  return card;
 }
 
-// ---------------------------------------------------------------------------
-// Reply count / templates
-// ---------------------------------------------------------------------------
+// Include authentication and response parsing in the timeout. Firebase token
+// refresh does not accept an AbortSignal, so check again before starting HTTP.
+const REVIEW_TIMEOUT_MS = 20000;
 
-function updatedReplyCount(reviewCard) {
-  // Skip counting if this is a reply-card
-  if (reviewCard.classList.contains("reply-card")) return;
+async function loadComments(seller, signal) {
+  const token = await seller.getIdToken();
+  if (signal.aborted) return;
+  const response = await fetch("/api/profile/reviews", {
+    headers: { Authorization: `Bearer ${token}` },
+    signal
+  });
+  if (!response.ok) throw new Error("Review request failed");
+  const data = await response.json();
+  if (!Array.isArray(data?.reviews)) throw new Error("Invalid review response");
+  return data;
+}
 
-  const repliesContainer = reviewCard.querySelector(".review-replies");
-  if (!repliesContainer) return;
+export function initReviews(userData) {
+  const section = document.querySelector("#buyer-reviews");
+  const list = document.querySelector("#buyer-review-list");
+  const sort = document.querySelector("#buyer-review-sort");
+  const toggle = document.querySelector("#buyer-review-toggle");
+  const status = document.querySelector("#buyer-review-status");
+  const loading = document.querySelector("#buyer-review-loading");
+  const retry = document.querySelector("#buyer-review-retry");
+  const failure = document.querySelector("#buyer-review-error");
+  const retryLabel = retry.querySelector("span");
+  let reviews = [];
+  let expanded = false;
+  let currentProfile = userData;
+  let lastRatings = JSON.stringify(userData.ratings ?? {});
+  let activeRequest;
 
-  const directReplies = repliesContainer.children.length;
-  const nestedReplies = repliesContainer.querySelectorAll(
-    ".reply-card .review-replies article"
-  ).length;
-
-  const totalReplies = directReplies + nestedReplies;
-
-  const viewAllRepliesBtn = reviewCard.querySelector(".view-all-replies");
-  const hideRepliesBtn = reviewCard.querySelector(".hide-replies");
-
-  if (totalReplies > 0) {
-    viewAllRepliesBtn?.classList.remove("hidden");
-    if (viewAllRepliesBtn) {
-      const replyText = totalReplies === 1 ? "reply" : "replies";
-      viewAllRepliesBtn.innerHTML = `View all ${replyText} (${totalReplies})`;
-    }
-
-    hideRepliesBtn?.classList.add("hidden");
-    repliesContainer.classList.add("hidden");
-  } else {
-    viewAllRepliesBtn?.classList.add("hidden");
-    hideRepliesBtn?.classList.add("hidden");
+  function displayComments() {
+    section.hidden = !reviews.length;
+    document.querySelector("#review-status").hidden =
+      reviews.length > 0 || !document.querySelector("#review-content .review-wrapper").hidden;
+    document.querySelector("#buyer-review-count").textContent = `(${reviews.length})`;
+    const sorted = reviews.slice();
+    if (sort.value === "highest") sorted.sort((a, b) => b.rating - a.rating);
+    if (sort.value === "lowest") sorted.sort((a, b) => a.rating - b.rating);
+    list.replaceChildren(...(expanded ? sorted : sorted.slice(0, 3)).map(reviewCard));
+    sort.hidden = reviews.length < 2;
+    toggle.hidden = reviews.length <= 3;
+    toggle.setAttribute("aria-expanded", String(expanded));
+    toggle.textContent = expanded ? "Show fewer reviews" : `Show all ${reviews.length} reviews`;
   }
-}
 
-const REPLY_CARD_TEMPLATE = (pfp, username, replyText, timestamp) => `
-<article class="review-card reply-card">
-  <header class="user-review">
-    <div class="user-info">
-      <div class="user-image-wrapper">
-        <img
-          class="user-review-img"
-          src="${escapeHtml(pfp)}"
-          alt="user-image"
-          width="50"
-          height="50"
-        />
-      </div>
-      <div class="username-and-rating">
-        <div class="username-wrapper">
-          <h3 class="username">${escapeHtml(username)}</h3>
-          <span class="seller-badge">Seller</span>
-        </div>
-      </div>
-    </div>
-    <div class="reply-actions">
-      <time class="rating-timestamp" datetime="${escapeHtml(timestamp)}">
-        ${formatTimestamp(timestamp)}
-      </time>
-    <div class="reply-dropdown-btn">
-      <button class="reply-dropdown-btn">
-        <i class="fa-solid fa-ellipsis"></i>
-      </button>
-      <div class="reply-dropdown-content hidden">
-        <button class="edit-reply-btn">
-          <i class="fa-solid fa-pen"></i>
-          Edit Reply
-        </button>
-        <button class="delete-reply-btn">
-          <i class="fa-solid fa-trash"></i>
-          Delete Reply
-        </button>
-      </div>
-    </div>
-    </div>
-  </header>
-  <p class="review-details">
-    ${escapeHtml(replyText)}
-  </p>
-  <div class="edit-form-wrapper hidden">
-    <form class="edit-form">
-      <textarea>${escapeHtml(replyText)}</textarea>
-      <div class="edit-btn-wrapper">
-        <button type="button" class="cancel-edit">Cancel</button>
-        <button type="submit">Save</button>
-      </div>
-    </form>
-  </div>
-</article>
-`;
-
-// ---------------------------------------------------------------------------
-// Wiring
-// ---------------------------------------------------------------------------
-
-export function initReviews() {
-  const reviewModal = document.getElementById("reviews-modal");
-  const seeAllReviewsBtn = document.getElementById("see-all-reviews");
-  const closeReviewModal = document.querySelector(".review-close");
-  const reviewCards = document.querySelectorAll(".review-card");
-
-  reviewCards.forEach((reviewCard) => {
-    if (!reviewCard.classList.contains("reply-card")) {
-      updatedReplyCount(reviewCard);
-    }
-  });
-
-  seeAllReviewsBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    reviewModal.style.display = "flex";
-    document.body.style.overflow = "hidden";
-  });
-
-  closeReviewModal?.addEventListener("click", () => {
-    reviewModal.style.display = "none";
-    document.body.style.overflow = "auto";
-  });
-
-  const viewAllRepliesBtn = document.querySelectorAll(".view-all-replies");
-  const hideRepliesBtn = document.querySelectorAll(".hide-replies");
-  const likeBtn = document.querySelectorAll(".like-btn");
-
-  viewAllRepliesBtn.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const reviewCard = btn.closest(".review-card");
-      const replies = reviewCard.querySelector(".review-replies");
-
-      replies.classList.remove("hidden");
-      replies.classList.add("animate-slide-down");
-
-      btn.classList.add("hidden");
-
-      const hideBtn = reviewCard.querySelector(".hide-replies");
-      hideBtn.classList.remove("hidden");
-    });
-  });
-
-  hideRepliesBtn.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const reviewCard = btn.closest(".review-card");
-      const replies = reviewCard.querySelector(".review-replies");
-
-      replies.classList.add("animate-slide-up");
-      btn.classList.add("hidden");
-      replies.classList.add("hidden");
-
-      const viewAllBtn = reviewCard.querySelector(".view-all-replies");
-      viewAllBtn.classList.remove("hidden");
-    });
-  });
-
-  likeBtn.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      btn.classList.toggle("active");
-      // TODO: send like to server
-    });
-  });
-
-  initReplyHandlers();
-}
-
-function initReplyHandlers() {
-  const replyBtn = document.querySelectorAll(".reply-btn");
-  const cancelReplyBtn = document.querySelectorAll(".cancel-reply");
-  const submitReplyBtn = document.querySelectorAll(".reply-btn");
-
-  replyBtn.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const reviewCard = btn.closest(".review-card");
-      // Don't allow replies if there's already a seller response
-      if (reviewCard.querySelector(".reply-card")) {
-        return;
+  async function refreshComments() {
+    const seller = auth.currentUser;
+    if (seller?.uid !== userData.userId) return;
+    activeRequest?.abort();
+    const request = new AbortController();
+    activeRequest = request;
+    const timeout = setTimeout(() => request.abort(), REVIEW_TIMEOUT_MS);
+    loading.hidden = reviews.length > 0 || !failure.hidden;
+    status.textContent = reviews.length ? "Updating reviews…" : "Loading written reviews…";
+    retry.disabled = true;
+    retryLabel.textContent = "Trying again…";
+    document.querySelector("#review-status").hidden = true;
+    try {
+      const aborted = new Promise((_, reject) => {
+        request.signal.addEventListener("abort", () => reject(new Error("Review request cancelled or timed out")), { once: true });
+      });
+      const next = await Promise.race([loadComments(seller, request.signal), aborted]);
+      if (activeRequest !== request) return;
+      reviews = next.reviews;
+      renderReviews(currentProfile, next.ratingCount);
+      status.textContent = "";
+      failure.hidden = true;
+      displayComments();
+    } catch (error) {
+      if (activeRequest !== request) return;
+      status.textContent = "Couldn’t load written reviews.";
+      failure.hidden = false;
+      console.error(error);
+    } finally {
+      clearTimeout(timeout);
+      if (activeRequest === request) {
+        activeRequest = null;
+        loading.hidden = true;
+        retry.disabled = false;
+        retryLabel.textContent = "Try again";
       }
+    }
+  }
 
-      const replyFormWrapper = reviewCard.querySelector(".reply-form-wrapper");
-      replyFormWrapper?.classList.add("active");
+  retry.addEventListener("click", refreshComments);
+  sort.addEventListener("change", displayComments);
+  toggle.addEventListener("click", () => {
+    expanded = !expanded;
+    displayComments();
+  });
+
+  // All account tabs share this entry point. Wait until the seller opens
+  // the profile before subscribing and reading their order history.
+  renderReviews(userData);
+  let stopRatings;
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    if (auth.currentUser?.uid !== userData.userId) return;
+    // A slow first Firestore snapshot must not block the independent API.
+    refreshComments();
+    stopRatings = onSnapshot(doc(db, "userProfiles", userData.userId), snapshot => {
+      const profile = snapshot.data();
+      const key = JSON.stringify(profile?.ratings ?? {});
+      if (key === lastRatings) return;
+      lastRatings = key;
+      currentProfile = profile;
+      renderReviews(profile);
+      refreshComments();
+    }, error => {
+      console.error("Could not refresh profile reviews", error);
     });
   });
+  observer.observe(document.querySelector("#profile"));
 
-  cancelReplyBtn.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const replyFormWrapper = btn.closest(".reply-form-wrapper");
-      replyFormWrapper.classList.remove("active");
-    });
-  });
-
-  submitReplyBtn.forEach((btn) => {
-    const replyFormWrapper = btn.closest(".reply-form-wrapper");
-    const replyForm = replyFormWrapper?.querySelector(".reply-form");
-    const reviewCard = btn.closest(".review-card");
-
-    if (!replyForm) {
-      console.error("No reply form found");
-      return;
-    }
-
-    replyForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-
-      const textarea = replyForm.querySelector("textarea");
-      const replyText = textarea.value.trim();
-
-      if (!replyText) {
-        notification.error("Please enter a reply");
-        return;
-      }
-
-      const currentUser = {
-        pfp: reviewCard.querySelector(".user-review-img").src,
-        username: reviewCard.querySelector(".username-wrapper").textContent
-      };
-
-      const formData = {
-        pfp: currentUser.pfp,
-        username: currentUser.username,
-        text: replyText,
-        timestamp: new Date().toISOString()
-      };
-
-      let repliesContainer = reviewCard.querySelector(".review-replies");
-      if (!repliesContainer) {
-        repliesContainer = document.createElement("div");
-        repliesContainer.classList.add("review-replies");
-        reviewCard.appendChild(repliesContainer);
-      }
-
-      const newReplyCard = REPLY_CARD_TEMPLATE(
-        formData.pfp,
-        formData.username,
-        formData.text,
-        formData.timestamp
-      );
-
-      repliesContainer.insertAdjacentHTML("beforeend", newReplyCard);
-      updatedReplyCount(reviewCard);
-
-      wireUpReplyCard(repliesContainer.lastElementChild, reviewCard);
-
-      textarea.value = "";
-      replyFormWrapper.classList.remove("active");
-
-      // TODO: send reply to server
-      notification.success("Reply submitted", "reply");
-    });
-  });
-
-  // Close any open reply dropdown when clicking outside of it
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest(".reply-dropdown-btn")) {
-      document
-        .querySelectorAll(".reply-dropdown-content")
-        .forEach((dropdown) => {
-          dropdown.classList.add("hidden");
-        });
-    }
-  });
-}
-
-function wireUpReplyCard(replyCard, reviewCard) {
-  const replyDropdownBtn = replyCard.querySelector(".reply-dropdown-btn");
-  const replyDropdownContent = replyCard.querySelector(
-    ".reply-dropdown-content"
-  );
-  const editReplyBtn = replyCard.querySelector(".edit-reply-btn");
-  const deleteReplyBtn = replyCard.querySelector(".delete-reply-btn");
-  const editFormWrapper = replyCard.querySelector(".edit-form-wrapper");
-  const replyCancelEditBtn = replyCard.querySelector(".cancel-edit");
-  const editForm = replyCard.querySelector(".edit-form");
-  const replyTxt = replyCard.querySelector(".review-details");
-
-  replyDropdownBtn.addEventListener("click", () => {
-    replyDropdownContent.classList.toggle("hidden");
-  });
-
-  editReplyBtn.addEventListener("click", () => {
-    replyDropdownContent.classList.add("hidden");
-    editFormWrapper.classList.remove("hidden");
-    replyTxt.classList.add("hidden");
-  });
-
-  deleteReplyBtn.addEventListener("click", () => {
-    replyCard.remove();
-    updatedReplyCount(reviewCard);
-  });
-
-  replyCancelEditBtn.addEventListener("click", () => {
-    editFormWrapper.classList.add("hidden");
-    replyTxt.classList.remove("hidden");
-  });
-
-  editForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-
-    const editTextarea = editForm.querySelector("textarea");
-    if (!editTextarea) {
-      console.error("No edit textarea found");
-      return;
-    }
-
-    replyTxt.textContent = editTextarea.value;
-
-    editFormWrapper.classList.add("hidden");
-    replyTxt.classList.remove("hidden");
-    replyDropdownContent.classList.add("hidden");
+  // Firebase sign-in persists across tabs. Discard pending results and
+  // private comments if the account changes while this page is open.
+  const stopAuth = onAuthStateChanged(auth, user => {
+    if (user?.uid === userData.userId) return;
+    observer.disconnect();
+    stopRatings?.();
+    stopAuth();
+    activeRequest?.abort();
+    activeRequest = null;
+    reviews = [];
+    list.replaceChildren();
+    document.querySelector("#review-content").hidden = true;
+    document.querySelector("#rating").style.display = "none";
   });
 }

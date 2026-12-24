@@ -1,4 +1,4 @@
-import { checkUserStatus } from '../auth/auth.js';
+import { checkUserStatus, updateCachedUser } from '../auth/auth.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app, getDoc, updateDoc, Timestamp } from '../api/firebase-client.js';
 import { collection, setDoc } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
@@ -120,6 +120,7 @@ const courierPanel = document.getElementById('carrierPanel');
 const carrierWrapper = document.querySelector('.carrier-rows-wrapper');
 
 const courierExitBtn = document.getElementById('courierExitBtn');
+const courierConfirmBtn = document.getElementById('courierConfirmBtn');
 const dimensionExitBtn = document.getElementById('dimensionExitBtn');
 
 const currentUser =  await checkUserStatus();
@@ -127,6 +128,53 @@ const currentUser =  await checkUserStatus();
 if (!currentUser) {
     window.location.replace('/login');
 };
+
+const contactPanel = document.getElementById('seller-contact');
+const contactFirst = document.getElementById('seller-first');
+const contactLast = document.getElementById('seller-last');
+const contactPhone = document.getElementById('seller-phone');
+contactFirst.value = currentUser.firstName || '';
+contactLast.value = currentUser.lastName || '';
+contactPhone.value = currentUser.shipping?.phoneNumber || currentUser.phoneNumber || '';
+
+function readSellerContact() {
+    const firstName = contactFirst.value.trim();
+    const lastName = contactLast.value.trim();
+    const phoneNumber = contactPhone.value.replace(/[(). +\-]/g, '').replace(/^1(?=\d{10}$)/, '');
+    if (!firstName || !lastName || !/^\d{10}$/.test(phoneNumber)) return null;
+    return { firstName, lastName, phoneNumber };
+}
+
+let contactSaved = Boolean(readSellerContact() && currentUser.shipping?.phoneNumber);
+contactPanel.hidden = contactSaved;
+
+function contactError(message, field) {
+    contactPanel.hidden = false;
+    document.getElementById('seller-contact-error').textContent = message;
+    field.focus();
+    return false;
+}
+
+async function ensureSellerContact() {
+    if (contactSaved) return true;
+    const contact = readSellerContact();
+    if (!contactFirst.value.trim()) return contactError('Enter your first name.', contactFirst);
+    if (!contactLast.value.trim()) return contactError('Enter your last name.', contactLast);
+    if (!contact) return contactError('Enter a 10-digit phone number.', contactPhone);
+    try {
+        await updateDoc(doc(db, 'userProfiles', currentUser.userId), {
+            ...contact, 'shipping.phoneNumber': contact.phoneNumber, lastUpdated: new Date()
+        });
+    } catch {
+        return contactError('Could not save your contact details. Please try again.', contactFirst);
+    }
+    const shipping = { ...currentUser.shipping, phoneNumber: contact.phoneNumber };
+    Object.assign(currentUser, contact, { shipping });
+    updateCachedUser({ ...contact, shipping });
+    contactSaved = true;
+    contactPanel.hidden = true;
+    return true;
+}
 
 // Release-type listings (StockX-style calendar drops) are an admin-only
 // tool -- regular sellers never see the option. This is UI-only, same as
@@ -341,6 +389,11 @@ if (isEditing) {
     await prefillFromAuthRequest(authRequestId);
 }
 
+// Wired once here, not each time a popup opens: listeners stack, so reopening the
+// carrier popup would make Confirm & Post upload the listing more than once.
+setDimensionsListeners();
+setCourierListeners();
+
 postBtn.addEventListener('click', async () => {
     // Step 1: Validate basic information
     if (!validationInformation()) return;
@@ -354,6 +407,13 @@ postBtn.addEventListener('click', async () => {
     };
 
     const shippingType = shippingTypeRadio.value;
+
+    postBtn.disabled = true;
+    try {
+        if (!await ensureSellerContact()) return;
+    } finally {
+        postBtn.disabled = false;
+    }
 
     // Step 3: Handle prepaid shipping
     if (shippingType === "prepaid") {
@@ -374,11 +434,15 @@ draftBtn.addEventListener('click', async () => {
 });
 
 carrierWrapper.addEventListener('click', (e) => {
-    const row = e.target.closest('.carrier-row');
-    const carrierInput = row.querySelector('.form-input input[type="radio"]');
-    // console.log(carrierInput);
-    carrierInput.checked = true;
+    if (e.target.closest('.carrier-retry')) fetchShippingRates(selectedParcel);
 })
+
+// The address link opens a new tab so the unsaved listing stays put. Look again
+// when the seller comes back.
+document.addEventListener('visibilitychange', () => {
+    const waitingForAddress = courierRatesModal.classList.contains('show') && document.getElementById('addShipFromLink');
+    if (!document.hidden && waitingForAddress) fetchShippingRates(selectedParcel);
+});
 
 shippingContainers.forEach(container => {
     container.addEventListener('click', () => {
@@ -588,18 +652,12 @@ function exitModalListener(selector, modal) {
 
 // Setters
 function setCourierListeners() {
-    const courierConfirmBtn = document.getElementById('courierConfirmBtn');
     const courierBackBtn = document.getElementById('courierBackBtn');
     
     exitModalListener(courierExitBtn, courierRatesModal);
 
     courierConfirmBtn.addEventListener('click', async () => {
         const selectedRate = document.querySelector('input[name="carrier-price"]:checked');
-
-        if (!selectedRate) {
-            alert("shipping rate must be selected!");
-            return;
-        }
 
         removeCourierRatesModal();
 
@@ -628,6 +686,8 @@ function setCourierListeners() {
 
 function setDimensionsListeners() {
     const defaultsBtn = document.getElementById('defaultsBtn');
+
+    exitModalListener(dimensionExitBtn, packageDimensions);
 
     defaultsBtn.addEventListener('click', () => {
         // Same slug-parsing as collectListingInfo() -- productCategory.value
@@ -1037,104 +1097,71 @@ function removeError(elementId) {
 function carrierRowSkeletonHTML() {
     return `
         <div class="carrier-row carrier-row-skeleton">
-            <div class="carrier-info">
-                <div class="carrier-image-wrapper">
-                    <div class="skeleton" style="width:64px;height:64px;border-radius:8px;"></div>
-                </div>
-                <div class="carrier-title">
-                    <span class="skeleton skeleton-line" style="width:140px;"></span>
-                    <p><span class="skeleton skeleton-line" style="width:90px;"></span></p>
-                </div>
-            </div>
-            <div class="carrier-pricing">
-                <div class="carrier-price">
-                    <span class="skeleton skeleton-line" style="width:60px;"></span>
-                    <p><span class="skeleton skeleton-line" style="width:50px;"></span></p>
-                </div>
-            </div>
+            <span class="carrier-title">
+                <span class="skeleton skeleton-line" style="width:140px;"></span>
+                <span class="skeleton skeleton-line" style="width:90px;"></span>
+            </span>
+            <span class="skeleton skeleton-line" style="width:60px;"></span>
         </div>
     `;
 }
 
 function renderCarrierSkeletons(count = 3) {
-    removeError('carrierPanel');
+    courierConfirmBtn.hidden = false;
+    courierConfirmBtn.disabled = true;
     carrierWrapper.innerHTML = Array.from({ length: count }, carrierRowSkeletonHTML).join('');
 }
 
+// Shown in place of the rates when there are none to pick, so there is nothing to
+// confirm either.
+function showCarrierNotice(title, message, actions = '') {
+    courierConfirmBtn.hidden = true;
+    carrierWrapper.innerHTML = `
+        <div class="carrier-notice">
+            <strong>${title}</strong>
+            <p>${message}</p>
+            ${actions}
+        </div>
+    `;
+}
+
 function displayShippingCouriers(couriersArray) {
-    const panel = document.getElementById('carrierPanel');
-    panel.style.display = 'block';
-
-    const carrierRows = document.querySelector('.carrier-rows-wrapper');
-    carrierRows.innerHTML = '';
-
     if (couriersArray.length === 0) {
-        showError('carrierPanel', 'No shipping rates were found for this package. Try adjusting the dimensions or weight.');
+        showCarrierNotice('No rates for this package', 'Go back and check the size and weight.');
         return;
     }
 
-    couriersArray.forEach(rate => {
+    // Cheapest first (sorted by the server), so the first one starts selected.
+    carrierWrapper.innerHTML = couriersArray.map((rate, index) => {
         const totalCharge = (rate.shipmentCost + rate.otherCost).toFixed(2);
 
-        // create row element
-        const carrierRow = document.createElement('div');
-        carrierRow.classList.add('carrier-row');
-        carrierRow.dataset.id = `${rate.carrierCode}-${rate.serviceCode}`;
-        carrierRow.innerHTML = `
-            <div class="carrier-info">
-                <div class="carrier-title">
-                    <span>${rate.serviceName}</span>
-                </div>
-            </div>
-            <div class="carrier-pricing">
-                <div class="carrier-price">
-                    <span>$${totalCharge}</span>
-                    <p>est. rate</p>
-                    <p class="delivery-estimate">${getDeliveryEstimate(rate.serviceCode)}</p>
-                </div>
-
-                <div class="form-input">
-                    <label for="carrier-price"></label>
-                    <input
-                        type="radio"
-                        name="carrier-price"
-                        id="carrier-price"
-                        value="${totalCharge}"
-                        data-carrier-code="${rate.carrierCode}"
-                        data-service-code="${rate.serviceCode}"
-                        data-service-name="${rate.serviceName}"
-                    >
-                </div>
-            </div>
+        return `
+            <label class="carrier-row">
+                <input
+                    type="radio"
+                    name="carrier-price"
+                    value="${totalCharge}"
+                    data-carrier-code="${rate.carrierCode}"
+                    data-service-code="${rate.serviceCode}"
+                    data-service-name="${rate.serviceName}"
+                    ${index === 0 ? 'checked' : ''}
+                >
+                <span class="carrier-title">
+                    <strong>${rate.serviceName}</strong>
+                    <span>${getDeliveryEstimate(rate.serviceCode)}</span>
+                    ${index === 0 ? '<span class="carrier-tag">Lowest price</span>' : ''}
+                </span>
+                <span class="carrier-price"><strong>$${totalCharge}</strong><span>est. rate</span></span>
+            </label>
         `;
-
-        carrierRows.append(carrierRow);
-
-    })
-
-    // add listeners to new elements
-    const courierOptions = document.querySelectorAll('.carrier-rows-wrapper .carrier-row');
-    console.log("All courier options: ", courierOptions);
-    courierOptions.forEach(option => {
-        option.addEventListener('click', () => {
-            // console.log("clicked option: ", option);
-            const radioInput = option.querySelector('.carrier-pricing .form-input input[type="radio"]');
-            console.log("Selected radio input: ", radioInput);
-            radioInput.checked = true;
-             // remove selected from all first
-             courierOptions.forEach(c => c.classList.remove('selected'));
-             // add to clicked one
-             option.classList.add('selected');
-        });
-    })
-
+    }).join('');
+    courierConfirmBtn.disabled = false;
 }
 
 function showCourierRatesModal() {
     courierRatesModal.classList.add('show');
     modalOverlay.classList.add('show');
-
-    setCourierListeners();
+    courierRatesModal.focus();
 }
 
 function removeCourierRatesModal() {
@@ -1152,8 +1179,6 @@ function showDimensionsModal() {
     const category = CATEGORY_DEFAULTS[rawCategory] ? rawCategory : rawCategory.split("-")[1];
 
     setDefaultDimensions(category);
-    exitModalListener(dimensionExitBtn, packageDimensions);
-    setDimensionsListeners();
 
     packageDimensions.classList.add('show');
     modalOverlay.classList.add('show');
@@ -1413,7 +1438,7 @@ function readListingDraft() {
             details: Boolean(title && brand && condition && productDescription.value.trim() && !releaseDateError()),
             // Stricter than the validator, which accepts "0".
             price: estimateTakeHome(productPrice.value) !== null,
-            shipping: Boolean(shippingRadio)
+            shipping: Boolean(shippingRadio && readSellerContact())
         }
     };
 }
@@ -1736,39 +1761,62 @@ function handleVideoUpload(input, preview, removeBtn) {
 }
 
 
+const SHIP_FROM_FIELDS = ['address', 'city', 'state', 'zipCode', 'country'];
+const isCompleteShipFrom = (shipping) => SHIP_FROM_FIELDS.every(field => shipping?.[field]);
+
+// The profile is cached per browser tab, so an address added in another tab is
+// missing here until it is read fresh. Returns null when there really isn't one.
+async function getShipFromAddress() {
+    if (isCompleteShipFrom(currentUser.shipping)) return currentUser.shipping;
+
+    const profile = await getDoc(doc(db, 'userProfiles', currentUser.userId));
+    const shipping = profile.data()?.shipping;
+    if (!isCompleteShipFrom(shipping)) return null;
+
+    currentUser.shipping = shipping;
+    updateCachedUser({ shipping });
+    return shipping;
+}
+
 async function fetchShippingRates(parcel) {
-    const shipping = currentUser.shipping;
-    const requiredFields = ['address', 'city', 'state', 'zipCode', 'country'];
-    const missingShippingInfo = !shipping || requiredFields.some(field => !shipping[field]);
-
-    if (missingShippingInfo) {
-        showError('carrierPanel', 'Add your shipping address in your profile before requesting rates.');
-        return;
-    }
-
     renderCarrierSkeletons();
-    const payload = {
-        fromPostalCode: shipping.zipCode,
-        toState: PLACEHOLDER_DESTINATION.state,
-        toCountry: PLACEHOLDER_DESTINATION.country_alpha2,
-        toPostalCode: PLACEHOLDER_DESTINATION.postal_code,
-        weight: {
-            value: parseFloat(parcel.weight),
-            units: "pounds"
-        },
-        dimensions: {
-            units: "inches",
-            length: parseFloat(parcel.length),
-            width: parseFloat(parcel.width),
-            height: parseFloat(parcel.height)
-        },
-        // "other" is too ambiguous a category to commit to a package type --
-        // every other category ships in a box, so declaring it gets a more
-        // accurate rate instead of ShipStation guessing from dimensions alone.
-        ...(parcel.category !== 'other' ? { packageCode: "package" } : {})
-    };
 
     try {
+        const shipping = await getShipFromAddress();
+        // Back + Load Rates starts a newer request; drop this one's answer.
+        if (parcel !== selectedParcel) return;
+
+        if (!shipping) {
+            showCarrierNotice(
+                'Add your shipping address',
+                "Carriers price a label from where you ship. Your listing stays open here while you add it.",
+                `<a class="btn confirm-btn" id="addShipFromLink" href="/profile?tab=profile" target="_blank">Add address</a>
+                 <button type="button" class="carrier-retry">I've added it</button>`
+            );
+            return;
+        }
+
+        const payload = {
+            fromPostalCode: shipping.zipCode,
+            toState: PLACEHOLDER_DESTINATION.state,
+            toCountry: PLACEHOLDER_DESTINATION.country_alpha2,
+            toPostalCode: PLACEHOLDER_DESTINATION.postal_code,
+            weight: {
+                value: parseFloat(parcel.weight),
+                units: "pounds"
+            },
+            dimensions: {
+                units: "inches",
+                length: parseFloat(parcel.length),
+                width: parseFloat(parcel.width),
+                height: parseFloat(parcel.height)
+            },
+            // "other" is too ambiguous a category to commit to a package type --
+            // every other category ships in a box, so declaring it gets a more
+            // accurate rate instead of ShipStation guessing from dimensions alone.
+            ...(parcel.category !== 'other' ? { packageCode: "package" } : {})
+        };
+
         const response = await fetch('/rates/compare', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json'},
@@ -1780,12 +1828,16 @@ async function fetchShippingRates(parcel) {
             throw new Error(errorBody.error || `Response status: ${response.status}`)
         }
         const result =  await response.json();
-        const bestShippingCourier = result.slice(0, 5);
-        displayShippingCouriers(bestShippingCourier);
+        if (parcel !== selectedParcel) return;
+        displayShippingCouriers(result.slice(0, 5));
     } catch (error) {
         console.error("Error fetching data:", error);
-        carrierWrapper.innerHTML = '';
-        showError('carrierPanel', 'Could not load shipping rates. Please try again.');
+        if (parcel !== selectedParcel) return;
+        showCarrierNotice(
+            "We couldn't get shipping rates",
+            'Try again, or close this and pick Ship it yourself to post now.',
+            '<button type="button" class="btn confirm-btn carrier-retry">Try again</button>'
+        );
     }
 }
 
@@ -1886,6 +1938,7 @@ async function saveListingToFirebase(data) {
 }
 
 async function uploadListing() {
+    if (!contactSaved) return;
     showSavingModal();
     try {
         const images = collectImageData('.image-preview');

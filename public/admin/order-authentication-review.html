@@ -30,7 +30,7 @@
 
       <header class="content-header">
         <h1>Order Authentication Review</h1>
-        <p class="subheader">Buyer-opted-in orders awaiting a pass/fail decision</p>
+        <p class="subheader">Orders where the buyer asked for an authenticity check</p>
       </header>
 
       <!-- hidden until the admin check passes -->
@@ -45,9 +45,50 @@
         <p>You don't have access to this page.</p>
       </section>
 
-      <section id="review-list" class="review-list">
-        <p class="default-paragraph">Loading requests...</p>
+      <!-- hidden until the admin check passes, so non-admins never see the tiles -->
+      <dl id="review-stats" class="review-stats review-stats--pair" hidden>
+        <div class="review-stat">
+          <dt>Waiting on review</dt>
+          <dd data-stat="total">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Waiting longest</dt>
+          <dd data-stat="oldest">--</dd>
+        </div>
+      </dl>
+
+      <!-- hidden until there are orders to list -->
+      <section id="review-queue" class="review-queue" hidden>
+        <div class="review-toolbar">
+          <h2>Queue</h2>
+          <input id="review-search" type="search" placeholder="Order # or item" aria-label="Search orders" />
+        </div>
+        <p id="review-no-match" class="review-no-match" role="status" hidden>No orders match your search.</p>
+        <div class="review-table-wrap">
+          <table class="review-table review-table--orders">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Item</th>
+                <th scope="col">Order total</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="review-col-action">Action</th>
+              </tr>
+            </thead>
+            <tbody id="review-rows"></tbody>
+          </table>
+        </div>
       </section>
+
+      <section id="review-list" class="review-list">
+        <p class="default-paragraph">Loading orders...</p>
+      </section>
+
+      <!-- One shared side panel; JS fills it with the order that was clicked -->
+      <dialog id="review-panel" class="review-panel" aria-label="Order details">
+        <button type="button" class="review-panel-close" aria-label="Close">&times;</button>
+        <div id="review-panel-body"></div>
+      </dialog>
     </main>
 
     <section id="newsletter">

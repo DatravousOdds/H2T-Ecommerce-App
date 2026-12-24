@@ -36,12 +36,12 @@ import {
   loadTaxDocuments,
   loadYearFilters
 } from "./statements-tax.js";
-import { initReviews, loadReviewData } from "./reviews.js";
+import { initReviews } from "./reviews.js";
 
 
 
 // ---------------------------------------------------------------------------
-// Display-only profile header data (avatar, username, stats, join date)
+// Display-only profile header data (avatar, stats, join date)
 // ---------------------------------------------------------------------------
 
 function loadProfileDisplayData(userData) {
@@ -62,8 +62,6 @@ function loadProfileDisplayData(userData) {
   document.querySelector(".avatar-skeleton")?.classList.add("hidden");
 
   showAccountOwner(userData);
-
-  document.querySelector("#username").textContent = `@${userData.username}`;
 
   // Existing accounts predate `accountInfo`, so guard against it being
   // missing rather than throwing and aborting the rest of this function
@@ -94,16 +92,6 @@ function loadProfileDisplayData(userData) {
   );
   document.querySelector("#following-count").classList.remove("hidden");
   document.querySelector("#following .stat-skeleton")?.classList.add("hidden");
-
-  // No ratings yet -> hide the "Rating" stat instead of showing a fake 0/5.
-  const totalRatings = userData.ratings?.metrics?.totalRatings || 0;
-  const ratingStat = document.querySelector("#rating");
-  if (totalRatings > 0) {
-    ratingStat.style.display = "";
-    document.querySelector("#current-rating").textContent = stats.rating;
-  } else {
-    ratingStat.style.display = "none";
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +125,7 @@ async function loadProfileData() {
       profileDataSection?.classList.remove("is-loading");
       shippingDataSection?.classList.remove("is-loading");
       loadProfileDisplayData(userData);
-      loadReviewData(userData);
+      initReviews(userData);
       // Not awaited, and before the awaits below, so its queries don't wait on every earlier tab.
       initCertificates(userData).catch((error) => console.error("Certificates tab failed to load:", error));
       // Not awaited: admin stats shouldn't hold up the rest of the profile.
@@ -190,7 +178,6 @@ function wireLogout() {
   initProfileInfo();
   initProfileMedia();
   initBio();
-  initReviews();
   wireLogout();
   initCartDrawer();
 

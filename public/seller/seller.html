@@ -257,6 +257,24 @@
                 <p>Pick how you'll get it to the buyer.</p>
               </div>
             </div>
+            <div id="seller-contact" hidden>
+                <p>Before you list, add your shipping contact details. We'll save them to your profile.</p>
+                <div class="field-row">
+                    <div class="input-container">
+                        <label for="seller-first">First name</label>
+                        <input class="input-width-full input-bordered" id="seller-first" autocomplete="given-name" required>
+                    </div>
+                    <div class="input-container">
+                        <label for="seller-last">Last name</label>
+                        <input class="input-width-full input-bordered" id="seller-last" autocomplete="family-name" required>
+                    </div>
+                    <div class="input-container">
+                        <label for="seller-phone">Phone number</label>
+                        <input class="input-width-full input-bordered" id="seller-phone" type="tel" autocomplete="tel" placeholder="(555) 555-5555" required>
+                    </div>
+                </div>
+                <p role="alert" id="seller-contact-error" class="text-danger"></p>
+            </div>
             <div class="input-grid-wrapper">
                 <div class="shipping-btn-container">
                     <div class="container-header">
@@ -381,20 +399,22 @@
             </div>
         </div> 
 
-        <div class="courier-rates-modal" id="courierRatesModal">
+        <div class="courier-rates-modal" id="courierRatesModal" role="dialog" aria-modal="true" aria-labelledby="courierTitle" tabindex="-1">
                 <div class="m-header">
-                    <h5>Select a carrier</h5>
-                    <div class="modal-exit" id="courierExitBtn">
-                        <i class="fa-solid fa-xmark"></i>
-                    </div>  
+                    <div class="title">
+                        <h5 id="courierTitle">Choose a shipping label</h5>
+                        <p>The label cost comes out of your payout after your item sells.</p>
+                    </div>
+                    <button type="button" class="modal-exit" id="courierExitBtn" aria-label="Close">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                    </button>
                 </div>
 
-                <div class="carrier-panel" id="carrierPanel">
+                <div class="carrier-panel" id="carrierPanel" aria-live="polite">
                     <div class="carrier-rows-wrapper">
                         <!-- Dynamically -->
                     </div>
                 </div>
-                <p class="errorText" id="error-carrierPanel"></p>
 
                 <div class="m-footer">
                     <button type="button" class="btn" id="courierBackBtn">Back</button>

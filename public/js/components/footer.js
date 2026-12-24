@@ -51,6 +51,7 @@ const createFooter = async () => {
     <div class="col">
       <h4>Company</h4>
       <a href="/about">About Us</a>
+      <a href="/how-it-works">How It Works</a>
       <a href="/authenticate">Authentication</a>
     </div>
 
