@@ -1,3 +1,4 @@
+import { welcomePrice } from './welcomePrice.js';
 import { checkUserStatus } from "../auth/auth.js";
 import { formatFirebaseDate } from "../core/global.js";
 import { escapeHtml, safeIcon } from "../core/escapeHtml.js";
@@ -193,7 +194,8 @@ function displayOrderPendingFallback() {
 };
 
 function displayOrderConfirmation(orderData) {
-    console.log("order data:",orderData)
+    const { originalPrice, listingPrice, welcomeCents } = orderData.item;
+    const welcome = welcomeCents > 0 ? welcomePrice(originalPrice, welcomeCents) : null;
     const detailsGrid = document.querySelector('.details-grid');
     detailsGrid.innerHTML = "";
     detailsGrid.innerHTML = `
@@ -264,7 +266,7 @@ function displayOrderConfirmation(orderData) {
                                     <p class="cart-item-brand">${escapeHtml(orderData.item.brand)}</p>
                                     <p class="cart-item-name">${escapeHtml(orderData.item.name)}</p>
                                     <p class="cart-item-size">Size: ${escapeHtml(orderData.item.size)}</p>
-                                    <p class="cart-item-price">$${orderData.item.originalPrice}</p>
+                                    <p class="cart-item-price">${welcome ? welcome.item : '$' + escapeHtml(originalPrice)}</p>
                                 </div>
                             
                             </div> 
@@ -288,9 +290,11 @@ function displayOrderConfirmation(orderData) {
                     <div class="order-total">
                         <div class="line-item-container">
                           <dt>Item Price:</dt>
-                          <dd>$${orderData.item.listingPrice}</dd>
+                          <dd>$${Number(welcome ? originalPrice : listingPrice).toFixed(2)}</dd>
                         </div>
-                        ${orderData.item.promoDiscountApplied ? `
+                        ${welcome ? `
+                        <div class="line-item-container welcome-saving">${welcome.saving}</div>
+                        ` : orderData.item.promoDiscountApplied ? `
                         <div class="line-item-container promo-discount-line">
                           <dt>Promo Discount:</dt>
                           <dd>-$${(orderData.item.originalPrice - orderData.item.listingPrice).toFixed(2)}</dd>

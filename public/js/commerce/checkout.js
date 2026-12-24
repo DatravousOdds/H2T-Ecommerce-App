@@ -1,3 +1,4 @@
+import { welcomePrice } from './welcomePrice.js';
 import { collection, getDocs, db } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { escapeHtml, safeIcon } from '../core/escapeHtml.js';
@@ -252,8 +253,10 @@ function calculateTax(address, name, phone, code = appliedCode) {
                 document.querySelector('#marketplace-fee').textContent = '$' + result.marketplaceFee;
                 document.querySelector('.promo-discount-line')?.remove();
                 const row = document.querySelector('#welcome-saving');
+                const price = welcomePrice(result.originalPrice, result.welcomeCents);
+                document.querySelector('.cart-item-price').innerHTML = price.item;
                 row.hidden = false;
-                row.querySelector('dt').textContent = '-$' + (result.welcomeCents / 100).toFixed(2);
+                row.innerHTML = price.saving;
             }
             const update = await elements.fetchUpdates();
             if (update?.error) throw update.error;
@@ -470,8 +473,8 @@ function displayOrderSummary(data, isAuthPayment = false) {
               <dd>Item Price:</dd>
               <dt id="item-price">$${data.originalPrice.toFixed(2)}</dt>
             </div>
-            <div id="welcome-saving" class="line-item-container" hidden>
-              <dd>Welcome discount (5%)</dd><dt></dt>
+            <div role="status" aria-atomic="true">
+              <div id="welcome-saving" class="line-item-container welcome-saving" hidden></div>
             </div>
             ${data.promoDiscountApplied ? `
             <div class="line-item-container promo-discount-line">
