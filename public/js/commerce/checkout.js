@@ -31,6 +31,7 @@ let taxRequestSeq = 0;
 let taxQueue = Promise.resolve();
 let shipping;
 let appliedCode;
+let retryQuote = false;
 let paying = false;
 // Distinct from isAuthPayment above, which means "this checkout IS an
 // authentication-tier service fee purchase." This means "this listing
@@ -220,6 +221,7 @@ function handleShippingAddressChange(event) {
 function calculateTax(contact, code = appliedCode) {
     const { address, firstName, lastName, phone } = contact;
     const requestId = ++taxRequestSeq;
+    retryQuote = false;
     isTaxReady = false;
     updateSubmitState();
 
@@ -274,25 +276,44 @@ function calculateTax(contact, code = appliedCode) {
             console.error("Tax calculation failed:", error);
             showMessage("We couldn't calculate tax for that address. Please double-check it and try again.");
         } finally {
-            if (requestId === taxRequestSeq) updateSubmitState();
+            if (requestId === taxRequestSeq) {
+                retryQuote = !isTaxReady;
+                updateSubmitState();
+            }
         }
     });
+}
+
+function pendingWelcomeCode() {
+    const input = document.querySelector('#welcome-code');
+    return input && !input.form.hidden ? input.value.trim() : '';
 }
 
 function updateSubmitState() {
     const submitBtn = document.querySelector('#submit');
     const buttonText = document.querySelector('#button-text');
     if (!submitBtn) return;
-    submitBtn.disabled = !isTaxReady || paying;
+    const canRetry = retryQuote && shipping;
+    const needsCode = !!pendingWelcomeCode();
+    submitBtn.disabled = paying || (!canRetry && (!isTaxReady || needsCode));
     const apply = document.querySelector('#welcome-form button');
     if (apply) apply.disabled = !isTaxReady || paying;
-    if (buttonText) buttonText.textContent = isTaxReady ? "Pay now" : "Enter shipping address to continue";
+    if (buttonText) {
+        if (canRetry) buttonText.textContent = "Retry price update";
+        else if (!isTaxReady) buttonText.textContent = shipping ? "Updating total…" : "Enter shipping address to continue";
+        else buttonText.textContent = needsCode ? "Apply or clear your code" : "Pay now";
+    }
 }
 
 async function handleSubmit(e) {
     e.preventDefault()
 
     if (paying) return;
+    if (retryQuote && shipping) {
+        calculateTax(shipping, pendingWelcomeCode() || appliedCode);
+        return;
+    }
+    if (pendingWelcomeCode()) return;
     if (!isTaxReady) {
         showMessage("Please enter a valid shipping address before continuing.");
         return;
@@ -565,6 +586,10 @@ function displayOrderSummary(data, isAuthPayment = false) {
     // or immediately for auth payments which skip tax entirely) rather than
     // the disabled attribute alone -- see handleSubmit's guard and
     // updateSubmitState().
+    document.querySelector('#welcome-code')?.addEventListener('input', () => {
+        document.querySelector('#welcome-error').textContent = '';
+        updateSubmitState();
+    });
     document.querySelector('#welcome-form')?.addEventListener('submit', event => {
         event.preventDefault();
         if (!shipping || !isTaxReady || paying) return;

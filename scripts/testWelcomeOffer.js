@@ -72,7 +72,23 @@ async function request(email) {
   for (intent.status of ["requires_capture", "processing", "succeeded"]) {
     assert.equal(await claim("c"), false);
   }
+  // Simulate losing the status write after Resend has accepted a real code.
+  const run = db.runTransaction;
+  const retry = { uid: "retry", email: "retry@example.com" };
+  let delivered;
+  resend.emails.send = async message => {
+    delivered = message.text.match(/[A-F0-9]{16}/)[0];
+    db.runTransaction = async () => { throw new Error("status unavailable"); };
+    return {};
+  };
+  assert.equal(await request(retry.email), 200);
+  db.runTransaction = run;
+  assert.equal(await claim("retry", delivered, retry), true);
+
+  const original = [...records.entries()].find(([key, doc]) => key.startsWith("welcomeOffers/") && doc.uid === token.uid)[1];
+  original.requestedAt -= 61000;
   resend.emails.send = async () => ({ error: { name: "simulated_failure" } });
-  assert.equal(await request("retry@example.com"), 503);
+  assert.equal(await request(email), 503);
+  assert.equal(await claim("b"), true);
   console.log("Welcome signup, delivery failure and redemption checks passed.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

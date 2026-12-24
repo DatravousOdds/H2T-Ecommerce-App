@@ -46,6 +46,8 @@ function signupHandler(db, resend) {
     const ref = offerRef(db, email);
     const limit = db.collection("welcomeRateLimits").doc(digest(req.ip));
     const now = Date.now();
+    const code = randomBytes(8).toString("hex").toUpperCase();
+    const codeHash = digest(code);
     try {
       const allowed = await db.runTransaction(async tx => {
         const prior = (await tx.get(ref)).data();
@@ -53,7 +55,8 @@ function signupHandler(db, resend) {
         const count = bucket?.until > now ? bucket.count : 0;
         if (count >= 10 || prior?.requestedAt > now - 60000) return false;
         tx.set(limit, { count: count + 1, until: count ? bucket.until : now + 3600000 });
-        tx.set(ref, { requestedAt: now }, { merge: true });
+        // Persist before delivery. Keep the last delivered code valid if a resend fails.
+        tx.set(ref, { requestedAt: now, pendingCodeHash: codeHash }, { merge: true });
         return true;
       });
       if (!allowed) return res.status(429).json({ message: "Please wait before requesting another code." });
@@ -62,7 +65,6 @@ function signupHandler(db, resend) {
       // An anonymous form must never override an existing unsubscribe.
       await newsletterContact(resend, email, "signup");
 
-      const code = randomBytes(8).toString("hex").toUpperCase();
       const result = await resend.emails.send({
         from: "Hexxo <noreply@hexxo.store>",
         to: email,
@@ -70,7 +72,17 @@ function signupHandler(db, resend) {
         text: "Your welcome code is " + code + ".\n\nSign in at https://www.hexxo.store with this email and enter your code at checkout after adding your shipping address. Save 5% on your first listing purchase. One use per account and email. Cannot be combined with another buyer discount."
       });
       if (result.error) throw result.error;
-      await ref.set({ codeHash: digest(code), sentAt: now }, { merge: true });
+      // A late response must not overwrite a newer request. If this bookkeeping
+      // fails, the already persisted pending hash still authorizes redemption.
+      try {
+        await db.runTransaction(async tx => {
+          if ((await tx.get(ref)).data()?.pendingCodeHash === codeHash) {
+            tx.set(ref, { codeHash, sentAt: now, pendingCodeHash: null }, { merge: true });
+          }
+        });
+      } catch (error) {
+        console.error("Welcome delivery status update failed", error.name);
+      }
       return res.json({ success: true });
     } catch (error) {
       console.error("Welcome signup failed", error.name);
@@ -87,8 +99,9 @@ async function reserveWelcome(db, stripe, token, code, intentId) {
   const offer = offerRef(db, email);
   const buyer = db.collection("welcomeBuyers").doc(token.uid);
   const codeHash = digest(code.toUpperCase());
+  const matches = record => record?.codeHash === codeHash || record?.pendingCodeHash === codeHash;
   const prior = (await offer.get()).data();
-  if (prior?.codeHash !== codeHash || (prior.uid && prior.uid !== token.uid)) return false;
+  if (!matches(prior) || (prior.uid && prior.uid !== token.uid)) return false;
   const orders = db.collection("orders").where("buyerId", "==", token.uid).select("status", "fulfillmentStatus");
   const previous = prior.intentId;
   if (previous && previous !== intentId) {
@@ -102,7 +115,7 @@ async function reserveWelcome(db, stripe, token, code, intentId) {
   return db.runTransaction(async tx => {
     const current = (await tx.get(offer)).data();
     const owner = (await tx.get(buyer)).data();
-    if (current?.codeHash !== codeHash || current.intentId !== previous ||
+    if (!matches(current) || current.intentId !== previous ||
         (owner && owner.offerId !== offer.id)) return false;
     const history = await tx.get(orders);
     if (history.docs.some(doc => {

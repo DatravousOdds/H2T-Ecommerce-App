@@ -52,7 +52,13 @@ async function test(browser) {
     if (pathname === "/create-checkout-session") return route.fulfill({json:{clientSecret:"demo_secret_test",livemode:false,publishableKey:"pk_test_fixture"}});
     if (pathname === "/tax/calculate") {
       taxes.push(route.request().postDataJSON());
+      if (taxes.at(-1).welcomeCode === "invalid") {
+        return route.fulfill({status:400,json:{message:"Invalid code"}});
+      }
       if (taxes.at(-1).welcomeCode) {
+        if (taxes.filter(t => t.welcomeCode === "1234567890ABCDEF").length === 1) {
+          return route.fulfill({status:502,json:{message:"Temporary failure"}});
+        }
         return route.fulfill({json:{tax:"1.00",total:"10.50",originalPrice:10,welcomeCents:50,marketplaceFee:"0.00"}});
       }
       return route.fulfill({json:{tax:1,total:11}});
@@ -195,13 +201,23 @@ async function test(browser) {
   await page.waitForFunction(()=>!document.querySelector("#submit").disabled);
   assert.equal(taxes.length,1);
   assert.equal(taxes[0].lastName,"De Leon");
+  await page.fill("#welcome-code","invalid");
+  assert(await page.isDisabled("#submit"));
+  await page.click("#welcome-form button");
+  await page.waitForSelector("#welcome-error:not(:empty)");
+  await page.waitForSelector("#welcome-form button:enabled");
+  assert(await page.isDisabled("#submit"));
+  await page.fill("#welcome-code","");
+  assert(await page.isEnabled("#submit"));
   await page.fill("#welcome-code","1234567890ABCDEF");
   await page.click("#welcome-form button");
+  await page.getByRole("button",{name:"Retry price update"}).click();
   await page.waitForSelector("#welcome-saving");
-  assert.equal(taxes[1].firstName,"Jo");
-  assert.equal(taxes[1].lastName,"De Leon");
-  assert.equal(taxes[1].phone,"4155550142");
-  assert.equal(taxes[1].welcomeCode,"1234567890ABCDEF");
+  assert.equal(taxes.at(-2).welcomeCode,"1234567890ABCDEF");
+  assert.equal(taxes.at(-1).firstName,"Jo");
+  assert.equal(taxes.at(-1).lastName,"De Leon");
+  assert.equal(taxes.at(-1).phone,"4155550142");
+  assert.equal(taxes.at(-1).welcomeCode,"1234567890ABCDEF");
   assert.equal(await page.innerText("#welcome-saving strong"),"−$0.50");
   assert.equal(await page.innerText("#summary-total"),"$10.50 USD");
   await page.evaluate(()=>changeShipping({complete:false,value:{}}));
