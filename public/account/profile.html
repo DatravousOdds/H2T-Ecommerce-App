@@ -129,6 +129,9 @@
                   <span class="account-label">Admin</span>
                 </a>
               </li>
+              <li id="contact-row">
+                <a href="/contact"><span class="account-label">Contact us</span></a>
+              </li>
               <li class="tab-btn" id="logout-btn">
                 <a href="#">
                   <i class="fa-solid fa-right-from-bracket"></i>
@@ -5560,6 +5563,17 @@
               <h2 class="admin-dashboard__section-title" id="admin-needs-action-title">Needs action</h2>
               <div class="stat-grid" id="admin-needs-action"></div>
             </section>
+
+            <!-- Not an .admin-dashboard__section: admin.js hides those when the stats fail to load. -->
+            <nav class="admin-dashboard__panel" aria-labelledby="admin-review-title">
+              <h2 class="admin-dashboard__panel-title" id="admin-review-title">Review pages</h2>
+              <ul class="admin-review-links">
+                <li><a class="admin-dashboard__panel-link" href="/admin/authentication-review.html">Authentication</a></li>
+                <li><a class="admin-dashboard__panel-link" href="/admin/delivery-confirmation-review.html">Delivery Confirmation</a></li>
+                <li><a class="admin-dashboard__panel-link" href="/admin/order-authentication-review.html">Order Authentication</a></li>
+                <li><a class="admin-dashboard__panel-link" href="/admin/brand-review.html">Brands</a></li>
+              </ul>
+            </nav>
 
             <section class="admin-dashboard__section" aria-labelledby="admin-users-title">
               <h2 class="admin-dashboard__section-title" id="admin-users-title">Users</h2>
