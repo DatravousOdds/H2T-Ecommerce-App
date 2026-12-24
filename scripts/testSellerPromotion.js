@@ -34,7 +34,7 @@ vm.runInNewContext([
   zeroFeeSnapshot: { getPromo: async id => ({
     exists: !!records.sellerPromos[id], data: () => records.sellerPromos[id]
   }) },
-  process: { env },
+  process: { env }, stripeLive: false,
   reserveWelcome: async (_db, _stripe, _token, code) => code === "valid",
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },

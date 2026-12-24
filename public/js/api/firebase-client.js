@@ -40,6 +40,7 @@ import {
   signOut,
   updateProfile,
   sendPasswordResetEmail,
+  sendEmailVerification,
   setPersistence, 
   browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
@@ -99,6 +100,7 @@ export {
   getFirestore,
   updateProfile,
   sendPasswordResetEmail,
+  sendEmailVerification,
   Timestamp,
   onSnapshot,
   uploadBytes,

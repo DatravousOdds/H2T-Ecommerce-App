@@ -610,7 +610,8 @@ async function handleShipstationTrackingUpdate(orderRef, labelId, data) {
 
 app.use(express.json());
 const { signupHandler, preferenceHandler, reserveWelcome } = require("./services/welcomeOffer");
-app.post("/api/welcome", signupHandler(db, resendClient));
+const stripeLive = /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY);
+app.post("/api/welcome", signupHandler(db, resendClient, stripeLive));
 app.get("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 app.post("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 require("./services/usernames").registerUsernameRoutes(app, db, verifyAuth);
@@ -4398,9 +4399,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
   try {
     const key = process.env.STRIPE_PUBLISHABLE_KEY;
     // Never serialize a secret, even if deployment variables were mixed up.
-    const live = /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY);
-    const prefix = live ? "pk_live_" : "pk_test_";
-    if ((key && !key.startsWith(prefix)) || (!live && !key)) {
+    const prefix = stripeLive ? "pk_live_" : "pk_test_";
+    if ((key && !key.startsWith(prefix)) || (!stripeLive && !key)) {
       return res.status(503).json({ error: "Stripe checkout mode is not configured" });
     }
 
@@ -4707,7 +4707,7 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
     const currentItem = JSON.parse(paymentIntent.metadata.item);
     const code = req.body.welcomeCode;
     if (code && !currentItem.welcomeCents) {
-      const reserved = await reserveWelcome(db, stripe, req.token, code, paymentIntent.id);
+      const reserved = await reserveWelcome(db, stripe, req.token, code, paymentIntent.id, paymentIntent.livemode);
       if (!reserved) return res.status(400).json({
         message: "Check the welcome code and account email. Only first orders qualify."
       });

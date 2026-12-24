@@ -23,7 +23,7 @@ const db = {
 };
 
 const email = "test+buyer@example.com";
-const token = { uid: "buyer", email };
+const token = { uid: "buyer", email, email_verified: true };
 let sent, contact;
 const resend = {
   contacts: {
@@ -33,10 +33,10 @@ const resend = {
   },
   emails: { send: async data => (sent = data) }
 };
-const signup = signupHandler(db, resend);
-async function request(email) {
+const signup = signupHandler(db, resend, true);
+async function request(email, handler = signup) {
   const res = { statusCode: 200, status(n) { this.statusCode = n; return this; }, json() {} };
-  await signup({ ip: "127.0.0.1", body: { email } }, res);
+  await handler({ ip: "127.0.0.1", body: { email } }, res);
   return res.statusCode;
 }
 
@@ -46,6 +46,14 @@ async function request(email) {
   assert.equal(sent.to, email);
   assert.equal(contact.email, email);
   assert.equal(await request(email), 429);
+  let lookups = 0;
+  const guarded = preferenceHandler({ contacts: { get() { lookups++; } } });
+  for (const method of ["GET", "POST"]) {
+    const res = { set() {}, status(n) { this.code = n; return this; }, json() {} };
+    await guarded({ method, token: { ...token, email_verified: false }, body: { enabled: true } }, res);
+    assert.equal(res.code, 403);
+  }
+  assert.equal(lookups, 0);
   const preferences = preferenceHandler(resend);
   const response = { set() {}, json: data => data };
   for (const enabled of [false, true]) {
@@ -59,13 +67,25 @@ async function request(email) {
     retrieve: async () => intent,
     cancel: async () => ({ status: intent.status = "canceled" })
   } };
-  const claim = (id, value = code, user = token) => reserveWelcome(db, stripe, user, value, id);
+  const claim = (id, value = code, user = token) => reserveWelcome(db, stripe, user, value, id, true);
   assert.equal(await claim("a", "0000000000000000"), false);
   assert.equal(await claim("a", code, { ...token, email: "other@example.com" }), false);
   history.push({ data: () => ({ status: "succeeded" }) });
   assert.equal(await claim("a"), false);
   history.pop();
+  assert.equal(await request(email, signupHandler(db, resend, false)), 200);
+  const testCode = sent.text.match(/[A-F0-9]{16}/)[0];
+  const testClaim = value => reserveWelcome(db, stripe, token, value, "test-intent", false);
+  assert.equal(await testClaim(code), false);
+  assert.equal(await claim("a", testCode), false);
+  history.push({ data: () => ({ status: "succeeded", livemode: true }) });
+  assert.equal(await testClaim(testCode), true);
+  history.pop();
+  history.push({ data: () => ({ status: "succeeded", livemode: false }) });
+  assert.equal(await testClaim(testCode), false);
   assert.equal(await claim("a", code.toLowerCase()), true);
+  assert.equal(intent.status, "requires_payment_method");
+  history.pop();
   assert.equal(await claim("b", code, { ...token, uid: "other" }), false);
   assert.equal(await claim("b"), true);
   assert.equal(intent.status, "canceled");
@@ -85,7 +105,7 @@ async function request(email) {
   db.runTransaction = run;
   assert.equal(await claim("retry", delivered, retry), true);
 
-  const original = [...records.entries()].find(([key, doc]) => key.startsWith("welcomeOffers/") && doc.uid === token.uid)[1];
+  const original = [...records.entries()].find(([key, doc]) => key.startsWith("welcomeOffers/live_") && doc.uid === token.uid)[1];
   original.requestedAt -= 61000;
   resend.emails.send = async () => ({ error: { name: "simulated_failure" } });
   assert.equal(await request(email), 503);

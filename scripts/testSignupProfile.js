@@ -17,7 +17,7 @@ const firebase = `
     getDoc=async(key)=>({exists:()=>sessionStorage.getItem(key)!==null,data:()=>JSON.parse(sessionStorage.getItem(key))}),
     updateDoc=async(key,data)=>setDoc(key,{...JSON.parse(sessionStorage.getItem(key)),...data}),
     getDocs=async()=>({docs:[],forEach(){}}), collection=()=>{}, query=()=>{}, where=()=>{},
-    sendPasswordResetEmail=null, signInWithEmailAndPassword=null, signOut=null, addDoc=null, limit=null, startAfter=null,
+    sendEmailVerification=async()=>{window.verificationSent=true}, sendPasswordResetEmail=null, signInWithEmailAndPassword=null, signOut=null, addDoc=null, limit=null, startAfter=null,
     Timestamp={}, serverTimestamp=()=>1, getStorage=()=>({}), ref=()=>({}), uploadString=async()=>({}), getDownloadURL=async()=>"/images/default-avatar.svg", deleteDoc=null;
 `;
 
@@ -224,6 +224,13 @@ async function test(browser) {
   assert(await page.isDisabled("#submit"));
 
   await page.goto("https://local.test/profile?tab=profile");
+  await page.evaluate(async () => {
+    const settings = await import("/js/pages/profile/settings/settings.js");
+    await settings.initSettings({userId:"demo"});
+  });
+  assert(await page.isDisabled("#notif-newsletter"));
+  await page.evaluate(()=>document.querySelector("#notif-newsletter").closest(".settings__item").querySelector(".settings__item-description button").click());
+  await page.waitForFunction(()=>window.verificationSent);
   await page.evaluate(async()=>{
     const info = await import("/js/pages/profile/profile-info.js");
     const auth = await import("/js/auth/auth.js");

@@ -1,6 +1,6 @@
 "use strict";
 
-import { auth, db, doc, getDoc, updateDoc } from "../../../api/firebase-client.js";
+import { auth, sendEmailVerification, db, doc, getDoc, updateDoc } from "../../../api/firebase-client.js";
 
 /**
  * Stored as a nested object on the user's own userProfiles doc, same
@@ -127,10 +127,32 @@ async function wireNewsletter(userId) {
   toggle.dataset.wired = "true";
   const description = toggle.closest(".settings__item")?.querySelector(".settings__item-description");
   const label = description?.textContent;
+  const user = auth.currentUser;
+  if (!user || user.uid !== userId || !user.emailVerified) {
+    toggle.disabled = true;
+    if (!description) return;
+    description.textContent = "Verify your email to manage newsletter preferences. ";
+    if (user?.uid !== userId || !user.email) return;
+    const verify = document.createElement("button");
+    verify.type = "button";
+    verify.textContent = "Send verification email";
+    verify.addEventListener("click", async () => {
+      verify.disabled = true;
+      try {
+        await sendEmailVerification(user);
+        description.textContent = "Check your inbox, then refresh this page after verifying your email.";
+      } catch {
+        verify.disabled = false;
+        verify.textContent = "Couldn’t send email. Try again";
+      }
+    });
+    description.append(verify);
+    return;
+  }
   async function sync(save) {
     toggle.disabled = true;
     try {
-      const token = await auth.currentUser.getIdToken();
+      const token = await user.getIdToken(!save);
       const response = await fetch("/api/newsletter", {
         method: save ? "POST" : "GET",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
