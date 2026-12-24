@@ -1160,6 +1160,25 @@ function formatBrandEmailDate(date) {
   return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Chicago' });
 }
 
+// Count inactive queues without transferring applicant details to the browser.
+app.get('/api/admin/brand-applications/counts', verifyAuth, async (req, res) => {
+  if (req.token.admin !== true) {
+    return res.status(403).json({ success: false, message: 'Admin only' });
+  }
+
+  try {
+    const statuses = ['pending_review', 'assets_submitted', 'published', 'unpublished'];
+    const counts = await Promise.all(statuses.map(async (status) => {
+      const snapshot = await db.collection('upcomingBrands').where('status', '==', status).count().get();
+      return [status, snapshot.data().count];
+    }));
+    res.json({ counts: Object.fromEntries(counts) });
+  } catch (error) {
+    console.error('Error counting brand applications:', error);
+    res.status(500).json({ success: false, message: 'Could not load queue counts.' });
+  }
+});
+
 // Applications in one status, newest first. The full EIN isn't in these
 // docs (it's in brandApplicationsPrivate), so whole docs are safe to return.
 app.get('/api/admin/brand-applications', verifyAuth, async (req, res) => {
