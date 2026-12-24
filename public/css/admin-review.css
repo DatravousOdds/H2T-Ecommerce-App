@@ -63,6 +63,11 @@
   max-width: 960px;
 }
 
+/* Two tiles, each as wide as a tile on the four-tile pages */
+.review-stats--pair {
+  max-width: 498px;
+}
+
 /* display: grid would otherwise beat the hidden attribute */
 .review-stats[hidden] {
   display: none;
@@ -239,8 +244,15 @@
   object-fit: cover;
 }
 
-.review-table .status-badge {
+.review-table .status-badge,
+.review-table--orders .review-c-req {
   white-space: nowrap;
+}
+
+/* A long name with no spaces breaks instead of stretching the table */
+.review-item-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* 44px tall so it is a comfortable touch target */
@@ -312,6 +324,14 @@
     padding: 16px;
     border: 1px solid var(--color-border-primary);
     border-radius: 12px;
+  }
+
+  /* No seller column, so the item leads the card */
+  .review-table--orders tr {
+    grid-template-areas:
+      "item status"
+      "req match"
+      "act act";
   }
 
   .review-table td {
@@ -552,6 +572,15 @@
   padding: 16px 24px 24px;
   background: #fff;
   border-top: 1px solid var(--color-border-primary);
+}
+
+/* A line above the buttons saying what they do */
+.review-panel .review-actions--hint {
+  flex-wrap: wrap;
+}
+
+.review-actions--hint .review-meta {
+  flex: 1 0 100%;
 }
 
 .review-panel .review-actions button {
