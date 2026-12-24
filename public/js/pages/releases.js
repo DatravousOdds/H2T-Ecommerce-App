@@ -3,7 +3,7 @@ import { checkUserStatus } from '../auth/auth.js';
 import { loadProducts, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import { escapeHtml } from '../core/escapeHtml.js';
+import { releasesProductTemplate, emptyReleases, calendarReleases, noMatchingReleases } from '../core/releaseCards.js';
 
 initCartDrawer();
 
@@ -11,8 +11,6 @@ const sortSelect = document.getElementById("sort-select");
 const sortIcon = document.querySelector("#sort-btn i");
 const sortOption = document.querySelectorAll("#sort-container .sort-content a");
 const sortContainer = document.getElementById("sort-container");
-
-const pageResults = document.getElementById("pageResults");
 
 const filterSection = document.getElementById("filter-section");
 
@@ -24,41 +22,6 @@ const picker = document.getElementById("colorPicker");
 const categoryFilter = document.querySelectorAll("#category-filter input[type='checkbox']");
 const productsContainer = document.getElementById("productsContainer");
 const loadMoreBtn = document.getElementById("loadMoreBtn");
-
-const releasesProductTemplate = (data) => {
-  const releaseDateMarkup = (data.releaseMonth && data.releaseDay)
-    ? `<div class="release-month">${escapeHtml(data.releaseMonth)}</div>
-       <div class="release-day">${escapeHtml(data.releaseDay)}</div>`
-    : `<div class="release-coming-soon">Coming Soon</div>`;
-
-  return `
-  <!--- Image container-->
-    <div class="product-image">
-      <div class="release-date-wrapper">
-        <i class="fa-regular fa-calendar"></i>
-        ${releaseDateMarkup}
-      </div>
-
-      <img
-        src="${escapeHtml(data.images[0].url)}"
-        class="image-custom"
-        alt=""
-        loading="lazy"
-      />
-    </div>
-    <!--- Image container-->
-
-    <!-- product details -->
-    <div class="des">
-      <p class="product-name">
-        ${escapeHtml(data.productName)}
-      </p>
-    </div>
-    <!-- product details -->
-`;
-};
-
-
 
 document
   .querySelectorAll(".filter-option .expand-details")
@@ -82,9 +45,11 @@ document
 const currentUser = checkUserStatus();
 
 const state = {
-  lastVisible: null,
   filters: new Map(),
 };
+
+// Keep the server-provided new arrival links when refreshing an empty calendar.
+const betweenDrops = productsContainer.querySelector(".no-results-invite")?.outerHTML || emptyReleases();
 
 const displayProducts = (products, template) => {
   const productsContainer = document.getElementById("productsContainer");
@@ -92,16 +57,9 @@ const displayProducts = (products, template) => {
   productsContainer.innerHTML = "";
   // display
   if (products.length === 0) {
-    // Invite the user to fill the gap instead of a dead-end message.
     // Reuses .chart-empty-state so this matches the price-history empty state on product.html.
-    productsContainer.innerHTML = `
-      <div class="chart-empty-state no-results-invite">
-        <i class="fa-solid fa-box-open"></i>
-        <h3>Nothing here yet</h3>
-        <p>Be the first to list an item like this.</p>
-        <a href="/seller" class="no-results-cta">List an item</a>
-      </div>
-    `;
+    const filtering = [...state.filters.keys()].some(key => key !== "sort");
+    productsContainer.innerHTML = filtering ? noMatchingReleases : betweenDrops;
     updateResultsCount(products.length);
     return;
   }
@@ -134,20 +92,14 @@ const renderReleaseSkeletons = (count = 12) => {
   `).join("");
 };
 
-// Only upcoming drops belong on the calendar -- once a release's date has
-// passed it's just a normal listing now (visible on the regular shop pages
-// via loadProducts()'s own releaseDate check), so it drops out of this view.
-const isUpcoming = (docSnap) => docSnap.data().releaseDate.toDate() > new Date();
-const bySoonestFirst = (a, b) => a.data().releaseDate.toDate() - b.data().releaseDate.toDate();
-
-renderReleaseSkeletons();
-let products = (await loadProducts("listingType", "release", state))
-  .filter(isUpcoming)
-  .sort(bySoonestFirst);
-displayProducts(products, releasesProductTemplate);
+// Keep the raw page for switching between upcoming and past dates. UI filters
+// must not change the Firestore cursor or query a nonexistent "type" field.
+const paging = { lastVisible: null, filters: new Map() };
+if (!productsContainer.childElementCount) renderReleaseSkeletons();
+const products = await loadProducts("listingType", "release", paging);
+let filteredProducts = calendarReleases(products);
+displayProducts(filteredProducts, releasesProductTemplate);
 updateLoadMoreVisibility();
-
-let filteredProducts = [...products];
 
 window.onclick = (event) => {
   if (!event.target.matches(".dropdown-btn")) {
@@ -201,7 +153,7 @@ filterDisplay.addEventListener('click', (e) => {
     appliedFilters.innerHTML = "";
     filterDisplay.classList.remove("active");
     state.filters = new Map();
-    displayProducts(products, releasesProductTemplate)
+    filterProducts(products, state.filters);
     
   }
 
@@ -302,16 +254,15 @@ const toggleDropdown = (container, icon) => {
 
 // shows the load more button only while Firestore has more pages left for the active category
 function updateLoadMoreVisibility() {
-  loadMoreBtn.style.display = state.hasMore ? "" : "none";
+  loadMoreBtn.style.display = paging.hasMore ? "" : "none";
 }
 
 loadMoreBtn.addEventListener("click", async () => {
   setButtonLoading(loadMoreBtn, true);
 
   try {
-    const newProducts = (await loadProducts("listingType", "release", state)).filter(isUpcoming);
-    products = [...products, ...newProducts].sort(bySoonestFirst);
-    filteredProducts = [...products];
+    const next = await loadProducts("listingType", "release", paging);
+    products.push(...next);
     filterProducts(products, state.filters);
   } catch (error) {
     console.error("Error loading more products:", error);
@@ -341,11 +292,10 @@ sortOption.forEach((link) => {
 
 
 const filterProducts = (products, filters) => {
-  if (!filters.size) return displayProducts(products, releasesProductTemplate)
-  const filtered = products.filter(product => {
+  const filtered = calendarReleases(products, filters.get("type")).filter(product => {
     const data = product.data();
     for (const [key, values] of filters) {
-      if (key === "sort") continue;
+      if (key === "sort" || key === "type") continue;
       if(!values.includes(data[key])) {
         return false;
       }
