@@ -5,6 +5,8 @@
 // #upcoming grid can render the exact same card instead of keeping a second
 // copy of the markup in sync.
 
+import { brandHref, renderUpcomingBrandCard } from "../core/brandCards.js";
+export { renderUpcomingBrandCard };
 import { fetchUpcomingBrands } from "../core/upcomingBrands.js";
 import { POPULAR_BRANDS } from "../core/popularBrands.js";
 import { brandLogoUrl } from "../core/brandLogos.js";
@@ -15,57 +17,12 @@ import { escapeHtml } from "../core/escapeHtml.js";
 // brands.html's View All grid reads the same data module and needs all of it.
 const MAX_VISIBLE = 7;
 
-// Same slug rules as brands.js's slugify() -- shop.html?brand= re-normalizes
-// whatever it gets, so this only needs to be readable, not exact.
-function slugify(name) {
-  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-}
-
-
-function brandHref(name) {
-  return `/shop/?brand=${encodeURIComponent(slugify(name))}`;
-}
-
-// Type-only tile for Upcoming brands without a photo. Seller brand names run
-// up to 60 chars, which overflow the card at display size, so long ones get a
-// smaller size (24 chars ~ the most that fits in 2-3 lines at full size).
-function renderWordmark(name) {
-  const longClass = name.length > 24 ? " brand-card__wordmark--long" : "";
-  return `<span class="brand-card__wordmark${longClass}" aria-hidden="true">${escapeHtml(name)}</span>`;
-}
-
 // Placeholder cover for Heavy Hitters until a brand has a cover photo: one of
 // the 6 palettes in brandCarousel.css, chosen by card position so neighbors
 // never share a color, with the brand name on it. The Logo.dev logo (if any)
 // sits on top and hides the name; the name is what's left without one.
 function renderBrandPlaceholder(name, index) {
   return `<span class="brand-card__placeholder" data-tone="${index % 6}" aria-hidden="true">${escapeHtml(name)}</span>`;
-}
-
-// The whole card is one <a> and the "Shop the brand" CTA is a <span> inside
-// it, not a second link -- nested links are invalid HTML, and one big target
-// is easier to tap than a small button over an image.
-export function renderUpcomingBrandCard(brand) {
-  const name = escapeHtml(brand.name);
-  const handle = escapeHtml(brand.founderHandle);
-  const category = escapeHtml(brand.category);
-
-  return `
-    <a class="brand-card" href="${brandHref(brand.name)}">
-      <div class="brand-card__media">
-        ${brand.image
-          ? `<img src="${escapeHtml(brand.image)}" alt="" width="400" height="500" loading="lazy" decoding="async">`
-          : renderWordmark(brand.name)}
-      </div>
-      ${brand.isNew ? '<span class="brand-card__badge">New</span>' : ""}
-      <div class="brand-card__body">
-        <p class="brand-card__category">${category}</p>
-        <h3 class="brand-card__name">${name}</h3>
-        <p class="brand-card__founder">by @${handle}</p>
-        <span class="brand-card__cta">Shop the brand <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
-      </div>
-    </a>
-  `;
 }
 
 // Same card shell as the upcoming one (gradient, overlay CTA, hover), but
