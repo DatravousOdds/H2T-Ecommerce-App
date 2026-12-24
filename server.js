@@ -6001,6 +6001,11 @@ async function handlePaymentIntentSucceeded(paymentData){
           totalSales: totalSales + 1
         });
 
+        // New and used sell for different prices, so market stats can split them later.
+        // Copied here, not sent through Stripe: the item metadata is near Stripe's
+        // 500-character limit. Best-effort, same as salesCount below.
+        orderRef.update({ 'item.condition': listing.condition ?? null })
+          .catch((error) => console.error(`Failed to save condition on order ${orderRef.id}:`, error));
 
         // Denormalized on the seller's public profile (not a live orders
         // query) since orders has no public Firestore read rule -- see
