@@ -2013,7 +2013,7 @@ app.get("/api/sellers/:id/public-profile", async (req, res) => {
 // storefront data any shopper can see. Kept out of Firestore rules on purpose:
 // `orders` docs carry buyerId/buyerEmail/shippingAddress, and Security Rules can
 // only grant/deny a whole document, not individual fields. Routing through the
-// admin SDK here lets us hand back just { date, price } per sale.
+// admin SDK here lets us hand back just { createdAt, price } per sale.
 app.get("/api/products/:id/sales-history", async (req, res) => {
   try {
     const listingSnap = await db.collection("listings").doc(req.params.id).get();
@@ -6002,9 +6002,8 @@ async function handlePaymentIntentSucceeded(paymentData){
           totalSales: totalSales + 1
         });
 
-        // New and used sell for different prices, so market stats can split them later.
-        // Copied here, not sent through Stripe: the item metadata is near Stripe's
-        // 500-character limit. Best-effort, same as salesCount below.
+        // Lets market stats split new from used later. Copied here, not via Stripe metadata,
+        // which is near its 500-character limit. Best-effort, like salesCount below.
         orderRef.update({ 'item.condition': listing.condition ?? null })
           .catch((error) => console.error(`Failed to save condition on order ${orderRef.id}:`, error));
 

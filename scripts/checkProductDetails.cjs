@@ -142,12 +142,12 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         assert.match(read('public/static/terms.html'), /id="s8"/);
         console.log('PASS reduced motion and Buyer Protection link');
         const staleListingStats = {listingPrice: 100, averageSalePrice: 999, lastSalePrice: 999};
-        salesFixture = [500, 100, 110, 40, 120, 130].map((price, i) => ({createdAt: i + 1, price})).reverse();
+        salesFixture = [10, 100, 110, 40, 130, 140].map((price, i) => ({createdAt: i + 1, price})).reverse();
         await openProduct(staleListingStats);
         await page.locator('#averageSalesPrice', {hasText: '$'}).waitFor();
-        assert.equal(await page.locator('#averageSalesPrice').textContent(), '$166.67');
+        assert.equal(await page.locator('#averageSalesPrice').textContent(), '$88.33');
         assert.equal(await page.locator('#marketValue').textContent(), '$110.00', 'ValueAt is the middle of the last 5 sales');
-        assert.equal(await page.locator('#lastSalePrice').textContent(), '$130.00');
+        assert.equal(await page.locator('#lastSalePrice').textContent(), '$140.00');
         salesFixture = [{createdAt: 2, price: 140}, {createdAt: 1, price: 100}];
         await openProduct(staleListingStats);
         await page.locator('#marketValue', {hasText: '$'}).waitFor();
