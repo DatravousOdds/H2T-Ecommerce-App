@@ -1,0 +1,99 @@
+/* How Hexxo works page. global.css forces weight and letter-spacing on every
+   heading with !important, so headings here only set size and color. */
+.how { background: #fff; color: var(--color-text-primary); }
+.how h1, .how h2, .how h3 { margin: 0; font-family: var(--primary-font); }
+.how h2 { font-size: clamp(32px, 4vw, 48px); line-height: 1.05; }
+.how p { margin: 0; font-size: 16px; line-height: 1.55; color: #555; text-wrap: pretty; }
+.how p a { color: #b91c1c; }
+.how a:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+.how-head a:focus-visible, .how-brand a:focus-visible { outline-color: #fff; }
+
+.how-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 0.35em;
+  min-height: 48px;
+  padding: 0 28px;
+  border: 1.5px solid var(--color-text-primary);
+  border-radius: 5px;
+  font: 600 16px var(--ui-font);
+  color: var(--color-text-primary);
+  text-decoration: none;
+  transition: background-color 0.3s ease, opacity 0.3s ease;
+}
+.how-btn:hover { color: var(--color-text-primary); opacity: 0.8; }
+.how-btn--red { background: var(--color-button-primary); border-color: var(--color-button-primary); color: #fff; }
+.how-btn--red:hover { background: #b91c1c; border-color: #b91c1c; color: #fff; opacity: 1; }
+
+/* ---------- Header ---------- */
+/* The bottom padding leaves room for the photos to overlap the black band. */
+.how-head { padding: 24px var(--store-inset) 210px; background: var(--color-background-secondary); }
+.how-crumb { display: flex; gap: 8px; font: 400 13px var(--ui-font); color: rgba(255, 255, 255, 0.75); }
+.how-crumb a { color: inherit; text-decoration: none; }
+.how-crumb a:hover, .how-crumb [aria-current="page"] { color: #fff; }
+.how-head__row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 48px; margin-top: 56px; }
+.how h1 { font-size: clamp(48px, 7vw, 88px); line-height: 1; color: #fff; }
+.how .how-head p { max-width: 400px; font-size: 17px; line-height: 1.5; color: rgba(255, 255, 255, 0.8); }
+
+/* ---------- Buy and Sell ---------- */
+.how-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: -154px; padding: 0 var(--store-inset) 96px; }
+.how-side { display: flex; flex-direction: column; min-width: 0; }
+.how-photo { position: relative; display: flex; align-items: flex-end; aspect-ratio: 5 / 4; border-radius: 8px; overflow: hidden; }
+.how-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
+.how-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(7, 7, 7, 0.75), rgba(7, 7, 7, 0) 46%); }
+.how-photo h2 { position: relative; z-index: 1; padding: 0 0 clamp(14px, 1.6vw, 22px) clamp(18px, 2vw, 28px); font-size: clamp(88px, 11vw, 148px); line-height: 1.1; color: #fff; }
+.how-steps { flex: 1; margin: 12px 0 0; padding: 0; list-style: none; }
+.how-steps li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 24px; padding: 20px 0; border-top: 1px solid var(--color-border-primary); }
+.how-steps li:first-child { border-top: 0; }
+.how-steps h3 { font-size: 18px; line-height: 1.4; }
+.how-side .how-btn { margin-top: 8px; }
+
+/* ---------- What gets checked ---------- */
+.how-check { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px 72px; padding: 88px var(--store-inset); background: #f4f3f1; scroll-margin-top: 80px; }
+.how-check__intro { display: flex; flex-direction: column; gap: 18px; }
+/* The badge file has clear space around it; this lines the badge up with the text. */
+.how-check__intro img { width: 92px; height: auto; margin-left: -14px; }
+.how-check__list { margin: 0; }
+.how-check__list div { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 1fr); align-items: center; gap: 6px 32px; padding: 24px 0; border-top: 1px solid #d6d4d0; }
+.how-check__list div:last-child { border-bottom: 1px solid #d6d4d0; }
+.how-check__list dt { font: 700 clamp(36px, 4vw, 52px) / 1 var(--primary-font); letter-spacing: -0.04em; }
+.how-check__list dd { margin: 0; font: 400 16px / 1.55 var(--ui-font); color: #4d4d4d; text-wrap: pretty; }
+.how .how-check__rest { grid-column: 2; }
+
+/* ---------- What you keep ---------- */
+.how-keep { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: 24px 64px; padding: 72px var(--store-inset) 88px; overflow: hidden; }
+.how-keep > img { width: 100%; height: auto; transform: rotate(-6deg); }
+.how-keep__copy { display: flex; flex-direction: column; gap: 16px; }
+.how-ticket { margin: 8px 0 0; padding: 24px; border: 1.5px solid var(--color-text-primary); border-radius: 8px; font: 400 16px / 1.4 var(--ui-font); font-variant-numeric: tabular-nums; }
+.how-ticket div { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; }
+.how-ticket dt, .how-ticket dd { margin: 0; font-weight: 400; }
+.how-ticket div:last-child { margin-top: 10px; padding-top: 16px; border-top: 2px dashed #bdbab5; }
+.how-ticket div:last-child dt, .how-ticket div:last-child dd { font: 700 28px / 1.1 var(--primary-font); letter-spacing: -0.02em; }
+.how .how-small { font-size: 14px; }
+
+/* ---------- Custom brands ---------- */
+.how-brand { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; min-height: 440px; padding: 56px var(--store-inset); overflow: hidden; background: var(--color-background-secondary); }
+.how-brand img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 12%; }
+.how-brand::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgba(7, 7, 7, 0.86), rgba(7, 7, 7, 0.5) 55%, rgba(7, 7, 7, 0.2)); }
+.how-brand > :not(img) { position: relative; z-index: 1; }
+.how .how-brand h2 { color: #fff; }
+.how .how-brand p { max-width: 420px; font-size: 17px; color: rgba(255, 255, 255, 0.88); }
+
+@media (max-width: 991px) {
+  .how-check { grid-template-columns: minmax(0, 1fr); }
+  .how .how-check__rest { grid-column: 1; }
+}
+
+@media (max-width: 767px) {
+  .how-head { padding-bottom: 130px; }
+  .how-head__row { margin-top: 36px; }
+  .how-sides { grid-template-columns: minmax(0, 1fr); gap: 56px; margin-top: -98px; padding-bottom: 72px; }
+  .how-steps li, .how-check__list div { grid-template-columns: minmax(0, 1fr); }
+  .how-keep { grid-template-columns: minmax(0, 1fr); }
+  .how-check, .how-keep { padding-top: 64px; padding-bottom: 64px; }
+  .how-brand { min-height: 400px; padding-bottom: 40px; }
+  .how-brand img { object-position: 38% 10%; }
+  .how-brand::after { background: linear-gradient(to top, rgba(7, 7, 7, 0.92), rgba(7, 7, 7, 0.25)); }
+}

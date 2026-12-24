@@ -62,6 +62,7 @@ const region = "us-east-1";
 const bucketName = "ecom-websiteh2t";
 const accessKeyId = process.env.aws_access_key_id;
 const secretKeyId = process.env.aws_secret_access_key;
+// Shown to people on /how-it-works and in the /contact FAQ. Update those too.
 const MARKETPLACE_FEE_RATE = 0.07
 const DELIVERY_CONFIRMATION_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
 // Referral perk granted at signup when a promo code validates against the
@@ -265,6 +266,7 @@ async function sendUserEmail(to, notificationType, data) {
   }
 }
 
+// This price and these brands are listed on /how-it-works. Update it too.
 const AUTHENTICATION_MIN_PRICE = 150;
 const SNEAKER_FOOTWEAR_BRANDS = [
   "nike", "jordan", "adidas", "yeezy", "new balance", "asics", "vans",
@@ -1592,6 +1594,10 @@ app.get("/releases", shopPage("releases"));
 app.get("/shop", shopPage("shop"));
 // brands route
 app.get("/brands", shopPage("brands"));
+// how it works route
+app.get("/how-it-works", (req, res) => {
+  res.sendFile(path.join(staticPth, "static/howItWorks.html"));
+});
 // about route
 app.get("/about", (req, res) => {
   res.sendFile(path.join(staticPth, "static/about.html"));
