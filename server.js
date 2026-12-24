@@ -370,6 +370,14 @@ app.get("/shop/product.html", async (req, res) => {
   }
 });
 
+// Catch old shop links before express.static serves the unpopulated template.
+app.get("/shop/shop.html", (req, res) => {
+  const query = req.url.slice(req.path.length);
+  if (query === "?category=accessories") return res.redirect(301, "/accessories");
+  if (query === "?category=collectibles") return res.redirect(301, "/collectibles");
+  res.redirect(301, "/shop/" + query);
+});
+
 // middlewares
 app.use(
   express.static(staticPth, {
