@@ -3022,46 +3022,80 @@ footer .rights {
 }
 
 .user-dropdown-menu {
-  background:  var(--color-background-primary);
-  padding: 1rem;
-  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  /* A set width: the menu is positioned inside the small avatar item, so
+     without one it shrinks to its longest word and the names wrap. */
+  width: 300px;
+  /* The header is sticky, so anything past the window can't be scrolled to. */
+  max-height: calc(100dvh - 90px);
+  overflow: hidden;
+  background: var(--color-background-primary);
+  border-radius: 12px;
   position: absolute;
   top: 100%;
   right: 0;
   visibility: hidden;
-  /* width: 100%; */
-  max-width: 300px;
   opacity: 0;
   transition: opacity 0.3s ease-in-out, visibility 0.3s ease-in-out,
     transform 0.2s ease-in-out;
   border: 1px solid #e5e5e5;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
   transform: translateY(-5px); /* Initial position slightly up */
   z-index: 1000;
 }
 
+/* :focus-visible, not :focus-within: a mouse click on Admin Reviews would
+   otherwise hold the menu open after the pointer leaves. */
 .nav-list li:hover .user-dropdown-menu,
-.user-dropdown-menu:hover {
+.nav-list li:has(:focus-visible) .user-dropdown-menu {
   opacity: 1;
   visibility: visible;
   transform: translateY(0); /* Smooth slide down effect */
 }
 
-.user-dropdown-menu .dropdown-item:hover {
-  background-color: #F2F2F2;
-}
-.dropdown-header {
-  padding: 12px 16px;
-  border-bottom: 1px solid #F2F2F2;
-  margin-bottom: 8px;
+.menu-identity {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #e5e5e5;
+  color: #666;
+  font-size: 13px;
+  line-height: 18px;
 }
 
-.dropdown-header h3 {
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 600;
-  padding: 10px;
-  color: #333;
+.menu-identity img {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #f0f0f0;
+}
+
+.menu-name {
+  display: block;
+  color: #222;
+  font-size: 17px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.menu-links {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px;
+}
+
+.menu-group {
+  padding: 8px 0;
+}
+
+.menu-group + .menu-group {
+  border-top: 1px solid #e5e5e5;
 }
 
 .nav-list li:hover::after {
@@ -3073,32 +3107,65 @@ footer .rights {
   height: 20px; /* Match parent padding */
 }
 
-.dropdown-item {
-  display: flex !important;
-  align-items: center !important;
-  gap: 12px !important;
-  padding: 12px 16px !important;
-  text-decoration: none !important;
-  color: #555 !important;
-  transition: all 0.2s ease-in-out !important;
-  border-radius: 4px !important;
-  margin: 2px 0;
+.user-dropdown-menu .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: #222;
+  font-size: 16px;
+  line-height: 20px;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.dropdown-item:hover {
-  color: #000;
-  font-weight: 600;
-  background-color: #f5f5f5;
+.user-dropdown-menu .dropdown-item:is(:hover, :focus-visible) {
+  background-color: #f2f2f2;
 }
 
-.dropdown-item i {
-  width: 16px;
-  color: #666;
-  transition: color 0.2s ease-in-out;
+.user-dropdown-menu .dropdown-item:focus-visible {
+  outline: 2px solid var(--color-button-primary);
+  outline-offset: -2px;
 }
 
-.dropdown-item:hover {
-  color: #000;
+.user-dropdown-menu .dropdown-item i {
+  flex: 0 0 20px;
+  text-align: center;
+  color: #333;
+}
+
+.user-dropdown-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.user-dropdown-menu summary .fa-chevron-down {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.user-dropdown-menu details[open] .fa-chevron-down {
+  transform: rotate(180deg);
+}
+
+/* Lines the review links up with the text of the row above them */
+.user-dropdown-menu details a.dropdown-item {
+  padding-left: 46px;
+}
+
+.user-dropdown-menu #logoutBtn {
+  flex: none;
+  min-height: 56px;
+  padding: 0 20px;
+  border-top: 1px solid #e5e5e5;
+  border-radius: 0;
+}
+
+.dropdown-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid #F2F2F2;
+  margin-bottom: 8px;
 }
 
 /* Desktop (1537px and above) */
