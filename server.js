@@ -9,7 +9,7 @@ const nodemailer = require("nodemailer");
 const resend = require("resend")
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY)
 
-const { getRatesForCarrier, createLabel, toV2LabelId, getLabelTracking } = require('./services/shipstation');
+const { getWalletCarrierCodes, getRatesForCarrier, createLabel, toV2LabelId, getLabelTracking } = require('./services/shipstation');
 const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate } = require('./services/shipstationTracking');
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
@@ -1359,25 +1359,15 @@ app.get('/carriers', async (req, res) => {
 
 app.post('/rates/compare', async (req, res) => {
   try {
-    const request =  await fetch('https://ssapi.shipstation.com/carriers', {
-      headers: {
-        'Authorization': `Basic ${Buffer.from(`${shipStationKey}:${shipStationSecretKey}`).toString('base64')}`
-      }
-    })
-
-   // A rejected key comes back as plain text, so check before parsing it.
-   if (!request.ok) throw new Error(`ShipStation /carriers responded ${request.status}`);
-
-   const data = await request.json();
-   // Only the carriers paid from the ShipStation wallet: their rates are the
-   // cheaper ones. Buying a label fails if the wallet runs out.
-   const codes = data.filter(d => d.requiresFundedAccount).map(d => d.code);
+   const codes = await getWalletCarrierCodes();
 
    const rates = codes.map(code => getRatesForCarrier(code, req.body));
    const carrierRates = await Promise.allSettled(rates);
    carrierRates.forEach((result, i) => {
      if (result.status === "rejected") console.error(`No rates from ${codes[i]}:`, result.reason.message);
    });
+   // Otherwise a ShipStation outage reaches the seller as "no rates for this package".
+   if (carrierRates.every(result => result.status === "rejected")) throw new Error("every carrier failed");
    const lowestRates = carrierRates.filter(carrier => carrier.status === "fulfilled").map(v => v.value).flat().filter(rate => !isRestrictedCourierRate(rate)).sort((a, b) => (a.shipmentCost + a.otherCost) - (b.shipmentCost + b.otherCost))
 
    return res.json(lowestRates);
