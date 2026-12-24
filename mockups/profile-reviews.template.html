@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- Build with node scripts/buildProfileReviewsMockup.cjs from the repository root. -->
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hexxo · Interactive profile reviews</title>
+<style>
+:root{--ui-font:Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;--color-background-primary:white;--color-text-primary:#070707;--gray-50:#f8fafc;--gray-100:#f3f4f6;--gray-500:#6b7280;--gray-700:#374151;--fs-body-sm:14px;--font-size-base:16px;--fs-caption:12px;--color-border-primary:#e5e7eb;--review-star-color:#ffb400}
+*{box-sizing:border-box}body{background:var(--gray-100);font:16px/1.25 var(--ui-font);margin:0;color:#101114}
+h2,h3,p{margin:0}button,select,input,textarea{font:inherit;color:inherit}button,select{cursor:pointer}
+header{background:white;border-bottom:1px solid #dedfe4;padding:15px 3vw}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:1132px;margin:auto;font-size:14px}
+nav strong{font-size:16px;letter-spacing:-.4px;margin-right:auto}
+nav small{display:block;font-size:12px;font-weight:400;color:#656b74;letter-spacing:0;margin-top:3px}
+nav button,nav select,dialog :is(input,select,textarea,button){min-height:42px;border:1px solid #dadde3;background:white;border-radius:8px;padding:8px 12px}
+nav button:hover,nav select:hover,dialog button:hover{border-color:#555}
+nav [aria-pressed=true],.dark{background:#15161a;color:white;border-color:#15161a}
+.devices{display:flex;gap:3px}
+main{max-width:1132px;margin:24px auto 48px;width:94%;container-type:inline-size}
+main.mobile{max-width:358px}
+#review-content{padding:24px;background:white;border:1px solid var(--color-border-primary);border-radius:8px;box-shadow:0 1px 2px #0001}
+hr{border:0;border-top:1px solid var(--color-border-primary);margin:14px 0 16px}
+.rating-stars i{width:1em;height:1em;display:block;background:currentColor;clip-path:polygon(50% 0,65% 32%,100% 38%,75% 63%,81% 98%,50% 81%,19% 98%,25% 63%,0 38%,35% 32%)}
+.rating-stars .fa-regular{background:#c2c8d1}
+.rating-stars .fa-star-half-stroke{background:linear-gradient(90deg,currentColor 50%,#d1d5db 50%)}
+dialog{width:min(400px,94vw);border:none;border-radius:16px;padding:24px}dialog::backdrop{background:#11182766}form,label{display:grid;gap:8px}form{gap:16px}label{font-size:14px}textarea{resize:vertical}footer{display:flex;justify-content:flex-end;gap:8px}
+@media(max-width:700px){nav strong{width:100%}nav{gap:6px}nav button,nav select{padding:6px 9px}main{margin-top:14px}}
+nav button:disabled{opacity:.45;cursor:not-allowed}
+nav [aria-pressed=true]{background:var(--gray-100);color:#111;border-color:#aab0bb}
+.devices{gap:4px}
+#review-content .rating-stars .fa-regular{background:#c2c8d1}
+/*STYLES*/
+@container(max-width:760px){
+.review-wrapper{flex-direction:column;gap:0}.rating-breakdown{display:grid;gap:8px}.rating-container{gap:8px}.rating-process .rating-bar{height:10px}.review-wrapper .rating-container h2{font-size:48px}
+}
+</style>
+<header><nav><strong>Profile reviews<small>Interactive preview · Sample data only</small></strong>
+<div class="devices"><button id="desktop" aria-pressed="true">Desktop</button><button id="mobile" aria-pressed="false">Mobile</button></div>
+<select id="state" aria-label="Preview state"><option value="normal">With reviews</option><option value="error">Load error</option><option value="loading">Loading</option><option value="empty">No ratings</option><option value="ratings">Ratings only</option><option value="single">One review</option></select>
+<button id="add" class="dark">+ Add test review</button><button id="reset">Reset</button></nav></header>
+<main id="profile"><div id="rating" hidden><span id="current-rating"></span></div><div id="mount"></div></main>
+<template id="panel"><!--PANEL--></template>
+<dialog><form><h3>Add a test review</h3><label>Buyer name<input name="buyer" maxlength="50" value="alex" required></label>
+<label>Rating<select name="score"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select></label>
+<label>Comment (optional)<textarea rows="4" name="comment" placeholder="Leave blank for a rating only"></textarea></label>
+<label>Profile picture<select name="image"><option value="">Default avatar</option><option value="photo">Sample photo</option><option value="broken">Broken image</option></select></label>
+<footer><button type="button" id="cancel">Cancel</button><button class="dark">Add to preview</button></footer></form></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const photo='data:image/jpeg;base64,PHOTO';
+const seed=[
+['maya.k',5,'The jacket looks exactly like the photos. Even the original tags were still attached.',photo],
+['jayden_23',4,'Took a couple of days to ship, but the seller kept me updated. Sneakers arrived double boxed and in great shape.'],
+['livwears',5,'Sent me measurements before I ordered. The jeans fit perfectly!'],
+['Buyer',3,'The shoes are in good condition, but the original box was missing.']
+].map(([username,rating,comment,profileImage],i)=>({username,rating,comment,profileImage,createdAt:Date.UTC(2026,11,21-i*4,12)}));
+/*CODE*/
+</script>
+<script>
+const state=$('#state'), dialog=$('dialog'), form=$('form');
+let rows,counts,version=0,update,mode;
+let detach;
+function onAuthStateChanged(_, callback) {
+  detach = () => callback(null);
+  return () => {};
+}
+const auth={currentUser:{uid:"sample",getIdToken:()=>''}},db={},doc=()=>null;
+function onSnapshot(_,callback){update=()=>callback({data:()=>({ratings:{ratingCount:counts}})});return () => { update=null; }}
+async function fetch(){
+  const current=version;
+  if(mode==='loading') return new Promise(()=>{});
+  if(mode==='error'){mode='retry';return {ok:false}}
+  if(mode==='retry'){
+    await new Promise(resolve=>setTimeout(resolve,850));
+    if(current!==version)return new Promise(()=>{});
+    mode='normal';state.value='normal';$('#add').disabled=false;
+  }
+  return {ok:true,json:()=>({reviews:rows.slice(),ratingCount:counts})}
+}
+function loadState(){
+  detach?.();
+  version++;mode=state.value;
+  rows=mode==='empty'||mode==='ratings'?[]:mode==='single'?seed.slice(0,1):seed.slice();
+  counts=mode==='empty'?{}:mode==='single'?{5:1}:{5:10,4:1,3:1};
+  $('#mount').replaceChildren($('#panel').content.cloneNode(true));
+  $('#add').disabled=['loading','error'].includes(mode);
+  initReviews({userId:"sample",ratings:{ratingCount:counts}});
+}
+function size(mobile){
+  $('main').classList.toggle('mobile',mobile);
+  $('#desktop').setAttribute('aria-pressed',!mobile);
+  $('#mobile').setAttribute('aria-pressed',mobile);
+}
+$('#desktop').onclick=()=>size(false);
+$('#mobile').onclick=()=>size(true);
+state.onchange=loadState;
+$('#reset').onclick=()=>{state.value='normal';loadState();form.reset()};
+$('#add').onclick=()=>dialog.showModal();
+$('#cancel').onclick=()=>dialog.close();
+form.onsubmit=e=>{
+  e.preventDefault();
+  const data=new FormData(form),rating=Number(data.get('score')),comment=data.get('comment').trim(),image=data.get('image');
+  counts[rating]=(counts[rating]||0)+1;
+  if(comment) rows.unshift({rating,comment,username:data.get('buyer').trim()||'Buyer',createdAt:Date.now(),profileImage:image==='photo'?photo:image==='broken'?'data:image/png;base64,AA==':''});
+  state.value=rows.length?'normal':'ratings';
+  $('#buyer-review-sort').value='newest';
+  update?.();dialog.close();form.reset();
+};
+size(innerWidth<600);
+if(location.hash==='#error')state.value='error';
+loadState();
+</script></html>

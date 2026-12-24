@@ -14,6 +14,7 @@ const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate }
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
 const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues } = require('./services/adminStats');
+const { getProfileReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
@@ -1937,6 +1938,19 @@ app.get("/api/cart", verifyAuth, async (req, res) => {
 
 })
 
+
+app.get("/api/profile/reviews", verifyAuth, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const result = await getProfileReviews(db, req.token.uid, () => res.destroyed);
+    if (res.destroyed) return;
+    return res.json(result);
+  } catch (error) {
+    if (res.destroyed) return;
+    console.error("Failed to load buyer reviews", error);
+    return res.status(500).json({ message: "Unable to load buyer reviews" });
+  }
+});
 
 // Public seller-profile data for product pages/seller profile pages. Same
 // reasoning as sales-history below: userProfiles docs carry stripeCustomerId
