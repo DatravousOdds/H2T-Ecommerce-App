@@ -1280,6 +1280,10 @@ app.post('/api/admin/brand-applications/:uid/decision', verifyAuth, async (req, 
     // admin is told so they can follow up with the owner.
     // emailSent stays null for actions that don't email anyone (the toggles)
     const { application } = result;
+    // The link opens whatever step the owner is on. createNotification never throws.
+    if (action.notify) {
+      await createNotification(req.params.uid, 'brand', action.notify.title, action.notify.message(application.brandName), '/brand-onboarding');
+    }
     let emailSent = null;
     if (action.email) {
       emailSent = await sendUserEmail(application.contactEmail, action.email, {

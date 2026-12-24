@@ -6,15 +6,19 @@
 
 // Every admin action, in one table: the status it must start from, the
 // status it moves to, the note the owner must be given (if any), and the
-// email that tells them.
+// email and in-app notification that tell them.
 const BRAND_ADMIN_ACTIONS = {
-  approved: { from: 'pending_review', to: 'approved_awaiting_assets', email: 'BRAND_APPROVED' },
+  approved: { from: 'pending_review', to: 'approved_awaiting_assets', email: 'BRAND_APPROVED',
+    notify: { title: 'Your brand is approved', message: (brand) => `${brand} is approved. Next step: upload your pictures.` } },
   rejected: { from: 'pending_review', to: 'rejected', email: 'BRAND_REJECTED',
-    notesRequired: 'Add a note explaining why the application was rejected.' },
-  publish: { from: 'assets_submitted', to: 'published', email: 'BRAND_PUBLISHED' },
+    notesRequired: 'Add a note explaining why the application was rejected.',
+    notify: { title: 'An update on your brand application', message: (brand) => `${brand} wasn't approved this time. See why, and when you can reapply.` } },
+  publish: { from: 'assets_submitted', to: 'published', email: 'BRAND_PUBLISHED',
+    notify: { title: 'Your brand is live', message: (brand) => `${brand} is now featured on the Hexxo homepage.` } },
   request_changes: { from: 'assets_submitted', to: 'approved_awaiting_assets', email: 'BRAND_CHANGES_REQUESTED',
-    notesRequired: 'Add a note telling the owner what to change.' },
-  // Visibility toggles. The owner's status page shows the change; no email.
+    notesRequired: 'Add a note telling the owner what to change.',
+    notify: { title: 'Update your brand pictures', message: (brand) => `${brand} needs a change before it goes live. See the note from our team.` } },
+  // Visibility toggles. The owner's status page shows the change; no email or notification.
   unpublish: { from: 'published', to: 'unpublished', email: null },
   republish: { from: 'unpublished', to: 'published', email: null },
 };
@@ -76,6 +80,12 @@ if (require.main === module) {
   // Unpublish records when, and leaves the note alone
   const paused = planBrandAction({ status: 'published', publishedAt: 'T1' }, 'unpublish', ctx).update;
   assert.deepStrictEqual([paused.status, paused.unpublishedAt, 'reviewerNotes' in paused], ['unpublished', 'T2', false]);
+
+  // Every action that emails the owner also notifies them in the app, by name
+  for (const [name, action] of Object.entries(BRAND_ADMIN_ACTIONS)) {
+    assert.strictEqual(Boolean(action.notify), Boolean(action.email), name);
+    if (action.notify) assert.ok(action.notify.title && action.notify.message('Night Shift').startsWith('Night Shift '), name);
+  }
 
   // Only real actions are accepted
   assert.strictEqual(getBrandAction('toString'), null);

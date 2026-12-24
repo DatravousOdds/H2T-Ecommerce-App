@@ -35,6 +35,7 @@ const TYPE_ICONS = {
   message: "fa-message",
   order_status: "fa-truck",
   security: "fa-shield-halved",
+  brand: "fa-store",
 };
 
 let panel = null;
