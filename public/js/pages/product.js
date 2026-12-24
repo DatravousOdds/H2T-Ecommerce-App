@@ -836,18 +836,6 @@ async function initOfferPanels() {
     }
 }
 
-async function getMarketValuePrice() {
-    const data = await listing;
-
-    return (data.lastSalePrice || 0).toFixed(2);
-};
-
-async function getAverageSalePrice() {
-    const data = await listing;
-
-    return parseFloat((data.averageSalePrice || 0).toFixed(2));
-};
-
 async function getOfferKpis() {
     // Routed through the server (not a direct Firestore read) -- see
     // server.js's /api/products/:id/offer-summary for why.
@@ -898,8 +886,6 @@ async function loadRelateProducts() {
 }
 
 async function displaySalesHistory(salesRequest) {
-    if (!salesDrawer) return;
-
     let dates = [];
     let prices = [];
     try {
@@ -910,11 +896,23 @@ async function displaySalesHistory(salesRequest) {
 
     const sales = buildSalesHistory(dates, prices);
     const mostRecentSale = sales[sales.length - 1];
+    const average = sales.reduce((sum, sale) => sum + sale.price, 0) / sales.length;
+    const formatPrice = (price) => `$${(price || 0).toFixed(2)}`;
+    // ValueAt = what it's going for now: the middle of the last 5 sales, so one odd sale can't swing it.
+    const recent = sales.slice(-5).map((sale) => sale.price).sort((a, b) => a - b);
+    const middle = Math.floor(recent.length / 2);
+    const valueAt = recent.length % 2 ? recent[middle] : (recent[middle - 1] + recent[middle]) / 2;
+
+    // From the same sales the chart shows, not numbers saved on this one listing.
+    document.getElementById('averageSalesPrice').textContent = formatPrice(average);
+    document.getElementById('marketValue').textContent = formatPrice(valueAt);
 
     const lastSalePriceEl = document.getElementById('lastSalePrice');
     if (lastSalePriceEl) {
-        lastSalePriceEl.textContent = mostRecentSale ? `$${mostRecentSale.price.toFixed(2)}` : 'N/A';
+        lastSalePriceEl.textContent = formatPrice(mostRecentSale?.price);
     }
+
+    if (!salesDrawer) return;
 
     // Most recent sale first, like StockX's sales feed — buildSalesHistory
     // sorts oldest -> newest so trend math reads correctly, so reverse for display.
@@ -938,13 +936,9 @@ async function displaySalesHistory(salesRequest) {
 async function displayPricingKpis() {
     try {
         const offers = await getOfferKpis();
-        const average = await getAverageSalePrice();
-        const marketValuePrice = await getMarketValuePrice();
 
         document.getElementById('highestOffer').textContent = `$${offers.highest.toFixed(2) || 0}`;
         document.getElementById('lowestOffer').textContent = `$${offers.lowest.toFixed(2) || 0}`;
-        document.getElementById('averageSalesPrice').textContent = `$${average}`;
-        document.getElementById('marketValue').textContent = `$${marketValuePrice || 0}`;
     } catch (error) {
         console.error("Error fetching pricing KPIs:", error);
     }

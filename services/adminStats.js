@@ -217,7 +217,7 @@ function countQueues({ orders, photos, disputes, failedPayouts }) {
   };
 }
 
-module.exports = { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues };
+module.exports = { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues, CAPTURED, itemValueCents };
 
 // Self-check: node services/adminStats.js
 if (require.main === module) {
