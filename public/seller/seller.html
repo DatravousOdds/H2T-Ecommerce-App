@@ -339,117 +339,172 @@
 
     <script type="module" src="../js/pages/seller.js"></script>
     <!-- MODALS-->
-     <div class="modal-overlay">
-        <div class="savingModal" id="savingModal">
-            <div class="m-content">
-                <h5>Saving...</h5>
-                <div class="dots">
-                    <span class="dot"></span>
-                    <span class="dot"></span>
-                    <span class="dot"></span>
-                    <span class="dot"></span>
-                </div>
-            </div>
-        </div>
-
-        <div class="draft-modal" id="draftModal">
-            <div class="m-icon-wrapper">
-                <i class="fa-solid fa-check"></i>
-            </div>
-            <div class="m-header-text">
-                <h5>Saved as draft</h5>
-                <p>Find it later in your seller dashboard.</p>
-            </div>
-        </div>
-
-        <div class="package-dimension" id="packageDimensions">
-            <div class="m-content">
-                <div class="m-header">
-                    <div class="title">
-                      <h5>Package dimensions</h5>
-                      <p>We've pre-filled estimated dimensions. Update them for more accurate rates.</p>  
-                    </div>
-                  <div class="modal-exit" id="dimensionExitBtn">
-                    <i class="fa-solid fa-xmark"></i>
-                  </div>  
-                </div>
-                <div class="package-inputs">
-                    <div class="dimesions-input">
-                        <label for="length">
-                            Length (in)
-                            <input type="number" name="length" id="length">
-                        </label>
-                        <label for="width">
-                            Width (in)
-                            <input type="number" name="width" id="width">
-                        </label>
-                        <label for="height">
-                            Height (in)
-                            <input type="number" name="height" id="height">
-                        </label>
-                    </div>
-                    <div class="weight-input">
-                        <label for="weight">Weight (lbs)</label>
-                        <input type="number" name="weight" id="weight">
-                    </div>
-                </div>
-                <div class="m-footer">
-                    <button class="btn defaults-btn" id="defaultsBtn">Load Rates</button>
-                </div>
-            </div>
-        </div> 
-
-        <div class="courier-rates-modal" id="courierRatesModal" role="dialog" aria-modal="true" aria-labelledby="courierTitle" tabindex="-1">
-                <div class="m-header">
-                    <div class="title">
-                        <h5 id="courierTitle">Choose a shipping label</h5>
-                        <p>The label cost comes out of your payout after your item sells.</p>
-                    </div>
-                    <button type="button" class="modal-exit" id="courierExitBtn" aria-label="Close">
-                        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
-                    </button>
-                </div>
-
-                <div class="carrier-panel" id="carrierPanel" aria-live="polite">
-                    <div class="carrier-rows-wrapper">
-                        <!-- Dynamically -->
-                    </div>
-                </div>
-
-                <div class="m-footer">
-                    <button type="button" class="btn" id="courierBackBtn">Back</button>
-                    <button type="button" class="btn confirm-btn" id="courierConfirmBtn">Confirm & Post</button>
-                </div>
-            
-        </div>
-
-        <div class="success-modal" id="successModal">
+    <dialog id="packageDimensions" class="shipping-dialog package-dimension" aria-labelledby="packageHeading" aria-describedby="packageNote">
+        <form id="packageForm">
             <div class="m-header">
-                <div class="m-icon-wrapper">
-                    <i class="fa-solid fa-check"></i>
-                </div>
-                <div class="m-header-text">
-                    <h5>Item listed successfully!</h5>
-                    <p>Your <span class="item-title" id="itemTitle">Nike Air Max 90</span> is now live on Hexxo</p>
-                </div>
+                <h2 id="packageHeading" tabindex="-1" autofocus>Package dimensions</h2>
+                <p id="packageNote">We’ve filled in estimates. Check them against your packed box for more accurate shipping rates.</p>
+                <button type="button" id="dimensionExitBtn" aria-label="Close"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4L16 16M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
             </div>
+            <div class="package-inputs">
+                <figure>
+                    <svg viewBox="0 0 342 202" role="img" aria-label="Measure length along the longest side of the box, width across the shorter side, and height from bottom to top.">
+                        <defs>
+                            <marker id="package-arrow" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto-start-reverse"><path d="M1 1L4.5 3 1 5" fill="none" stroke="#bd2626" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></marker>
+                            <marker id="package-muted" markerWidth="6" markerHeight="6" refX="4.5" refY="3" orient="auto-start-reverse"><path d="M1 1L4.5 3 1 5" fill="none" stroke="#626a75" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></marker>
+                            <linearGradient id="package-front" x2=".8" y2="1"><stop stop-color="#edc998"/><stop offset="1" stop-color="#dfb27b"/></linearGradient>
+                            <linearGradient id="package-side" x2="1" y2=".4"><stop stop-color="#c58d56"/><stop offset="1" stop-color="#d8a56e"/></linearGradient>
+                            <filter id="package-blur" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="5"/></filter>
+                        </defs>
+                        <path d="M66 119L172 156 253 128 149 97Z" fill="#543016" opacity=".18" filter="url(#package-blur)"/>
+                        <g stroke-linejoin="round" stroke="#ab794b" stroke-width="1.1">
+                            <path d="M63 47L141 20 251 56 173 84Z" fill="#f8dcb2"/>
+                            <path d="M63 47L173 84V155L63 118Z" fill="url(#package-front)"/>
+                            <path d="M173 84L251 56V127L173 155Z" fill="url(#package-side)"/>
+                        </g>
+                        <path d="M92 37L112 30 222 66.5 202 73.5Z" fill="#fff1cf"/>
+                        <path d="M202 73.5L222 66.5V91L218 90 215 94 212 92 208 96 205 95 202 98Z" fill="#edcd99"/>
+                        <path d="M102 34L212 70" stroke="#bb905c" opacity=".65"/>
+                        <g transform="matrix(1 .336 0 1 77 66)">
+                            <rect width="42" height="29" rx="2" fill="#fffaf2"/>
+                            <path d="M5 6H23M5 10H17M29 6H37" stroke="#897e70" stroke-width="2"/>
+                            <path d="M5 16V24M8 16V24M13 16V24M16 16V24M22 16V24M25 16V24M31 16V24M37 16V24" stroke="#433b34"/>
+                            <path d="M10 16V24M19 16V24M28 16V24M34 16V24" stroke="#433b34" stroke-width="2"/>
+                        </g>
+                        <path d="M141 117V105m-4 3 4-3 4 6m7 10v-12m-4 3 4-3 4 6m-20 5 21 7" fill="none" stroke="#83552e" stroke-linecap="round" stroke-width="1.8"/>
+                        <g class="axis length"><path d="M60 130L169 167"/><text transform="translate(110 165) rotate(18.7)">Length</text></g>
+                        <g class="axis width"><path d="M178 167L254 140"/><text transform="translate(222 170) rotate(-19.7)">Width</text></g>
+                        <g class="axis height"><path d="M265 57V126"/><text x="295" y="96">Height</text></g>
+                    </svg>
+                </figure>
+                <div class="dimensions">
+                    <label>Length<span class="field"><input id="length" name="length" type="number" inputmode="decimal" required min="0.01" step="any">in</span></label>
+                    <label>Width<span class="field"><input id="width" name="width" type="number" inputmode="decimal" required min="0.01" step="any">in</span></label>
+                    <label>Height<span class="field"><input id="height" name="height" type="number" inputmode="decimal" required min="0.01" step="any">in</span></label>
+                </div>
+                <label>Packed weight<span class="field"><input id="weight" name="weight" type="number" inputmode="decimal" required min="0.01" step="any">lb</span></label>
+            </div>
+            <div class="package-actions"><button type="submit" id="defaultsBtn" class="confirm-btn">Load Rates <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10H17M11 4L17 10 11 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></button></div>
+        </form>
+    </dialog>
 
-            <div class="m-product-info">
-                <div class="product-image-wrapper">
-                    <img src="../images/bannerjordan1.jpg" alt="" class="product-image" id="productImage">
-                </div>
-                <div class="m-product-details">
-                    <p id="modalProductName" class="modal-product-name">Nike Air Max 90</p>
-                    <p id="modalProductMeta" class="modal-product-meta">Size: 10 | Men's | $85.00</p>
-                </div>
-            </div>
-
-            <div class="m-footer">
-                <button class="btn view-listing-btn" id="viewListingBtn">View my listing</button>
-                <button class="btn listing-another-item" id="listingAnotherItem">List another item</button>
-            </div>
+    <dialog class="shipping-dialog courier-rates-modal" id="courierRatesModal" aria-labelledby="carrierHeading" aria-describedby="carrierNote">
+        <div class="m-header">
+            <h2 id="carrierHeading" tabindex="-1" autofocus>Select a carrier</h2>
+            <p id="carrierNote">Rates and delivery times are estimates.</p>
+            <button type="button" id="courierExitBtn" aria-label="Close">
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M4 4L16 16M16 4L4 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </button>
         </div>
-     </div>
-     
+        <div class="carrier-panel" id="carrierPanel" aria-live="polite">
+            <div class="carrier-rows-wrapper" role="radiogroup" aria-labelledby="carrierHeading"></div>
+        </div>
+        <div class="m-footer">
+            <button type="button" id="courierBackBtn">Back</button>
+            <button type="button" class="confirm-btn" id="courierConfirmBtn" disabled>Confirm &amp; Post</button>
+        </div>
+    </dialog>
+
+    <dialog id="savingModal" class="listing-confirmation saving-modal" aria-labelledby="savingHeading" aria-describedby="savingNote">
+        <svg viewBox="0 0 144 92" aria-hidden="true">
+            <defs>
+                <linearGradient id="saving-sky" x2="0" y2="1"><stop stop-color="#c2e3ff"/><stop offset="1" stop-color="#f0f8ff"/></linearGradient>
+                <clipPath id="saving-photo"><rect x="34" y="25" width="66" height="44" rx="4"/></clipPath>
+            </defs>
+            <ellipse cx="72" cy="82" rx="43" ry="4" fill="#222831" opacity=".07"/>
+            <g transform="rotate(10 74 39)">
+                <rect x="36" y="9" width="78" height="56" rx="7" fill="#fff" stroke="#b9c3d0" stroke-width="1.5"/>
+                <rect x="42" y="15" width="66" height="44" rx="4" fill="#ffdf98"/>
+            </g>
+            <g transform="rotate(-7 67 47)">
+                <rect x="28" y="19" width="78" height="56" rx="7" fill="white" stroke="#aebaca" stroke-width="1.5"/>
+                <g clip-path="url(#saving-photo)">
+                    <rect x="34" y="25" width="66" height="44" fill="url(#saving-sky)"/>
+                    <circle cx="50" cy="37" r="6" fill="#ffb837"/>
+                    <path d="M30 67L50 48Q53 45 56 48L74 64V73H30Z" fill="#76b4a2"/>
+                    <path d="M42 73L75 38Q78 35 81 38L103 60V74Z" fill="#358676"/>
+                    <path d="M68 45.5L75 38Q78 35 81 38L89 46 82 44 78 48 74 43Z" fill="#f8ffff"/>
+                </g>
+            </g>
+            <circle cx="104" cy="65" r="23" fill="white"/>
+            <circle cx="104" cy="65" r="20" fill="#dc2626"/>
+            <path class="saving-arrow" d="M104 74V56M96 64L104 56 112 64" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M15 33L20 36M12 50L17 49M120 27L125 23" fill="none" stroke="#eb6464" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="128" cy="37" r="2.5" fill="#efaa2e"/>
+        </svg>
+        <div role="status">
+            <h1 id="savingHeading" tabindex="-1" autofocus>Saving your listing…</h1>
+            <p id="savingNote">Please keep this page open.</p>
+        </div>
+        <div class="saving-track" aria-hidden="true"></div>
+    </dialog>
+
+    <dialog id="draftModal" class="listing-confirmation draft-modal" aria-labelledby="draftHeading" aria-describedby="draftNote draftLocation">
+        <form method="dialog">
+            <button type="submit" aria-label="Close confirmation">
+                <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M4 4L16 16M16 4L4 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+            </button>
+        </form>
+        <svg class="draft-illustration" viewBox="0 0 136 92" aria-hidden="true">
+            <defs>
+                <linearGradient id="draftFolder" x2="0.2" y2="1"><stop stop-color="#ffe3a0"/><stop offset="1" stop-color="#fac35e"/></linearGradient>
+            </defs>
+            <ellipse cx="69" cy="81" rx="44" ry="4" fill="#222831" opacity=".07"/>
+            <path d="M24 72V25Q24 19 30 19H49Q52 19 55 22L60 27H99Q105 27 105 33V72Q105 78 99 78H30Q24 78 24 72Z" fill="#eaa13f" stroke="#d78a2b" stroke-width="1.3"/>
+            <g transform="rotate(-8 64 37)">
+                <path d="M38 56V12Q38 7 43 7H80L93 20V56Z" fill="white" stroke="#b7becb" stroke-width="1.4" stroke-linejoin="round"/>
+                <path d="M80 8V17Q80 20 83 20H92" fill="#e9ecf2" stroke="#b7becb" stroke-width="1.3"/>
+                <path d="M48 19H67M48 27H81M48 35H72" stroke="#b7becb" stroke-width="3" stroke-linecap="round"/>
+            </g>
+            <path d="M24 72L31 45Q32 40 38 40H106Q112 40 110 47L103 73Q102 78 96 78H30Q24 78 24 72Z" fill="url(#draftFolder)" stroke="#e3a13b" stroke-width="1.4"/>
+            <path d="M37 43H105" stroke="#fff0c7" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="101" cy="68" r="20" fill="white"/>
+            <circle cx="101" cy="68" r="17" fill="#188551"/>
+            <path d="M93.5 68L99 73.5 109 63" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M110 7Q111 14 118 15Q111 16 110 23Q109 16 102 15Q109 14 110 7" fill="#efaa2e"/>
+            <path d="M11 38L16 41M13 54L7 56" stroke="#dc4747" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="123" cy="34" r="2.5" fill="#48ae7d"/>
+        </svg>
+        <h1 id="draftHeading" tabindex="-1" autofocus>Draft saved</h1>
+        <p id="draftNote">Your item hasn’t been published.</p>
+        <ol id="draftLocation" aria-label="Where to find your draft">
+            <li>Seller Dashboard</li>
+            <li>Products</li>
+            <li>Draft</li>
+        </ol>
+    </dialog>
+
+    <dialog id="successModal" class="listing-confirmation success-modal" aria-labelledby="successHeading" aria-describedby="successMessage">
+        <svg class="success-badge" viewBox="0 0 152 84" aria-hidden="true">
+            <circle cx="76" cy="42" r="41" fill="#e6f7ed"/>
+            <circle cx="76" cy="42" r="31" fill="#188551"/>
+            <path d="M62.5 42.5l9 9 18-19" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+            <g stroke-linecap="round" fill="none" stroke-width="3">
+                <path d="M22 21l6 5m96 33 6 5" stroke="#48ae7d"/>
+                <path d="M16 52l-6 2m126-21 7-2" stroke="#e34d49"/>
+            </g>
+            <path d="M26 57q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8M122 7q1 7 8 8-7 1-8 8-1-7-8-8 7-1 8-8" fill="#efaa2e"/>
+            <circle cx="10" cy="36" r="2.6" fill="#efaa2e"/><circle cx="141" cy="49" r="2.6" fill="#48ae7d"/>
+        </svg>
+        <h1 id="successHeading" tabindex="-1" autofocus>Item listed successfully!</h1>
+        <p id="successMessage">Your listing is now live on Hexxo.</p>
+        <article>
+            <img id="productImage" alt="">
+            <div>
+                <h2 id="modalProductName"></h2>
+                <strong id="modalProductPrice"></strong>
+                <p class="success-shipping"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 17H2V5h13v12H8m7-9h4l3 5v4h-2m-5 0h1m-1-4h7"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></svg><span id="modalProductMeta"></span></p>
+            </div>
+        </article>
+        <div class="success-actions">
+            <a id="viewListingBtn">View my listing <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10H17M11 4L17 10 11 16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg></a>
+            <button type="button" id="listingAnotherItem"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10H17M10 3V17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>List another item</button>
+        </div>
+    </dialog>
+
 </body>
 </html>
