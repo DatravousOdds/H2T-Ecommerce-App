@@ -43,8 +43,8 @@ async function salesHistory(query = {}) {
 }
 
 (async () => {
-  assert.deepStrictEqual(await salesHistory(), [{ createdAt: 2, price: 100 }, { createdAt: 1, price: 60 }],
-    "only finished real sales count, at the item's normal price");
+  assert.deepStrictEqual(await salesHistory(), [{ createdAt: 1, price: 60 }, { createdAt: 2, price: 100 }],
+    "only finished real sales count, at the item's normal price, oldest first");
   assert.deepStrictEqual(await salesHistory({ startDate: "2", endDate: "5" }), [{ createdAt: 2, price: 100 }],
     "the date range still applies");
   console.log("sales-history: ok");

@@ -2035,14 +2035,14 @@ app.get("/api/products/:id/sales-history", async (req, res) => {
     const { startDate, endDate } = req.query;
     const hasRange = startDate && endDate;
 
-    // Market price = the item's normal price on finished, live sales: no tax,
-    // fees or promo discount, and nothing unpaid, cancelled, refunded or test-mode.
-    // Older orders have no originalPrice, so their price is backed out of the total.
+    // Market price: the item's normal price (no tax, fees or promo) on finished live sales,
+    // oldest first. Older orders lack originalPrice, so it's backed out of the total.
     const sales = snapshot.docs
       .map((doc) => doc.data())
       .filter((data) => CAPTURED.has(data.fulfillmentStatus) && data.livemode !== false)
       .filter((data) => !hasRange || (data.createdAt >= Number(startDate) && data.createdAt <= Number(endDate)))
-      .map((data) => ({ createdAt: data.createdAt, price: Number(data.item?.originalPrice) || itemValueCents(data) / 100 }));
+      .map((data) => ({ createdAt: data.createdAt, price: Number(data.item?.originalPrice) || itemValueCents(data) / 100 }))
+      .sort((a, b) => a.createdAt - b.createdAt);
 
     return res.json(sales);
   } catch (err) {
@@ -4456,10 +4456,11 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
           shipping_cost: 0,
           shipping_from: item.shippingFrom,
           authentication_requested: String(authenticationRequested),
+          // Name, size and brand come from the listing: sales history matches on them.
           ...listingPaymentMetadata({
-            name: item.productName,
-            size: item.size,
-            brand: item.brand,
+            name: listing.productName,
+            size: listing.size,
+            brand: listing.brand,
             image: item.image
           }, pricing, 0)
         };

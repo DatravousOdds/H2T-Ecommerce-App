@@ -984,9 +984,8 @@ function setProductDescription(data) {
     productDescription.innerText = data.description || 'No description provided.';
 }
 
-// fetchSalesPrices returns two parallel, unsorted arrays (the server route has
-// no orderBy). Zip them into records and sort oldest -> newest so each sale's
-// trend can be measured against the one immediately before it.
+// Zip fetchSalesPrices' two parallel arrays into records, oldest -> newest, so
+// each sale's trend can be measured against the one immediately before it.
 function buildSalesHistory(dates, prices) {
     const sales = dates
         .map((date, i) => ({ date, price: prices[i] }))
