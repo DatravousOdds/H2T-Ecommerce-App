@@ -1,6 +1,7 @@
 import { ICONS, headerReady, setTabBarSignedIn } from "./tabBar.js";
 import { logout, checkUserStatus } from "../auth/auth.js";
 import { getCartCount } from "../core/global.js";
+import { escapeHtml } from "../core/escapeHtml.js";
 import { setupSearch } from "../pages/search.js";
 import { setupNotifications } from "../pages/notifications.js";
 import { setupQrScanner } from "./qrScanner.js";
@@ -285,63 +286,72 @@ const LoggedInNav = (user) => ({
              onerror="this.src='/images/default-avatar.svg'" />
       </a>
       <div class="user-dropdown-menu">
-        <div class="dropdown-header">
-          <h3>Account</h3>
+        <div class="menu-identity">
+          <img src="${escapeHtml(user.profileImage || "/images/default-avatar.svg")}"
+               alt=""
+               onerror="this.onerror=null;this.src='/images/default-avatar.svg'" />
+          <div>
+            <span>Signed in as</span>
+            <strong class="menu-name" dir="auto"></strong>
+          </div>
         </div>
-        <a href="/profile?tab=profile" class="dropdown-item">
-          <i class="fa-solid fa-user"></i>
-          <span>Profile</span>
-        </a>
-        <a href="/profile?tab=payment-information" class="dropdown-item">
-          <i class="fa-solid fa-wallet"></i>
-          <span>Payment Information</span>
-        </a>
-        <a href="/profile?tab=selling" class="dropdown-item">
-          <i class="fa-solid fa-hand-holding-dollar"></i>
-          <span>Seller Dashboard</span>
-        </a>
-        <a href="/brand-onboarding" class="dropdown-item">
-          <i class="fa-solid fa-store"></i>
-          <span>My Brand</span>
-        </a>
-        <a href="/profile?tab=favorites" class="dropdown-item">
-          <i class="fa-solid fa-bookmark"></i>
-          <span>Favorites</span>
-        </a>
-        <a href="/profile?tab=notification" class="dropdown-item">
-          <i class="fa-solid fa-bell"></i>
-          <span>Notifications</span>
-        </a>
-        <a href="/profile?tab=purchases" class="dropdown-item">
-          <i class="fa-solid fa-sack-dollar"></i>
-          <span>Purchases</span>
-        </a>
-        <a href="/profile?tab=certificates" class="dropdown-item">
-          <i class="fa-solid fa-certificate"></i>
-          <span>Certificates</span>
-        </a>
-        <a href="/profile?tab=settings" class="dropdown-item">
-          <i class="fa-solid fa-gear"></i>
-          <span>Settings</span>
-        </a>
-        ${user.isAdmin ? `
-        <a href="/admin/authentication-review.html" class="dropdown-item">
-          <i class="fa-solid fa-user-shield"></i>
-          <span>Authentication Review</span>
-        </a>
-        <a href="/admin/delivery-confirmation-review.html" class="dropdown-item">
-          <i class="fa-solid fa-truck-ramp-box"></i>
-          <span>Delivery Confirmation Review</span>
-        </a>
-        <a href="/admin/order-authentication-review.html" class="dropdown-item">
-          <i class="fa-solid fa-magnifying-glass-chart"></i>
-          <span>Order Authentication Review</span>
-        </a>
-        <a href="/admin/brand-review.html" class="dropdown-item">
-          <i class="fa-solid fa-store"></i>
-          <span>Brand Review</span>
-        </a>
-        ` : ""}
+        <div class="menu-links">
+          <div class="menu-group">
+            <a href="/profile?tab=profile" class="dropdown-item">
+              <i class="fa-solid fa-user"></i>
+              <span>Profile</span>
+            </a>
+            <a href="/profile?tab=payment-information" class="dropdown-item">
+              <i class="fa-solid fa-wallet"></i>
+              <span>Payment Information</span>
+            </a>
+            <a href="/profile?tab=notification" class="dropdown-item">
+              <i class="fa-solid fa-bell"></i>
+              <span>Notifications</span>
+            </a>
+            <a href="/profile?tab=settings" class="dropdown-item">
+              <i class="fa-solid fa-gear"></i>
+              <span>Settings</span>
+            </a>
+          </div>
+          <div class="menu-group">
+            <a href="/profile?tab=purchases" class="dropdown-item">
+              <i class="fa-solid fa-sack-dollar"></i>
+              <span>Purchases</span>
+            </a>
+            <a href="/profile?tab=favorites" class="dropdown-item">
+              <i class="fa-solid fa-bookmark"></i>
+              <span>Favorites</span>
+            </a>
+            <a href="/profile?tab=certificates" class="dropdown-item">
+              <i class="fa-solid fa-certificate"></i>
+              <span>Certificates</span>
+            </a>
+          </div>
+          <div class="menu-group">
+            <a href="/profile?tab=selling" class="dropdown-item">
+              <i class="fa-solid fa-hand-holding-dollar"></i>
+              <span>Seller Dashboard</span>
+            </a>
+            <a href="/brand-onboarding" class="dropdown-item">
+              <i class="fa-solid fa-store"></i>
+              <span>My Brand</span>
+            </a>
+          </div>
+          ${user.isAdmin ? `
+          <details class="menu-group" ontoggle="if (this.open) this.scrollIntoView({ block: 'nearest' })">
+            <summary class="dropdown-item">
+              <i class="fa-solid fa-clipboard-check"></i>
+              <span>Admin Reviews</span>
+              <i class="fa-solid fa-chevron-down"></i>
+            </summary>
+            <a href="/admin/authentication-review.html" class="dropdown-item">Authentication</a>
+            <a href="/admin/delivery-confirmation-review.html" class="dropdown-item">Delivery Confirmation</a>
+            <a href="/admin/order-authentication-review.html" class="dropdown-item">Order Authentication</a>
+            <a href="/admin/brand-review.html" class="dropdown-item">Brands</a>
+          </details>
+          ` : ""}
+        </div>
         <a href="#" class="dropdown-item" id="logoutBtn">
           <i class="fa-solid fa-right-from-bracket"></i>
           <span>Log Out</span>
@@ -441,6 +451,14 @@ const newNav =  async () => {
     );
 
     headerReady();
+    const renderName = ({ username, firstName, lastName, displayName }) => {
+      const fullName = [firstName, lastName].filter(Boolean).join(" ").trim();
+      nav.querySelector(".menu-name").textContent = username || fullName || displayName || "My account";
+    };
+    renderName(user);
+    // Sent by updateCachedUser when the name is edited on the profile page.
+    document.addEventListener("profile-name-updated", (event) => renderName(event.detail));
+
     setupEventListeners(nav);
     setupLogoutHandlers(nav);
     setupSearch(nav);
