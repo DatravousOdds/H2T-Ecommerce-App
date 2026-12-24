@@ -104,7 +104,6 @@ const titleCharCounter = document.getElementById('titleCharCounter');
 const descriptionWordCounter = document.getElementById('descriptionWordCounter');
 
 
-const modalOverlay = document.querySelector('.modal-overlay');
 const packageDimensions = document.getElementById('packageDimensions');
 const courierRatesModal = document.getElementById('courierRatesModal');
 const savingModal = document.getElementById('savingModal');
@@ -116,11 +115,10 @@ const shippingGroupContainer = document.querySelector('.input-grid-wrapper');
 const postBtn = document.getElementById('postBtn');
 const draftBtn = document.getElementById('draftBtn');
 
-const courierPanel = document.getElementById('carrierPanel');
+const courierConfirmBtn = document.getElementById('courierConfirmBtn');
 const carrierWrapper = document.querySelector('.carrier-rows-wrapper');
 
 const courierExitBtn = document.getElementById('courierExitBtn');
-const courierConfirmBtn = document.getElementById('courierConfirmBtn');
 const dimensionExitBtn = document.getElementById('dimensionExitBtn');
 
 const currentUser =  await checkUserStatus();
@@ -282,7 +280,7 @@ let previousListingPrice = null;
 // a category and the matching size options exist to select from.
 let pendingAuthSize = null;
 
-// Set by setDimensionsListeners()'s defaultsBtn handler right before it
+// Set by the package form submit handler right before it
 // requests rates. courierConfirmBtn (setCourierListeners) needs the same
 // parcel later to persist onto listing.shipping -- ShipStation's label
 // purchase needs these dimensions again to re-book the exact rate the seller
@@ -389,8 +387,7 @@ if (isEditing) {
     await prefillFromAuthRequest(authRequestId);
 }
 
-// Wired once here, not each time a popup opens: listeners stack, so reopening the
-// carrier popup would make Confirm & Post upload the listing more than once.
+// Register once so reopening a dialog cannot trigger duplicate uploads.
 setDimensionsListeners();
 setCourierListeners();
 
@@ -440,7 +437,7 @@ carrierWrapper.addEventListener('click', (e) => {
 // The address link opens a new tab so the unsaved listing stays put. Look again
 // when the seller comes back.
 document.addEventListener('visibilitychange', () => {
-    const waitingForAddress = courierRatesModal.classList.contains('show') && document.getElementById('addShipFromLink');
+    const waitingForAddress = courierRatesModal.open && document.getElementById('addShipFromLink');
     if (!document.hidden && waitingForAddress) fetchShippingRates(selectedParcel);
 });
 
@@ -643,23 +640,19 @@ function wordCounter() {
 };
 
 
-function exitModalListener(selector, modal) {
-    selector.addEventListener('click', () => {
-        modal.classList.remove('show');
-        modalOverlay.classList.remove('show');
-    })
-}
-
-// Setters
 function setCourierListeners() {
     const courierBackBtn = document.getElementById('courierBackBtn');
-    
-    exitModalListener(courierExitBtn, courierRatesModal);
+    courierExitBtn.addEventListener('click', () => courierRatesModal.close());
+    carrierWrapper.addEventListener('change', () => {
+        courierConfirmBtn.disabled = false;
+    });
 
     courierConfirmBtn.addEventListener('click', async () => {
         const selectedRate = document.querySelector('input[name="carrier-price"]:checked');
 
-        removeCourierRatesModal();
+        if (!selectedRate) return;
+
+        courierRatesModal.close();
 
         listing.shipping = {
             carrierCode: selectedRate.dataset.carrierCode,
@@ -678,18 +671,15 @@ function setCourierListeners() {
     })
 
     courierBackBtn.addEventListener('click', () => {
-        removeCourierRatesModal();
-        showDimensionsModal();
-        return;
+        courierRatesModal.close();
+        packageDimensions.showModal();
     })
 }
 
 function setDimensionsListeners() {
-    const defaultsBtn = document.getElementById('defaultsBtn');
-
-    exitModalListener(dimensionExitBtn, packageDimensions);
-
-    defaultsBtn.addEventListener('click', () => {
+    dimensionExitBtn.addEventListener('click', () => packageDimensions.close());
+    document.getElementById('packageForm').addEventListener('submit', (event) => {
+        event.preventDefault();
         // Same slug-parsing as collectListingInfo() -- productCategory.value
         // is gender-prefixed ("unisex-collectibles"), the bare category is
         // what CATEGORY_DEFAULTS and the packageCode check below key off of.
@@ -705,14 +695,10 @@ function setDimensionsListeners() {
 
         selectedParcel = parcel;
 
-        closeDimensionsModal();
-        proceedWithShipping(parcel);
-        showCourierRatesModal();
-
-    })
-
-    
-
+        packageDimensions.close();
+        courierRatesModal.showModal();
+        fetchShippingRates(parcel);
+    });
 }
 
 function setDefaultDimensions(category) {
@@ -1094,22 +1080,20 @@ function removeError(elementId) {
     id.classList.remove('error');
 }
 
-function carrierRowSkeletonHTML() {
-    return `
-        <div class="carrier-row carrier-row-skeleton">
-            <span class="carrier-title">
-                <span class="skeleton skeleton-line" style="width:140px;"></span>
-                <span class="skeleton skeleton-line" style="width:90px;"></span>
-            </span>
-            <span class="skeleton skeleton-line" style="width:60px;"></span>
-        </div>
-    `;
-}
-
 function renderCarrierSkeletons(count = 3) {
     courierConfirmBtn.hidden = false;
     courierConfirmBtn.disabled = true;
-    carrierWrapper.innerHTML = Array.from({ length: count }, carrierRowSkeletonHTML).join('');
+    carrierWrapper.setAttribute('aria-busy', 'true');
+    carrierWrapper.innerHTML = Array(count).fill(`
+        <div class="carrier-row carrier-row-skeleton" aria-hidden="true">
+            <span class="skeleton"></span>
+            <div>
+                <span class="skeleton skeleton-line medium"></span>
+                <span class="skeleton skeleton-line short"></span>
+            </div>
+            <span class="skeleton skeleton-line"></span>
+        </div>
+    `).join('');
 }
 
 // Shown in place of the rates when there are none to pick, so there is nothing to
@@ -1131,42 +1115,30 @@ function displayShippingCouriers(couriersArray) {
         return;
     }
 
-    // Cheapest first (sorted by the server), so the first one starts selected.
-    carrierWrapper.innerHTML = couriersArray.map((rate, index) => {
+    carrierWrapper.replaceChildren();
+    for (const rate of couriersArray) {
         const totalCharge = (rate.shipmentCost + rate.otherCost).toFixed(2);
+        const row = document.createElement('label');
+        row.className = 'carrier-row';
 
-        return `
-            <label class="carrier-row">
-                <input
-                    type="radio"
-                    name="carrier-price"
-                    value="${totalCharge}"
-                    data-carrier-code="${rate.carrierCode}"
-                    data-service-code="${rate.serviceCode}"
-                    data-service-name="${rate.serviceName}"
-                    ${index === 0 ? 'checked' : ''}
-                >
-                <span class="carrier-title">
-                    <strong>${rate.serviceName}</strong>
-                    <span>${getDeliveryEstimate(rate.serviceCode)}</span>
-                    ${index === 0 ? '<span class="carrier-tag">Lowest price</span>' : ''}
-                </span>
-                <span class="carrier-price"><strong>$${totalCharge}</strong><span>est. rate</span></span>
-            </label>
-        `;
-    }).join('');
-    courierConfirmBtn.disabled = false;
-}
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'carrier-price';
+        radio.value = totalCharge;
+        radio.dataset.carrierCode = rate.carrierCode;
+        radio.dataset.serviceCode = rate.serviceCode;
+        radio.dataset.serviceName = rate.serviceName;
 
-function showCourierRatesModal() {
-    courierRatesModal.classList.add('show');
-    modalOverlay.classList.add('show');
-    courierRatesModal.focus();
-}
-
-function removeCourierRatesModal() {
-    courierRatesModal.classList.remove('show');
-    modalOverlay.classList.remove('show');
+        const title = document.createElement('span');
+        title.textContent = rate.serviceName;
+        const estimate = document.createElement('small');
+        estimate.textContent = getDeliveryEstimate(rate.serviceCode).replace('-', '–');
+        title.append(estimate);
+        const price = document.createElement('strong');
+        price.textContent = '$' + totalCharge;
+        row.append(radio, title, price);
+        carrierWrapper.append(row);
+    }
 }
 
 function showDimensionsModal() {
@@ -1180,75 +1152,51 @@ function showDimensionsModal() {
 
     setDefaultDimensions(category);
 
-    packageDimensions.classList.add('show');
-    modalOverlay.classList.add('show');
-
+    packageDimensions.showModal();
 }
 
-function closeDimensionsModal() {
-    packageDimensions.classList.remove('show');
-    modalOverlay.classList.remove('show');
-}
+// Dismissing the dialog would leave the form active during an in-flight upload.
+savingModal.addEventListener('cancel', event => event.preventDefault());
 
-function showSavingModal() {
-    modalOverlay.classList.add('show');
-    savingModal.classList.add('show');
-}
+const successModal = document.getElementById('successModal');
+const successImage = document.getElementById('productImage');
+successImage.addEventListener('error', () => { successImage.hidden = true; });
+
+document.getElementById('listingAnotherItem').addEventListener('click', () => {
+    successModal.close();
+    if (isEditing || authRequestId) {
+        // A new item must not inherit the previous listing or authentication ID.
+        window.location.assign(window.location.pathname);
+        return;
+    }
+    resetForm();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+});
 
 function showSuccessMessage() {
-    // The Post/Update button sits at the bottom of a long form -- without
-    // this, the success modal (a fixed overlay, visible regardless of
-    // scroll) pops up while the page is still scrolled to wherever the
-    // button was, so "List Another Item" resets into a form the user can't
-    // see without scrolling back up themselves.
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('successHeading').textContent = isEditing
+        ? 'Listing updated!' : 'Item listed successfully!';
+    document.getElementById('successMessage').textContent = isEditing
+        ? 'Your changes are now live on Hexxo.' : 'Your listing is now live on Hexxo.';
 
-    modalOverlay.classList.add('show');
+    const photo = listing.images.find(image => image.isPrimary) || listing.images[0];
+    successImage.hidden = !photo?.url;
+    if (photo?.url) successImage.src = photo.url;
 
-    const successModal = document.getElementById('successModal');
-    const itemName = successModal.querySelector('.item-title');
-    const itemImage = successModal.querySelector('.product-image');
-    const modalProductName = successModal.querySelector('.modal-product-name');
-    const modalProductMeta = successModal.querySelector('.modal-product-meta');
-    const successHeading = successModal.querySelector('.m-header-text h5');
-    if (successHeading) successHeading.textContent = isEditing ? 'Listing updated!' : 'Item listed successfully!';
-
-    itemName.textContent = listing.productName;
-    itemImage.src = listing.images[0].url; // Assuming the first image is the primary one
-    modalProductName.textContent = listing.productName;
-    modalProductMeta.textContent = listing.shipping.courier ? `$${listing.listingPrice} - ${listing.shipping.courier} ${listing.shipping.service_name}` : `$${listing.listingPrice} - Free Shipping`;
-    successModal.classList.add('show');
-
-    console.log("listing:",listing)
-    // Add event listener to view listing button
-    const viewListingBtn = successModal.querySelector('.view-listing-btn');
-    viewListingBtn.addEventListener('click', () => {
-        window.location.href = `/shop/product.html?id=${listing.listingId}`;
+    document.getElementById('modalProductName').textContent = listing.productName;
+    document.getElementById('modalProductPrice').textContent = listing.listingPrice.toLocaleString('en-US', {
+        style: 'currency', currency: 'USD'
     });
-    // Add event listener to list another item button
-    const listAnotherBtn = successModal.querySelector('.listing-another-item');
-    listAnotherBtn.addEventListener('click', () => {
-        successModal.classList.remove('show');
-        modalOverlay.classList.remove('show');
-        // Reset form for new listing
-        resetForm();
-    });
-
+    document.getElementById('modalProductMeta').textContent = listing.shipping?.service_name || 'Ship it yourself';
+    document.getElementById('viewListingBtn').href = '/shop/product.html?id=' + encodeURIComponent(listing.listingId);
+    successModal.showModal();
 }
 
-function removeSavingModal() {
-    modalOverlay.classList.remove('show');
-    savingModal.classList.remove('show');
-}
-
+let draftDismissTimer;
 function showDraftSavedModal() {
-    modalOverlay.classList.add('show');
-    draftModal.classList.add('show');
-
-    setTimeout(() => {
-        draftModal.classList.remove('show');
-        modalOverlay.classList.remove('show');
-    }, 2500);
+    clearTimeout(draftDismissTimer);
+    draftModal.showModal();
+    draftDismissTimer = setTimeout(() => draftModal.close(), 4000);
 }
 
 function resetForm() {
@@ -1520,10 +1468,6 @@ function collectImageData(selector) {
   });
 
   return imageData;
-}
-
-function proceedWithShipping(parcel) {
-    fetchShippingRates(parcel);
 }
 
 function swapImageContainers(containerA, containerB) {
@@ -1838,6 +1782,8 @@ async function fetchShippingRates(parcel) {
             'Try again, or close this and pick Ship it yourself to post now.',
             '<button type="button" class="btn confirm-btn carrier-retry">Try again</button>'
         );
+    } finally {
+        if (parcel === selectedParcel) carrierWrapper.removeAttribute('aria-busy');
     }
 }
 
@@ -1938,14 +1884,14 @@ async function saveListingToFirebase(data) {
 }
 
 async function uploadListing() {
-    if (!contactSaved) return;
-    showSavingModal();
+    if (!contactSaved || savingModal.open) return;
+    savingModal.showModal();
     try {
         const images = collectImageData('.image-preview');
         const { images: uploadedImages, failed } = await uploadImagesToFirebase(images, currentUser.userId);
 
         if (failed.length > 0) {
-            removeSavingModal();
+            savingModal.close();
             alert(`${failed.length} of ${images.length} photo(s) failed to upload. Please try again.`);
             return;
         }
@@ -1958,10 +1904,10 @@ async function uploadListing() {
         }
 
         await saveListingToFirebase(listing);
-        removeSavingModal();
+        savingModal.close();
         showSuccessMessage();
     } catch (e) {
-        removeSavingModal();
+        savingModal.close();
         console.error("Error occurred when uploading listing: ", e);
         alert("Something went wrong while posting your listing. Please try again.");
     }
