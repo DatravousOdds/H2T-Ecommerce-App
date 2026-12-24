@@ -2331,9 +2331,6 @@ button.white {
   
 }
 
-.category img:hover {
-  transform: scale(1.1);
-}
 
 /* Category Carousel */
 .category-wrapper {

@@ -30,3 +30,52 @@
 .pro-container.is-scrolling::-webkit-scrollbar-thumb {
     background-color: #ccc;
 }
+
+/* Keep the link stationary while its disc and image move in separate planes. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  #category .category-carousel {
+    margin-block: -12px;
+    padding: calc(1rem + 12px) 12px;
+  }
+
+  #category .category-wrapper a {
+    perspective: 720px;
+  }
+
+  #category .category {
+    position: relative;
+    overflow: visible;
+    transform-style: preserve-3d;
+    transition: transform 320ms cubic-bezier(.2,.75,.25,1);
+  }
+
+  #category .category::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(ellipse at 23% 15%, #fff, #f1f1f1 45%, #ddd 95%);
+    box-shadow: inset 1px 1px 2px white, 2px 5px 0 #d6d6d6, 5px 17px 23px -11px #10141b42;
+    opacity: 0;
+    transition: opacity 320ms;
+  }
+
+  #category .category img {
+    transform: translateZ(1px);
+    transition: translate 260ms ease-out, transform 320ms cubic-bezier(.2,.75,.25,1), filter 320ms;
+  }
+
+  #category a:is(:hover, :focus-visible) .category {
+    transition-duration: 150ms;
+    transform: translateY(-6px) var(--tilt, rotateX(9deg) rotateY(-14deg));
+  }
+
+  #category a:is(:hover, :focus-visible) .category::before {
+    opacity: 1;
+  }
+
+  #category a:is(:hover, :focus-visible) img {
+    transform: translate3d(7px,-2px,50px) rotateZ(-8deg) scale(1.12);
+    filter: drop-shadow(7px 14px 6px #1113);
+  }
+}

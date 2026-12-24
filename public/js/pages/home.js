@@ -1,3 +1,4 @@
+import { enableCategoryTilt } from "../components/categoryTilt.js";
 import { checkUserStatus } from '../auth/auth.js';
 import { loadProducts, displayProducts, getCartCount, renderProductSkeletons, getCartItems, isReleaseLive } from '../core/global.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
@@ -222,6 +223,7 @@ const renderCategories = () => {
 };
 
 renderCategories();
+enableCategoryTilt(categoryCarousel);
 
 
 
