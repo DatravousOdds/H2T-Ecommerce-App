@@ -650,10 +650,7 @@ function setCourierListeners() {
     courierConfirmBtn.addEventListener('click', async () => {
         const selectedRate = document.querySelector('input[name="carrier-price"]:checked');
 
-        if (!selectedRate) {
-            alert("shipping rate must be selected!");
-            return;
-        }
+        if (!selectedRate) return;
 
         courierRatesModal.close();
 
