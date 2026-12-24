@@ -1359,22 +1359,26 @@ app.post('/rates/compare', async (req, res) => {
       }
     })
 
+   // A rejected key comes back as plain text, so check before parsing it.
+   if (!request.ok) throw new Error(`ShipStation /carriers responded ${request.status}`);
+
    const data = await request.json();
-   // TEMPORARY: walleted carriers (Stamps.com, ups_walleted, fedex_walleted)
-   // quote rates fine but fail label purchase with InsufficientFundsException
-   // until the ShipStation wallet is funded -- excluded here so testing only
-   // surfaces carriers that can actually complete a real label purchase.
-   // Remove this filter once the wallet is funded.
+   // Only the carriers paid from the ShipStation wallet: their rates are the
+   // cheaper ones. Buying a label fails if the wallet runs out.
    const codes = data.filter(d => d.requiresFundedAccount).map(d => d.code);
 
    const rates = codes.map(code => getRatesForCarrier(code, req.body));
    const carrierRates = await Promise.allSettled(rates);
+   carrierRates.forEach((result, i) => {
+     if (result.status === "rejected") console.error(`No rates from ${codes[i]}:`, result.reason.message);
+   });
    const lowestRates = carrierRates.filter(carrier => carrier.status === "fulfilled").map(v => v.value).flat().filter(rate => !isRestrictedCourierRate(rate)).sort((a, b) => (a.shipmentCost + a.otherCost) - (b.shipmentCost + b.otherCost))
 
    return res.json(lowestRates);
 
   } catch (error) {
-    return res.status(500).json({success: false, message: error})
+    console.error('Could not load shipping rates:', error.message);
+    return res.status(500).json({success: false, message: 'Could not load shipping rates'})
   }
 })
 
