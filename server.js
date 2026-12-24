@@ -4320,8 +4320,15 @@ app.get('/states', async (req, res) => {
 // checkout
 app.post("/create-checkout-session", verifyAuth, async (req, res) => {
   const { priceData } = req.body;
-  console.log("session data:", priceData)
   try {
+    const key = process.env.STRIPE_PUBLISHABLE_KEY;
+    // Never serialize a secret, even if deployment variables were mixed up.
+    const live = /^(sk|rk)_live_/.test(process.env.STRIPE_SECRET_KEY);
+    const prefix = live ? "pk_live_" : "pk_test_";
+    if ((key && !key.startsWith(prefix)) || (!live && !key)) {
+      return res.status(503).json({ error: "Stripe checkout mode is not configured" });
+    }
+
     const item = priceData[0];
     const isAuthPayment = item.itemType === 'authentication';
 
@@ -4391,7 +4398,7 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       metadata,
     });
 
-    res.json({ clientSecret: paymentIntent.client_secret })
+    res.json({ clientSecret: paymentIntent.client_secret, livemode: paymentIntent.livemode, publishableKey: key });
   } catch (error) {
         console.error(error);
         res.status(500).json({ error: error.message });

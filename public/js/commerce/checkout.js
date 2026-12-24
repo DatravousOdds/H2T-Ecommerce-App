@@ -1,7 +1,8 @@
 import { collection, getDocs, db } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { escapeHtml, safeIcon } from '../core/escapeHtml.js';
-const stripe = Stripe("pk_live_51TfzCeClJc0GzijRcUvKdnm7dCkWSNuBzQMI3hgeoJsQ97IXaDCQtrLZCyuVVXiPZOWpyfGD2jfj13IpIJeQwy3X00GHsIsrzz");
+let stripe;
+const defaultLiveKey = "pk_live_51TfzCeClJc0GzijRcUvKdnm7dCkWSNuBzQMI3hgeoJsQ97IXaDCQtrLZCyuVVXiPZOWpyfGD2jfj13IpIJeQwy3X00GHsIsrzz";
 
 // Checkout intentionally skips the full nav.js component (search, cart,
 // auth dropdown, mobile menu) -- a stripped-down bar with just the logo and
@@ -80,7 +81,11 @@ if(!currentUser) {
         console.log("item to pay",queryItem)
         displayOrderSummary(data, isAuthPayment);
 
-        await initializeCheckout(data);
+        try {
+            await initializeCheckout();
+        } catch {
+            displayCheckoutError("Payment setup failed. Please try again later.");
+        }
     }
 }
 
@@ -126,7 +131,12 @@ async function initializeCheckout() {
     
     if(!response.ok) throw new Error(`Server Error`);
 
-    const { clientSecret } = await response.json()
+    const { clientSecret, publishableKey, livemode } = await response.json();
+    const key = publishableKey || (livemode ? defaultLiveKey : null);
+    if (!key?.startsWith(livemode ? 'pk_live_' : 'pk_test_')) {
+        throw new Error('Stripe key does not match checkout mode');
+    }
+    stripe = Stripe(key);
 
     paymentIntentId = clientSecret.split('_secret')[0];
 

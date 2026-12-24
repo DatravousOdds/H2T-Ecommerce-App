@@ -128,6 +128,7 @@ Before installing, make sure you have:
 - A `.env` file in the project root defining:
   - `PORT` (optional, defaults to `3030`)
   - `FIREBASE_CONFIG`
+  - `STRIPE_PUBLISHABLE_KEY` matching the Stripe account and mode (required for test checkout)
   - `STRIPE_SECRET_KEY`
   - `STRIPE_ENDPOINT_SECRET`
   - `ADMIN_EMAIL`

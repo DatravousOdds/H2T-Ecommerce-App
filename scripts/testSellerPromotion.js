@@ -19,6 +19,7 @@ const records = {
   sellerPromos: {}
 };
 const routes = {};
+const env = { STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_PUBLISHABLE_KEY: "pk_test_fixture" };
 function register(path, auth, handler) {
   assert.equal(auth, verifyAuth);
   routes[path] = handler;
@@ -33,6 +34,7 @@ vm.runInNewContext([
   zeroFeeSnapshot: { getPromo: async id => ({
     exists: !!records.sellerPromos[id], data: () => records.sellerPromos[id]
   }) },
+  process: { env },
   reserveWelcome: async (_db, _stripe, _token, code) => code === "valid",
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },
@@ -42,7 +44,7 @@ vm.runInNewContext([
   }) }) }) },
   stripe: {
     paymentIntents: {
-      create: async data => (intent = { ...data, client_secret: "secret" }),
+      create: async data => (intent = { ...data, client_secret: "secret", livemode: false }),
       retrieve: async () => intent,
       update: async (_, data) => {
         intent = { ...data, metadata: { ...intent.metadata, ...data.metadata } };
@@ -71,7 +73,9 @@ async function request(path, body, uid = "buyer") {
     assert.equal(estimateTakeHome("250", promo).feeCents, Math.round(expectedFee * 100));
     const summary = await request("/order-summary", item);
     assert.equal(summary.total, 250 + buyerFee);
-    await request("/create-checkout-session", { priceData: [item] });
+    const session = await request("/create-checkout-session", { priceData: [item] });
+    assert.equal(session.livemode, false);
+    assert.equal(session.publishableKey, env.STRIPE_PUBLISHABLE_KEY);
     function verify(total) {
       const order = JSON.parse(intent.metadata.item);
       assert.equal(intent.metadata.seller_id, "seller");
@@ -85,6 +89,17 @@ async function request(path, body, uid = "buyer") {
     verify(summary.total + 1);
   }
 
+  for (const invalid of [undefined, "pk_live_fixture", "sk_test_fixture"]) {
+    env.STRIPE_PUBLISHABLE_KEY = invalid;
+    let status;
+    await routes["/create-checkout-session"]({ body: { priceData: [item] }, token: { uid: "buyer" } }, {
+      status(n) { status = n; return this; },
+      json(result) { assert.equal(result.publishableKey, undefined); }
+    });
+    assert.equal(status, 503);
+    assert.equal(intent, undefined);
+  }
+  env.STRIPE_PUBLISHABLE_KEY = "pk_test_fixture";
   await check(17.50, 0);
   const promo = records.sellerPromos.seller = { capCents: 1000000, waivedSalesCents: 0 };
   now = start - 1;
