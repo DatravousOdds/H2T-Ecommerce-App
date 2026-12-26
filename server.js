@@ -864,8 +864,8 @@ const BRAND_NEW_BADGE_MS = 30 * 24 * 60 * 60 * 1000;
 // Every homepage view calls this, and Firestore bills per document read, so
 // results are cached in memory for a minute: about one query per minute
 // instead of one per visitor. Concurrent requests share one in-flight query.
-// shortcut: per-process cache; each server instance keeps its own copy,
-// which is fine for a 60s TTL. Move to a shared cache if it ever needs to be exact.
+// shortcut: per-process cache, so an admin's change shows right away only on the
+// instance that handled it; others lag up to 60s. Use a shared cache if we run several.
 const UPCOMING_BRANDS_TTL_MS = 60 * 1000;
 let upcomingBrandsCache = { brands: null, expiresAt: 0, pending: null };
 
