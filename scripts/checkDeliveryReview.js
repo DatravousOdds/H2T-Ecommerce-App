@@ -356,6 +356,7 @@ const checks = {
     assert.strictEqual(await page.$eval(".review-panel-details a", (a) => a.href), "https://www.fedex.com/fedextrack/?trknbr=7712");
     await page.keyboard.press("Escape");
 
+    await page.selectOption("#review-status-filter", "transit");
     await openOrder(page, "orderJjjj1010jjjj");
     assert.match(await page.textContent(".review-panel-details"), /Carrier statusNo updates yetLast update--CarrierUSPS/);
     page.answer = false;
@@ -368,6 +369,8 @@ const checks = {
     assert.deepStrictEqual(server.sent, [{ id: "orderJjjj1010jjjj", action: "mark-delivered", body: null }]);
     assert.strictEqual(dialogs.length, 2, "no warning after it works");
     assert.strictEqual(await page.textContent('[data-stat="transit"]'), "1");
+    assert.deepStrictEqual(await rows(page), ["#1212kkkk"], "the filter stays on after the list reloads");
+    await page.selectOption("#review-status-filter", "");
     assert.deepStrictEqual(await rows(page), without("#1010jjjj"));
 
     // The carrier's scan got there first: the server says so and it just leaves the list.
