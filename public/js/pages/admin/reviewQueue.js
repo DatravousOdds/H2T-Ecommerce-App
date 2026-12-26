@@ -256,6 +256,9 @@ export async function startReviewQueue({
   function wireEvents() {
     searchEl.addEventListener("input", applySearch);
     statusEl?.addEventListener("change", applySearch);
+    // A link ending in a filter value, like #failed from the admin dashboard, opens with that filter on.
+    const linked = location.hash.slice(1);
+    if (statusEl && [...statusEl.options].some((option) => option.value === linked)) statusEl.value = linked;
 
     rowsEl.addEventListener("click", (event) => {
       const button = event.target.closest("[data-open-item]");

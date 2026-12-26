@@ -61,11 +61,17 @@ const fakeFirebase = (person, isAdmin) => {
 // server.decide(id) can be swapped per check to refuse, stall or (null) drop the reply.
 // A reply with keep: true leaves the order in its list, like a retry that failed again.
 // server.down holds list addresses that answer with an error.
-async function open(browser, { viewport = COMPUTER, person = { uid: "boss", username: "boss" }, isAdmin = true, orders = ORDERS, disputes = DISPUTES, failed = FAILED, transit = TRANSIT } = {}) {
+async function open(browser, { viewport = COMPUTER, person = { uid: "boss", username: "boss" }, isAdmin = true, orders = ORDERS, disputes = DISPUTES, failed = FAILED, transit = TRANSIT, hash = "" } = {}) {
   // Copies, so a check that changes an order can't leak into the next one.
   const lists = structuredClone({ "/api/admin/delivery-confirmations": orders, "/api/admin/disputes": disputes, "/api/admin/failed-payouts": failed, "/api/admin/in-transit-orders": transit });
   const server = { lists, sent: [], down: new Set(), decide: async () => PAID };
   server.drop = (id) => { for (const url in lists) lists[url] = lists[url].filter((order) => order.orderId !== id); };
+  // Like the real server: an approval whose payout fails comes back as a failed payout, same order number.
+  server.moveToFailed = (id, payoutHoldReason) => {
+    const order = Object.values(lists).flat().find((item) => item.orderId === id);
+    server.drop(id);
+    lists["/api/admin/failed-payouts"].push({ orderId: id, itemName: order.itemName, buyerId: order.buyerId, sellerId: "s1", amount: "50.00", payoutHoldReason, lastError: null, attemptedAt: Date.now() });
+  };
   const dialogs = [];
   const context = await browser.newContext({ viewport });
   context.setDefaultTimeout(15000);
@@ -86,7 +92,8 @@ async function open(browser, { viewport = COMPUTER, person = { uid: "boss", user
       const answer = await server.decide(id);
       if (!answer) return route.abort("connectionreset");
       const { keep, ...reply } = answer;
-      if (!reply.status && !keep) server.drop(id);
+      const payout = reply.json?.payout;
+      if (!reply.status && !keep) payout?.status === "failed" ? server.moveToFailed(id, payout.payoutHoldReason) : server.drop(id);
       return route.fulfill(reply);
     }
     const file = path.join(PUBLIC, pathname);
@@ -96,13 +103,15 @@ async function open(browser, { viewport = COMPUTER, person = { uid: "boss", user
   const page = await context.newPage();
   page.answer = true; // what to click on "are you sure?" boxes
   page.on("dialog", (dialog) => { dialogs.push(dialog.message()); return page.answer ? dialog.accept() : dialog.dismiss(); });
-  await page.goto(`${SITE}/admin/delivery-confirmation-review.html`);
+  await page.goto(`${SITE}/admin/delivery-confirmation-review.html${hash}`);
   return { page, server, dialogs };
 }
 
 const rows = (page) => page.$$eval("#review-rows tr:not([hidden]) .review-num:first-child", (els) => els.map((el) => el.textContent).filter((text) => text.startsWith("#")));
-const loaded = (page) => page.waitForSelector("#review-rows tr");
-const openOrder = async (page, id) => { await page.click(`[data-open-item="${id}"]`); await page.waitForSelector("#review-panel[open]"); };
+// Attached, not visible: with a filter on, the first row can be hidden.
+const loaded = (page) => page.waitForSelector("#review-rows tr", { state: "attached" });
+// Rows are keyed "kind:orderId", so find the button by the order number at the end.
+const openOrder = async (page, id) => { await page.click(`[data-open-item$=":${id}"]`); await page.waitForSelector("#review-panel[open]"); };
 const panelOpen = (page) => page.$eval("#review-panel", (el) => el.open);
 const panelClosed = (page) => page.waitForFunction(() => !document.querySelector("#review-panel").open);
 // Waits for something outside the page (a dialog, a request), with a limit so a broken page can't hang the run.
@@ -176,8 +185,28 @@ const checks = {
     assert.deepStrictEqual(await rows(page), ["#1111aaaa"], "search and filter work together");
   },
 
+  async "a dashboard link opens the page filtered to its list"(browser) {
+    const { page } = await open(browser, { hash: "#failed" });
+    await loaded(page);
+    assert.deepStrictEqual(await rows(page), ["#8888hhhh", "#7777gggg"]);
+    assert.strictEqual(await page.inputValue("#review-status-filter"), "failed");
+    // The admin dashboard's links must name a real filter, or they land on the whole queue.
+    const links = [...fs.readFileSync(path.join(PUBLIC, "js/pages/profile/admin/admin.js"), "utf8").matchAll(/\$\{reviewPage\}#([\w-]+)/g)].map((match) => match[1]);
+    assert.deepStrictEqual(links.sort(), ["dispute", "failed", "transit"]);
+
+    const unknown = await open(browser, { hash: "#bogus" });
+    await loaded(unknown.page);
+    assert.deepStrictEqual(await rows(unknown.page), ALL_ROWS, "an unknown link shows everything");
+    assert.strictEqual(await unknown.page.inputValue("#review-status-filter"), "");
+  },
+
   async "the panel shows the rating, the buyer's words and a working tracking link"(browser) {
-    const { page } = await open(browser);
+    // Self-ship sellers type the carrier themselves.
+    const typed = [
+      { ...ORDERS[1], orderId: "orderMmmm1414mmmm", shippingCarrier: "constructor" },
+      { ...ORDERS[1], orderId: "orderNnnn1515nnnn", shippingCarrier: " USPS " },
+    ];
+    const { page } = await open(browser, { orders: [...ORDERS, ...typed] });
     await loaded(page);
     await openOrder(page, "orderBbbb2222bbbb");
     await shot(page, `delivery-panel-${browser.browserType().name()}`);
@@ -191,6 +220,14 @@ const checks = {
     await openOrder(page, "orderAaaa1111aaaa");
     assert.strictEqual(await page.$eval(".review-panel-details a", (a) => a.href), "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400%26x");
     assert.strictEqual(await page.$(".review-quote"), null, "no comment, no empty quote box");
+    await page.keyboard.press("Escape");
+
+    await openOrder(page, "orderMmmm1414mmmm");
+    assert.match(await page.textContent(".review-panel-details"), /Carrierconstructor\s*Tracking9400&x/, "an odd carrier name is just text");
+    await page.keyboard.press("Escape");
+    await openOrder(page, "orderNnnn1515nnnn");
+    assert.strictEqual(await page.$eval(".review-panel-details a", (a) => a.href), "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400%26x", "typed USPS still links");
+    assert.match(await page.textContent(".review-panel-details"), /CarrierUSPS/);
   },
 
   async "approve asks first, sends once, closes the panel and removes the order"(browser) {
@@ -216,7 +253,7 @@ const checks = {
     assert.deepStrictEqual(await rows(page), without("#1111aaaa"));
     assert.strictEqual(await page.textContent('[data-stat="confirmation"]'), "2");
     assert.strictEqual(dialogs.length, 2, "one question per click, no warning");
-    assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.openItem), "orderBbbb2222bbbb", "focus moves to the next order");
+    assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.openItem), "confirmation:orderBbbb2222bbbb", "focus moves to the next order");
   },
 
   async "a payout that didn't go through says why in plain words"(browser) {
@@ -227,7 +264,9 @@ const checks = {
     await page.click('[data-action="approve"]');
     await panelClosed(page);
     assert.strictEqual(dialogs[1], "#1111aaaa is approved, but the payout didn't go through: the seller hasn't finished setting up payouts. It's saved as a failed payout you can retry.");
-    assert.deepStrictEqual(await rows(page), ["#2222bbbb", "#3333cccc"], "approved, so it leaves this list");
+    assert.deepStrictEqual(await rows(page), ["#1111aaaa", "#2222bbbb", "#3333cccc"], "approved, so it moves up to the failed payouts");
+    assert.strictEqual(await page.textContent('[data-stat="failed"]'), "1");
+    assert.strictEqual(await page.textContent('[data-stat="confirmation"]'), "2");
 
     server.decide = async () => ({ json: { success: true, payout: { status: "failed", payoutHoldReason: "brand_new_code" } } });
     await openOrder(page, "orderBbbb2222bbbb");
@@ -239,8 +278,9 @@ const checks = {
     server.decide = async () => ({ json: { success: true, payout: { status: "absorbed_by_debt" } } });
     await openOrder(page, "orderCccc3333cccc");
     await page.click('[data-action="approve"]');
-    await page.waitForSelector(".review-empty");
+    await panelClosed(page);
     assert.strictEqual(dialogs.length, 5, "no warning when the balance owed covered it");
+    assert.deepStrictEqual(await rows(page), ["#1111aaaa", "#2222bbbb"]);
   },
 
   async "refund asks first, checks the return shipping cost and sends it"(browser) {
@@ -267,6 +307,10 @@ const checks = {
       await page.click('[data-action="refund-buyer"]');
       assert.match(dialogs.at(-1), /Enter the return shipping cost in dollars/, `${typo} is refused`);
     }
+    // More than the item sold for is almost always a typo, like 24001 for 240.01.
+    await page.fill("#return-shipping-input", "240.01");
+    await page.click('[data-action="refund-buyer"]');
+    assert.strictEqual(dialogs.at(-1), "The return shipping cost can't be more than the sale price ($240.00). Check for a typo.");
     assert.deepStrictEqual(server.sent, [], "nothing sent yet");
 
     page.answer = true;
@@ -300,7 +344,7 @@ const checks = {
     await panelClosed(page);
     assert.deepStrictEqual(server.sent, [{ id: "orderDddd4444dddd", action: "reject", body: null }]);
     assert.match(dialogs[2], /#4444dddd is approved, but the payout didn't go through: the money from this sale isn't available in Stripe yet\./);
-    assert.deepStrictEqual(await rows(page), without("#4444dddd"));
+    assert.deepStrictEqual(await rows(page), ["#5555eeee", "#8888hhhh", "#7777gggg", "#4444dddd", "#1111aaaa", "#2222bbbb", "#3333cccc", "#1010jjjj", "#1212kkkk"], "now a failed payout");
   },
 
   async "a failed payout says why and retries after a yes"(browser) {
@@ -402,6 +446,17 @@ const checks = {
     assert.match(dialogs[3], /#1111aaaa isn't waiting on a decision any more/);
     assert.ok(!(await panelOpen(page)));
     assert.deepStrictEqual(await rows(page), ["#2222bbbb", "#3333cccc"]);
+
+    // Saved, its payout failed, then the reply got lost: the same order number is now a
+    // failed payout, which must not read as "your approval failed".
+    server.decide = async (id) => { server.moveToFailed(id, "funds_pending"); return null; };
+    await openOrder(page, "orderBbbb2222bbbb");
+    await page.click('[data-action="approve"]');
+    await until(page, () => dialogs.length === 6);
+    assert.match(dialogs[5], /#2222bbbb isn't waiting on a decision any more/);
+    assert.ok(!(await panelOpen(page)));
+    assert.deepStrictEqual(await rows(page), ["#2222bbbb", "#3333cccc"]);
+    assert.strictEqual(await page.textContent('[data-stat="failed"]'), "1");
   },
 
   async "empty, broken and not-allowed pages each say so"(browser) {

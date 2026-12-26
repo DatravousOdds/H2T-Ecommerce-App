@@ -78,8 +78,10 @@ async function fetchItems() {
   // All at once: if one list fails, the page says so instead of looking clear.
   const lists = await Promise.all(KIND_ORDER.map(async (kind) => {
     const { items } = await adminRequest(KINDS[kind].url);
+    // Kind in the id: an approval whose payout fails returns as a failed payout with the same order number.
+    // The order number stays last, so shortId() still shows it.
     return items.map((item) => ({
-      ...item, id: item.orderId, kind, at: item[KINDS[kind].dateField] || null, photoUrls: (item.photoUrls || []).filter(Boolean),
+      ...item, id: `${kind}:${item.orderId}`, kind, at: item[KINDS[kind].dateField] || null, photoUrls: (item.photoUrls || []).filter(Boolean),
     }));
   }));
 
@@ -93,9 +95,15 @@ function renderStats(items) {
   }
 }
 
+// Self-ship sellers type the carrier themselves, so match loosely, and only on our own keys ("constructor" isn't a carrier).
+function carrierOf(item) {
+  const key = String(item.shippingCarrier ?? "").trim().toLowerCase();
+  return Object.hasOwn(CARRIERS, key) ? CARRIERS[key] : null;
+}
+
 function trackingLink(item) {
   if (!item.trackingNumber) return "--";
-  const carrier = CARRIERS[item.shippingCarrier];
+  const carrier = carrierOf(item);
   if (!carrier) return escapeHtml(item.trackingNumber);
   // A fixed https:// address with the number encoded, so a stored value can't change where the link goes.
   const url = carrier.trackingUrl(encodeURIComponent(item.trackingNumber));
@@ -108,12 +116,12 @@ function renderRow(item) {
   const kind = KINDS[item.kind];
   const [detail, detailLabel] = kind.details(item);
   // "#" included, so an order number copied from the table finds its row.
-  const searchText = `${shortId(item.id)} ${item.id} ${item.itemName} ${buyerOf(item)}`.toLowerCase();
+  const searchText = `${shortId(item.orderId)} ${item.orderId} ${item.itemName} ${buyerOf(item)}`.toLowerCase();
 
   return `
     <tr data-search="${escapeHtml(searchText)}" data-status="${item.kind}">
       <td class="review-c-req">
-        <span class="review-num">${escapeHtml(shortId(item.id))}</span>
+        <span class="review-num">${escapeHtml(shortId(item.orderId))}</span>
         <span class="review-meta">${kind.dated} ${formatDate(item.at)}</span>
       </td>
       <td class="review-c-item">${itemCell(item, kind.meta(item))}</td>
@@ -143,7 +151,7 @@ function orderDetails(item, rows, heading = "Order details") {
   const all = [
     ["Buyer", escapeHtml(buyerOf(item))],
     ...rows,
-    ["Carrier", escapeHtml(CARRIERS[item.shippingCarrier]?.name || item.shippingCarrier || "--")],
+    ["Carrier", escapeHtml(carrierOf(item)?.name || item.shippingCarrier || "--")],
     ["Tracking", trackingLink(item)],
   ];
   return `
@@ -219,7 +227,7 @@ function failedBody(item) {
       <h3>Payout details</h3>
       <dl class="review-panel-details">
         <div><dt>Amount</dt><dd>${escapeHtml(payoutOf(item))}</dd></div>
-        <div><dt>Order</dt><dd>${escapeHtml(item.id)}</dd></div>
+        <div><dt>Order</dt><dd>${escapeHtml(item.orderId)}</dd></div>
       </dl>
     </section>
 
@@ -249,7 +257,7 @@ function renderCard(item) {
   return `
     <article class="review-card" data-item-id="${escapeHtml(item.id)}">
       <header class="review-panel-head">
-        <h2>${escapeHtml(shortId(item.id))} ${kind.badge}</h2>
+        <h2>${escapeHtml(shortId(item.orderId))} ${kind.badge}</h2>
         ${itemCell(item, `${kind.dated} ${formatDate(item.at)}`)}
       </header>
       ${kind.body(item)}
@@ -265,7 +273,7 @@ function parseShippingCost(text) {
 }
 
 function confirmAction(item, action, draft) {
-  const id = shortId(item.id);
+  const id = shortId(item.orderId);
   if (action === "approve") {
     return window.confirm(`Approve ${id}? This releases the seller's payout and can't be undone.`);
   }
@@ -284,6 +292,11 @@ function confirmAction(item, action, draft) {
     alert("Enter the return shipping cost in dollars, like 12.50, or leave it empty.");
     return false;
   }
+  // A return label costing more than the item is almost always a typo, like 1250 for 12.50.
+  if (item.saleAmount != null && shippingCost > Number(item.saleAmount)) {
+    alert(`The return shipping cost can't be more than the sale price ($${item.saleAmount}). Check for a typo.`);
+    return false;
+  }
   const charge = shippingCost > 0 ? `, and charge the seller $${shippingCost.toFixed(2)} for return shipping` : "";
   // The server refunds the whole payment (shipping and tax too), not just the sale price.
   return window.confirm(`Refund the buyer's full payment for ${id}${charge}? This can't be undone.`);
@@ -292,17 +305,17 @@ function confirmAction(item, action, draft) {
 // Approved either way. A payout that didn't go through is saved as failed for a retry.
 function warnIfUnpaid(item, payout) {
   if (PAID.has(payout?.status)) return;
-  alert(`${shortId(item.id)} is approved, but the payout didn't go through: ${holdReason(payout)}. It's saved as a failed payout you can retry.`);
+  alert(`${shortId(item.orderId)} is approved, but the payout didn't go through: ${holdReason(payout)}. It's saved as a failed payout you can retry.`);
 }
 
 async function sendAction(item, action, draft) {
   if (action === "mark-delivered") {
     // "Already delivered" (the carrier's scan got there first) also comes back fine: it leaves the list either way.
-    await adminRequest(`/api/admin/orders/${encodeURIComponent(item.id)}/mark-delivered`, { method: "POST" });
+    await adminRequest(`/api/admin/orders/${encodeURIComponent(item.orderId)}/mark-delivered`, { method: "POST" });
     return;
   }
 
-  const order = `/api/orders/${encodeURIComponent(item.id)}`;
+  const order = `/api/orders/${encodeURIComponent(item.orderId)}`;
 
   if (action === "refund-buyer") {
     await adminRequest(`${order}/dispute/uphold`, {
@@ -315,11 +328,13 @@ async function sendAction(item, action, draft) {
   if (action === "retry") {
     const { payout } = await adminRequest(`${order}/payout/retry`, { method: "POST" });
     // Still failed: it stays in the list, and the panel redraws with the new reason.
-    if (!PAID.has(payout?.status)) alert(`${shortId(item.id)}'s payout still didn't go through: ${holdReason(payout)}.`);
+    if (!PAID.has(payout?.status)) alert(`${shortId(item.orderId)}'s payout still didn't go through: ${holdReason(payout)}.`);
     return;
   }
 
-  const url = action === "approve" ? `${order}/delivery-confirmation/approve` : `${order}/dispute/reject`;
+  const url = { approve: `${order}/delivery-confirmation/approve`, "pay-seller": `${order}/dispute/reject` }[action];
+  // A new button must never fall through to a route that pays the seller.
+  if (!url) throw new Error(`Unknown action "${action}"`);
   const { payout } = await adminRequest(url, { method: "POST" });
   warnIfUnpaid(item, payout);
 }
