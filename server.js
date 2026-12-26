@@ -43,7 +43,6 @@ const { initializeFirebase, getDb, getAdmin } = require("./firebase");
 const { verifyAuth } = require("./middleware/auth.js");
 const { matchAuthenticationRequest } = require("./services/matching.js");
 const { readCachedModels } = require("./services/catalogModels.js");
-const { kicksFetch } = require("./services/kicksdb.js");
 
 // Initialize Firebase
 const { admin, db } = initializeFirebase();
@@ -1375,36 +1374,6 @@ app.post('/rates/compare', async (req, res) => {
   } catch (error) {
     console.error('Could not load shipping rates:', error.message);
     return res.status(500).json({success: false, message: 'Could not load shipping rates'})
-  }
-})
-
-// Searches the KicksDB catalog by free-text title -- used by seller.js's
-// listing form to auto-suggest a cover photo when the item name matches a
-// known product. Passes KicksDB's response through as-is (data/meta shape),
-// since the frontend already reads its fields (title, image, gallery, sku,
-// categories) directly off that.
-app.get('/api/search-catalog', async (req, res) => {
-  const { query } = req.query;
-
-  if (!query || !query.trim()) {
-    return res.status(400).json({ success: false, message: "Missing search query" });
-  }
-
-  try {
-    const response = await kicksFetch(`https://api.kicks.dev/v3/stockx/products?query=${encodeURIComponent(query)}`, process.env.KICKDB_KEY);
-
-    if (!response.ok) {
-      return res.status(response.status).json({ success: false, message: `Catalog lookup failed (${response.status})` });
-    }
-
-    const data = await response.json();
-    return res.json(data);
-  } catch (error) {
-    // calls are paused after a 401/429 from KicksDB -- see services/kicksdb.js
-    if (error.paused) return res.status(503).json({ success: false, message: "Catalog is temporarily unavailable" });
-
-    console.error("Catalog search failed:", error);
-    return res.status(500).json({ success: false, message: "Catalog search failed" });
   }
 })
 
