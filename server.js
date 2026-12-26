@@ -899,24 +899,34 @@ async function loadUpcomingBrands() {
     });
 }
 
-app.get('/api/upcoming-brands', async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=300');
+// Call after an admin changes which brands are live. Swapping in new objects,
+// not just expiring the old ones, means a load that began before the change
+// can't put the old list back.
+function refreshUpcomingBrands() {
+  upcomingBrandsCache = { brands: null, expiresAt: 0, pending: null };
+  shopPages.brands = { html: null, expiresAt: 0, pending: null };
+}
 
-  if (upcomingBrandsCache.brands && Date.now() < upcomingBrandsCache.expiresAt) {
-    return res.json({ success: true, brands: upcomingBrandsCache.brands });
+app.get('/api/upcoming-brands', async (req, res) => {
+  // Cloudflare and browsers would keep showing a brand after it's unpublished
+  res.set('Cache-Control', 'no-store');
+
+  const cached = upcomingBrandsCache;
+  if (cached.brands && Date.now() < cached.expiresAt) {
+    return res.json({ success: true, brands: cached.brands });
   }
 
   try {
-    upcomingBrandsCache.pending ||= loadUpcomingBrands();
-    const brands = await upcomingBrandsCache.pending;
-    upcomingBrandsCache = { brands, expiresAt: Date.now() + UPCOMING_BRANDS_TTL_MS, pending: null };
-    return res.json({ success: true, brands });
+    cached.pending ||= loadUpcomingBrands();
+    cached.brands = await cached.pending;
+    cached.expiresAt = Date.now() + UPCOMING_BRANDS_TTL_MS;
+    cached.pending = null;
+    return res.json({ success: true, brands: cached.brands });
   } catch (error) {
-    upcomingBrandsCache.pending = null;
+    cached.pending = null;
     console.error('Error loading upcoming brands:', error);
     // Serve the last good list rather than hiding the carousel on a blip
-    if (upcomingBrandsCache.brands) return res.json({ success: true, brands: upcomingBrandsCache.brands });
-    res.set('Cache-Control', 'no-store');
+    if (cached.brands) return res.json({ success: true, brands: cached.brands });
     return res.status(500).json({ success: false, message: 'Could not load upcoming brands.' });
   }
 });
@@ -1313,6 +1323,8 @@ app.post('/api/admin/brand-applications/:uid/decision', verifyAuth, async (req, 
     if (result.notFound) return res.status(404).json({ success: false, message: 'Application not found.' });
     if (result.conflict) return res.status(409).json({ success: false, message: result.conflict });
 
+    refreshUpcomingBrands();
+
     // After the commit: an email failure can't undo the decision, but the
     // admin is told so they can follow up with the owner.
     // emailSent stays null for actions that don't email anyone (the toggles)
@@ -1489,9 +1501,13 @@ async function loadShopPage(page, templatePath) {
 function shopPage(page) {
   const templatePath = path.join(staticPth, `shop/${page}.html`);
   const catalog = page === "brands" || page === "releases";
-  const cached = (shopPages[page] = { html: null, expiresAt: 0, pending: null });
+  shopPages[page] = { html: null, expiresAt: 0, pending: null };
 
   return async (req, res) => {
+    // Without this, Cloudflare keeps the page for up to 2 hours
+    if (page === "brands") res.set("Cache-Control", "no-cache");
+    // Looked up per request: refreshUpcomingBrands() replaces the brands entry
+    const cached = shopPages[page];
     // Filtered links show other listings, which the page's script loads.
     if (!catalog && SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
 
