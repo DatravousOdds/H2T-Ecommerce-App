@@ -174,6 +174,27 @@ section p {
     background-color: rgba(220, 38, 38, 0.05);
 }
 
+.image-container[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 36px;
+    height: 36px;
+    border: 3px solid rgba(0, 0, 0, 0.1);
+    border-top-color: #dc2626;
+    border-radius: 50%;
+    animation: photo-loading 0.8s linear infinite;
+}
+
+.image-container[aria-busy="true"] > * {
+    visibility: hidden;
+}
+
+@keyframes photo-loading {
+    to { transform: rotate(360deg); }
+}
+
 .image-container img,
 .image-container video {
     position: absolute;

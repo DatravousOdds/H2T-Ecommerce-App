@@ -5,6 +5,7 @@ import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
 import { colors, CATEGORY_DEFAULTS, CATEGORY_FIELDS } from '../core/listingShape.js';
+import { getFileType, photoProblem, shrinkPhoto } from '../core/photoFiles.js';
 import { estimateTakeHome, initListingSummary } from './sellerSummary.js';
 
 // Maps this page's seller-listing categories onto the 5 categories
@@ -52,22 +53,6 @@ const MAX_VIDEO_SIZE = 50 * 1024 * 1024; // 50MB
 const MAX_VIDEO_DURATION = 30; // seconds
 // video/3gpp is what some Android camcorder apps record to.
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'];
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-// Some Android pickers (Files app, cloud providers like Google Photos/Drive)
-// hand back a File with an empty .type, so fall back to the extension.
-const EXTENSION_TYPES = {
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
-    heic: 'image/heic', heif: 'image/heif',
-    mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
-    '3gp': 'video/3gpp', '3gpp': 'video/3gpp'
-};
-
-function getFileType(file) {
-    if (file.type) return file.type;
-    const ext = file.name.split('.').pop().toLowerCase();
-    return EXTENSION_TYPES[ext] || '';
-}
 
 const productTitle = document.getElementById('title');
 const listingTypeSection = document.getElementById('listingTypeSection');
@@ -436,7 +421,7 @@ imageGridContainer.addEventListener('drop', (e) => {
     const targetContainer = e.target.closest('.image-container');
     targetContainer?.classList.remove('drag-over');
 
-    if (!draggedBox || !targetContainer || targetContainer === videoContainer || targetContainer === draggedBox) {
+    if (!draggedBox || !targetContainer || targetContainer === videoContainer || targetContainer === draggedBox || targetContainer.getAttribute('aria-busy') === 'true') {
         draggedBox = null;
         return;
     }
@@ -1220,6 +1205,11 @@ function validateProductInfo() {
 // renderImageSlots()'s subheader is what nudges the seller toward the
 // category's recommended angles for a smoother authentication later.
 function validateImages() {
+    if (photosLoading()) {
+        showImagesError(PHOTOS_LOADING);
+        return false;
+    }
+
     const images = document.querySelectorAll('.image-preview');
 
     const uploadedCount = [...images].filter(image => {
@@ -1279,7 +1269,7 @@ function readListingDraft() {
         prepaid: shippingRadio?.value === 'prepaid',
         done: {
             category: productCategory.value !== '',
-            photos: Boolean(coverImage),
+            photos: Boolean(coverImage) && !photosLoading(),
             // Size excluded because the validator excludes it.
             details: Boolean(title && brand && condition && productDescription.value.trim() && !releaseDateError()),
             // Stricter than the validator, which accepts "0".
@@ -1395,7 +1385,7 @@ function swapImageContainers(containerA, containerB) {
 function getEmptyImageContainers() {
     return [...document.querySelectorAll('.images-grid-container .image-container')]
         .filter(c => c !== videoContainer)
-        .filter(c => c.querySelector('.image-preview').style.display === 'none');
+        .filter(c => c.querySelector('.image-preview').style.display === 'none' && c.getAttribute('aria-busy') !== 'true');
 }
 
 function getTotalImageSlots() {
@@ -1451,6 +1441,21 @@ function removeImagesError() {
     imageGridContainer.classList.remove('error');
 }
 
+const PHOTOS_LOADING = 'Your photos are still loading. Try again in a moment.';
+
+function photosLoading() {
+    return imageGridContainer.querySelector('[aria-busy="true"]') !== null;
+}
+
+function readAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+    });
+}
+
 function handleImageUpload(input) {
     if (!input) {
         console.log("File element not found!");
@@ -1464,7 +1469,6 @@ function handleImageUpload(input) {
     // the Android camera/gallery chooser without picking, since 'change'
     // never fired.
     input.onchange = (e) => {
-        const MAX_SIZE = 10 * 1024 * 1024;
         const files = [...e.target.files];
         input.value = '';
 
@@ -1481,18 +1485,9 @@ function handleImageUpload(input) {
 
         // accept="image/*" lets Android offer the camera, so the format
         // check lives here instead of in the accept attribute.
-        const invalidFile = files.find(f => !ALLOWED_IMAGE_TYPES.includes(getFileType(f)));
-        if (invalidFile) {
-            const type = getFileType(invalidFile);
-            showImagesError(type === 'image/heic' || type === 'image/heif'
-                ? `"${invalidFile.name}" is a HEIC photo. Please use JPG, PNG, or WebP (set your camera to "Most compatible").`
-                : `Invalid file type: ${type || 'unknown'} is not a valid type. Use JPG, PNG, or WebP.`);
-            return;
-        }
-
-        const oversizedFile = files.find(f => f.size >= MAX_SIZE);
-        if (oversizedFile) {
-            showImagesError(`"${oversizedFile.name}" is too large.`);
+        const problem = photoProblem(files);
+        if (problem) {
+            showImagesError(problem);
             return;
         }
 
@@ -1507,25 +1502,19 @@ function handleImageUpload(input) {
             // the actual Firebase upload later just reads preview.src back
             // out (see uploadString calls), so compressing at this point is
             // what makes the smaller file the one that ends up in Storage.
-            let uploadFile = file;
+            container.setAttribute('aria-busy', 'true');
             try {
-                uploadFile = await imageCompression(file, {
-                    maxSizeMB: 1,
-                    maxWidthOrHeight: 1920,
-                    useWebWorker: true
-                });
-            } catch (err) {
-                console.error(`Failed to compress "${file.name}", using original:`, err);
-            }
-
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                preview.src = e.target.result;
+                preview.src = await readAsDataURL(await shrinkPhoto(file));
                 preview.style.display = 'block';
                 removeBtn.style.display = 'block';
                 container.draggable = true;
+            } catch (err) {
+                console.error(`Failed to open "${file.name}":`, err);
+                showImagesError(`We couldn't open "${file.name}". Try again, or save it as a JPG first.`);
+            } finally {
+                container.removeAttribute('aria-busy');
+                if (!photosLoading() && imagesErrorText.textContent === PHOTOS_LOADING) removeImagesError();
             }
-            reader.readAsDataURL(uploadFile);
         });
     };
 }

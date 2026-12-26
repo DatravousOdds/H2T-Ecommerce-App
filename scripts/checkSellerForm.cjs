@@ -61,12 +61,19 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
     try {
         const page = await browser.newPage();
         page.setDefaultTimeout(8000);
-        const errors = [], rateRequests = [];
+        const errors = [], rateRequests = [], converterRequests = [];
+        let converter = 'works';
         page.on('pageerror', error => errors.push(error.message));
         await page.addInitScript(() => { window.imageCompression = async file => file; });
         await page.route('**/*', route => {
             const url = new URL(route.request().url());
             const js = body => route.fulfill({ contentType: 'text/javascript', body });
+            if (url.pathname.startsWith('/npm/heic-to@')) {
+                converterRequests.push(url.search);
+                if (converter === 'hangs') return;
+                if (converter === 'fails') return route.abort();
+            }
+            if (url.pathname.startsWith('/npm/heic-to@')) return route.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: 'export const heicTo = options => window.heicTo(options);' });
             if (url.origin !== 'http://seller.test') return route.abort();
             if (url.pathname === '/seller/') return route.fulfill({ contentType: 'text/html', body: html });
             if (url.pathname === '/js/api/firebase-client.js') return js(FIREBASE);
@@ -191,6 +198,141 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         assert.deepEqual(await sizeChoices(), KIDS);
         assert.equal(await page.locator('#size').inputValue(), '1.5');
         console.log("PASS old kids' listing still opens with its size");
+
+        await open();
+        await page.selectOption('#category', 'men-sneakers');
+        const MB = 1024 * 1024;
+        // Built in the page because Android can hand over a file with no type, which setFiles would fill in.
+        const pick = async (box, files) => {
+            const chooser = page.waitForEvent('filechooser');
+            await page.locator(box).first().click();
+            await (await chooser).element().evaluate((input, files) => {
+                const picked = new DataTransfer();
+                for (const [name, type, size = 10] of files) picked.items.add(new File([new Uint8Array(size)], name, { type }));
+                input.files = picked.files;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }, files);
+        };
+        const pickPhotos = files => pick('.image-container:not(.video-container)', files);
+        const added = page.locator('.image-container:not(.video-container) .image-preview[src^="data:"]');
+        const slots = await page.locator('.image-container:not(.video-container)').count();
+        for (const [files, message] of [
+            [[['c.gif', 'image/gif']], 'Invalid file type: image/gif is not a valid type. Use JPG, PNG, WebP, or HEIC.'],
+            [[['d.xyz', '']], 'Invalid file type: unknown is not a valid type. Use JPG, PNG, WebP, or HEIC.'],
+            [[['big.jpg', 'image/jpeg', 10 * MB]], '"big.jpg" is too large.'],
+            [[['ok.jpg', 'image/jpeg'], ['big.jpg', 'image/jpeg', 10 * MB], ['e.gif', 'image/gif']], 'Invalid file type: image/gif is not a valid type. Use JPG, PNG, WebP, or HEIC.'],
+            [Array(slots + 1).fill(['ok.jpg', 'image/jpeg']), `You selected ${slots + 1} photos, but only ${slots} slots left.`],
+        ]) {
+            await pickPhotos(files);
+            assert.equal(await page.locator('#errorText').textContent(), message);
+        }
+        await page.evaluate(() => {
+            window.shrunk = [];
+            window.imageCompression = async (file, options) => {
+                window.shrunk.push([file.name, options]);
+                if (file.name === 'fails.png') throw new Error('cannot shrink');
+                return new Blob(['small'], { type: 'image/jpeg' });
+            };
+        });
+        await pickPhotos([['just-fits.jpg', 'image/jpeg', 10 * MB - 1], ['fails.png', 'image/png', 3], ['no-type.webp', '']]);
+        await added.nth(2).waitFor();
+        assert.equal(await page.locator('#errorText').textContent(), '', 'a good pick clears the message');
+        const small = 'data:image/jpeg;base64,' + Buffer.from('small').toString('base64');
+        assert.deepEqual(await added.evaluateAll(images => images.map(image => image.getAttribute('src'))), [small, 'data:image/png;base64,AAAA', small]);
+        const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true };
+        assert.deepEqual(await page.evaluate(() => window.shrunk), [['just-fits.jpg', options], ['fails.png', options], ['no-type.webp', options]]);
+        console.log('PASS photos refused, shrunk, or kept as they are when shrinking fails');
+
+        // Chromium can't open HEIC, so this goes through the (stand-in) converter.
+        await open();
+        await fill({ category: 'men-sneakers' });
+        await page.locator('#yourShip').check();
+        const box = page.locator('.image-container:not(.video-container)');
+        await box.nth(0).locator('.remove-image-btn').click();
+        await page.evaluate(() => {
+            window.converting = [];
+            window.heicTo = ({ blob, type }) => new Promise((resolve, reject) => window.converting.push({
+                name: blob.name, type, reject,
+                finish: async () => resolve(await createImageBitmap(new ImageData(4000, 2000))),
+            }));
+        });
+        await pickPhotos([['a.heic', 'image/heic'], ['b.HEIF', '']]);
+        await page.waitForFunction(() => window.converting.length === 1);
+        assert.deepEqual(await page.evaluate(() => window.converting.map(({ name, type }) => [name, type])), [['a.heic', 'bitmap']], 'one at a time');
+        for (const button of ['#postBtn', '#draftBtn']) {
+            await page.evaluate(() => { document.getElementById('errorText').textContent = ''; });
+            await page.click(button);
+            assert.equal(await page.locator('#errorText').textContent(), 'Your photos are still loading. Try again in a moment.');
+        }
+        await pickPhotos([['third.jpg', 'image/jpeg']]);
+        await box.nth(2).locator('.image-preview[src^="data:"]').waitFor();
+        await box.nth(2).dragTo(box.nth(0));
+        assert.equal(await added.count(), 1);
+        assert.equal(await box.nth(0).locator('.image-preview').getAttribute('src'), '', "a photo can't be dropped on one still loading");
+        await page.evaluate(() => window.converting[0].reject(new Error('damaged')));
+        await page.waitForFunction(() => window.converting.length === 2);
+        assert.equal(await page.locator('#errorText').textContent(), 'We couldn\'t open "a.heic". Try again, or save it as a JPG first.');
+        await page.evaluate(() => window.converting[1].finish());
+        await box.nth(1).locator('.image-preview[src^="data:image/jpeg"]').waitFor();
+        assert.deepEqual(await box.nth(1).locator('.image-preview').evaluate(async image => { await image.decode(); return [image.naturalWidth, image.naturalHeight]; }), [1920, 960]);
+        const loading = page.locator('.image-container[aria-busy="true"]');
+        assert.equal(await loading.count(), 0);
+        await page.click('#postBtn');
+        await page.waitForFunction(() => window.saved.length > 0);
+        assert.equal(await page.evaluate(() => window.saved[0].data.images.length), 2);
+        console.log('PASS HEIC photos become JPEGs, and nothing posts while they load');
+
+        const errorText = page.locator('#errorText');
+        const cantOpen = name => `We couldn't open "${name}". Try again, or save it as a JPG first.`;
+        await page.clock.install();
+        await open();
+        await page.selectOption('#category', 'men-sneakers');
+        await page.evaluate(() => {
+            window.heicTo = () => createImageBitmap(new ImageData(4, 2));
+            // What a cloud file that went offline does
+            const read = FileReader.prototype.readAsDataURL;
+            FileReader.prototype.readAsDataURL = function (file) {
+                if (file.name === 'gone.jpg') return void this.onerror();
+                read.call(this, file);
+            };
+        });
+        const settled = () => page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'));
+        await pickPhotos([['gone.jpg', 'image/jpeg']]);
+        await settled();
+        assert.equal(await errorText.textContent(), cantOpen('gone.jpg'));
+
+        converterRequests.length = 0;
+        converter = 'fails';
+        await pickPhotos([['a.heic', 'image/heic'], ['b.heic', 'image/heic']]);
+        await settled();
+        assert.equal(await errorText.textContent(), cantOpen('b.heic'));
+        assert.deepEqual(converterRequests, [''], 'photos picked together share one failed download');
+
+        converter = 'hangs';
+        await pickPhotos([['a.heic', 'image/heic']]);
+        while (converterRequests.length < 2) await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(await loading.count(), 1);
+        await page.clock.fastForward(31_000);
+        await settled();
+        assert.equal(await errorText.textContent(), cantOpen('a.heic'));
+
+        converter = 'works';
+        await pickPhotos([['a.heic', 'image/heic']]);
+        await added.first().waitFor();
+        assert.deepEqual(converterRequests, ['', '?retry=1', '?retry=2']);
+        console.log('PASS a photo that fails, or a converter that stalls, never blocks the form');
+
+        await open();
+        await page.selectOption('#category', 'men-sneakers');
+        for (const [name, message] of [
+            ['clip.avi', 'Invalid file type: unknown is not a valid video type. Use MP4, MOV, WebM, or 3GP.'],
+            ['clip.mov', "We couldn't read that video. Try recording again or choose an MP4."],
+        ]) {
+            const shown = page.waitForEvent('dialog').then(async dialog => { await dialog.accept(); return dialog.message(); });
+            await pick('#videoContainer', [[name, '']]);
+            assert.equal(await shown, message);
+        }
+        console.log('PASS video types');
 
         assert.deepEqual(errors, []);
     } finally {
