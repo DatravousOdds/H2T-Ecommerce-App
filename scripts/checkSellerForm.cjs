@@ -149,7 +149,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         // On a fresh page: once added, the SKU box stays
         assert.equal(await page.locator('#sku').count(), 0);
         await fill({ category: 'men-sneakers', size: '10.5', color: 'black' });
-        assert.equal(await page.locator('#sku').count(), 1, 'sneakers ask for a SKU');
+        assert.equal(await page.locator('#sku').isVisible(), true, 'sneakers ask for a style code');
         await page.locator('#yourShip').check();
         await page.click('#postBtn');
         assert.deepEqual(await savedListing(), listing({ category: 'sneakers', categoryMeta: 'men', size: '10.5', color: 'black' }));
@@ -534,6 +534,74 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
             assert.equal(await page.locator('#error-shipping').textContent(), 'Please select your choice of shipping', button);
         }
         console.log('PASS drafts remember the shipping choice');
+
+        const styleCode = page.locator('#sku');
+        const saved = async () => {
+            await page.waitForFunction(() => window.saved.length > 0);
+            return page.evaluate(() => window.saved[0].data);
+        };
+        await open();
+        await fill({ category: 'men-sneakers', size: '10' });
+        await styleCode.fill('  DD1391-100 ');
+        await page.locator('#yourShip').check();
+        await page.click('#draftBtn');
+        assert.equal((await saved()).styleCode, 'DD1391-100');
+        assert.equal(await styleCode.inputValue(), '', 'the next item starts empty');
+
+        await open();
+        await fill({ category: 'men-sneakers', size: '10' });
+        await styleCode.fill('DD1391-100');
+        await page.selectOption('#category', 'women-bags');
+        assert.equal(await styleCode.isVisible(), false);
+        await page.selectOption('#category', 'women-shoes');
+        assert.equal(await styleCode.inputValue(), 'DD1391-100', 'typed code survives a wrong turn');
+        await page.selectOption('#category', 'women-bags');
+        await page.locator('#yourShip').check();
+        await page.click('#draftBtn');
+        const bag = await saved();
+        assert.equal(bag.size, '');
+        assert.equal('styleCode' in bag, false);
+
+        const openCoded = async category => {
+            await open('?listingId=old4', { userId: 'seller1', productName: 'Coded', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category, categoryMeta: 'men', size: 'M', styleCode: 'DD1391-100', images: eight.slice(0, 1), shipping: '' });
+            await page.waitForFunction(() => document.getElementById('title').value === 'Coded');
+        };
+        for (const [from, change, expected] of [
+            ['sneakers', async () => assert.equal(await styleCode.inputValue(), 'DD1391-100'), 'DD1391-100'],
+            ['sneakers', () => styleCode.fill(''), ''],
+            ['sneakers', () => page.selectOption('#category', 'men-hats'), ''],
+            // Bulk upload can save a code for clothing, which has no box here
+            ['apparel', () => {}, undefined],
+        ]) {
+            await openCoded(from);
+            await change();
+            await page.click('#postBtn');
+            assert.equal((await saved()).styleCode, expected);
+        }
+
+        await open();
+        await fill({ category: 'men-sneakers' });
+        await styleCode.fill('DD1391-100');
+        await page.locator('#yourShip').check();
+        await page.evaluate(() => { window.saveFails = true; });
+        const refused = page.waitForEvent('dialog').then(dialog => dialog.accept());
+        await page.click('#postBtn');
+        await refused;
+        await page.evaluate(() => { window.saveFails = false; });
+        await page.selectOption('#category', 'women-bags');
+        await page.click('#postBtn');
+        assert.equal('styleCode' in await saved(), false, 'a retry as another item drops the code');
+        console.log('PASS style codes and sizes are saved only for items that use them');
+
+        // What the Back button does: the category is already set when the form starts
+        await page.addInitScript(() => document.addEventListener('readystatechange', () => {
+            if (location.search === '?authRequestId=back') document.getElementById('category').value = 'men-sneakers';
+        }, { once: true }));
+        await open('?authRequestId=back', { userId: 'seller1', status: 'approved', productDetails: { category: 'Sneakers', details: { Brand: 'Nike', Size: '10' } }, images: eight.slice(0, 1) });
+        await styleCode.waitFor();
+        assert.equal(await page.locator('#size').inputValue(), '10');
+        assert.equal(await page.locator('.image-preview[src^="https:"]').count(), 1);
+        console.log('PASS a category restored by the Back button gets its boxes');
 
         const pause = fs.readFileSync(path.join(root, 'public/js/pages/profile/selling/products/products.js'), 'utf8').match(/async function pauseListing[\s\S]*?\n}\n/)[0];
         for (const [shipping, changes] of [['', { status: 'draft', shipping: 'own-shipping' }], [prepaid, { status: 'draft' }]]) {

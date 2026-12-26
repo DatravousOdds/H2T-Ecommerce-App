@@ -12,14 +12,8 @@ import { escapeHtml } from "../core/escapeHtml.js";
  * once, filter client-side on each keystroke. Fine at the listing
  * volumes a marketplace like this deals with at launch.
  *
- * SKU is deliberately left out of the results, not shown as "--":
- * confirmed by reading seller.js directly that the SKU input on the
- * listing form is never actually written to the listing object saved to
- * Firestore -- no real listing has one. Showing "SKU: --" on literally
- * every single result forever would look like a real, structurally-
- * present-but-empty field rather than what it actually is: a feature
- * that was never wired up. Omitting it is the honest version of this UI
- * until the listing form itself saves a real SKU.
+ * The style code (listing.styleCode) is left out of the results: it is
+ * optional, and listings from before the form saved it have none.
  */
 
 const DEBOUNCE_MS = 250;

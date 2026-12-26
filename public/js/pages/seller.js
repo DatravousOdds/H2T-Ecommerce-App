@@ -232,6 +232,9 @@ let listing = {
 // whether the seller actually changed the price (see price-drop logic there).
 let previousListingPrice = null;
 
+// The category an edited listing was loaded with, so changing it drops the old style code.
+let savedCategory = null;
+
 // Set by populateFormFromAuthRequest() when the auth intake category was
 // gendered (Sneakers/Shoes/Apparel) and so couldn't be auto-selected -- the
 // productCategory 'change' listener below applies it once the seller picks
@@ -472,6 +475,10 @@ productCategory.addEventListener("change", () => {
     trySelectSize(pendingAuthSize);
     pendingAuthSize = null;
 })
+
+// Pressing Back can restore the category without a change event, which would
+// leave out its sizes, style code and photo boxes.
+if (productCategory.value && !productSize.options.length) productCategory.dispatchEvent(new Event('change'));
 
 // Last, so a panel error can't stop List it or Save draft from being wired. After
 // this the panel repaints only on input/change/click and photo src changes.
@@ -726,6 +733,7 @@ async function loadListingForEdit(listingId) {
             listing.authRequestId = existing.authRequestId;
         }
         previousListingPrice = existing.listingPrice ?? null;
+        savedCategory = existing.category;
 
         populateFormForEdit(existing);
     } catch (error) {
@@ -748,6 +756,8 @@ function populateFormForEdit(existing) {
     // existing photos.
     renderImageSlots(resolveAngleCategory(categoryValue), existing.images?.length);
     if (existing.size) productSize.value = existing.size;
+    const styleCodeInput = document.getElementById('sku');
+    if (styleCodeInput) styleCodeInput.value = existing.styleCode || '';
 
     productBrand.value = existing.brand || '';
     productColor.value = existing.color || '';
@@ -944,16 +954,19 @@ function populateExistingVideo(video) {
 
 function getCategoryFields(category) {
     if (!category) return;
-    const normalizedCategory = CATEGORY_FIELDS[category] ? category : category.split("-")[1];
-    renderSizeOptions(normalizedCategory);
-    
+    renderSizeOptions(categoryFieldsKey(category));
+}
 
-  
+// Some categories have their own entry ("men-sneakers"), the rest share one ("apparel").
+function categoryFieldsKey(category) {
+    return CATEGORY_FIELDS[category] ? category : category.split("-")[1];
 }
 
 function renderSizeOptions(category) {
     const fields = CATEGORY_FIELDS[category].fields;
     const sizeLabel = document.querySelector('label[for="size"]');
+    const styleCodeBox = document.getElementById('sku')?.closest('.input-container');
+    if (styleCodeBox) styleCodeBox.style.display = fields.some(field => field.name === 'sku') ? '' : 'none';
     if (fields.length === 0) {
         sizeInfo.style.display = "none";
 
@@ -975,12 +988,9 @@ function renderSizeOptions(category) {
                 const productSku = document.getElementById("sku");
                 if (productSku) return;
                 const skuInput = ` 
-                    <div class="input-header">
-                        <label for="sku">SKU</label>
-                        <div class="char-counter" id="skuCounter">0/100</div>
-                    </div>
-                    <input type="text" id="${field.name}" class="input-width-full input-bordered" name="${field.name}" placeholder="Enter product sku" />
-                    <p class="errorText" id="error-sku"></p>
+                    <label for="sku">Style code <span class="optional-label">(optional)</span></label>
+                    <input type="text" id="${field.name}" class="input-width-full input-bordered" name="${field.name}" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Example: DD1391-100" aria-describedby="skuHint" />
+                    <p class="field-hint" id="skuHint">Find it on the size tag or the box label.</p>
                 `;
                 const inputContainer = document.createElement("div");
                 inputContainer.classList.add("input-container");
@@ -1137,6 +1147,8 @@ function resetForm() {
     productCondition.value = '';
     productColor.value = '';
     if (productSize) productSize.value = '';
+    const styleCodeInput = document.getElementById('sku');
+    if (styleCodeInput) styleCodeInput.value = '';
 
 
     const images = document.querySelectorAll('.image-preview');
@@ -1352,7 +1364,17 @@ function collectListingInfo(status = 'active') {
     listing.description = productDescription?.value.trim();
     listing.brand = productBrand?.value.trim();
     listing.condition = productCondition?.value.trim();
-    listing.size = productSize?.value.trim();
+    // Both boxes keep their value while hidden, so only save what this category shows.
+    const { fields } = CATEGORY_FIELDS[categoryFieldsKey(productCategory.value)];
+    listing.size = fields.length ? productSize.value.trim() : '';
+    const usesStyleCode = fields.some(field => field.name === 'sku');
+    const styleCode = usesStyleCode ? document.getElementById('sku').value.trim() : '';
+    delete listing.styleCode;
+    if (styleCode) {
+        listing.styleCode = styleCode;
+    } else if (isEditing && (usesStyleCode || category !== savedCategory)) {
+        listing.styleCode = '';
+    }
     listing.color = productColor?.value.trim() || null;
 
     // Release-type listings (admin-only, see listingTypeSection) get held off
