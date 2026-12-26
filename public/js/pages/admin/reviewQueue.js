@@ -82,11 +82,16 @@ export async function adminRequest(url, options = {}) {
  *                                      panel closes, and passed below as `notes`
  * confirmAction(item, action, notes) -> false to stop before anything is sent
  * sendAction(item, action, notes)   saves the decision, throws if it was refused
+ * labelOf(item)                     optional: what messages call an item (default: its short order number)
  */
 export async function startReviewQueue({
   emptyMessage, fetchItems, renderStats, renderRow, renderCard, confirmAction, sendAction,
+  labelOf = (item) => shortId(item.id),
 }) {
   let itemsById = new Map();
+  // Kept after an item leaves the list, so "already decided" can still name it.
+  const labels = new Map();
+  const label = (id) => labels.get(id) || shortId(id);
   // Items with a decision still sending. Their buttons stay off, so a second
   // click can't send it twice.
   const pendingIds = new Set();
@@ -176,6 +181,7 @@ export async function startReviewQueue({
 
   function render(items) {
     itemsById = new Map(items.map((item) => [item.id, item]));
+    for (const item of items) labels.set(item.id, labelOf(item));
     renderStats(items);
     queueEl.hidden = items.length === 0;
     rowsEl.innerHTML = items.map(renderRow).join("");
@@ -204,7 +210,7 @@ export async function startReviewQueue({
 
   function showAlreadyDecided(id) {
     if (openCard()?.dataset.itemId === id) panelEl.close();
-    alert(`${shortId(id)} isn't waiting on a decision any more. You or another admin may have already decided it.`);
+    alert(`${label(id)} isn't waiting on a decision any more. You or another admin may have already decided it.`);
   }
 
   async function handleAction(card, action) {
@@ -242,7 +248,7 @@ export async function startReviewQueue({
     } catch (error) {
       console.error("Failed to refresh the queue:", error);
       // The decision is saved, so its buttons stay off: sending it again would repeat it.
-      alert(`Your decision on ${shortId(id)} was saved, but the list couldn't refresh. Reload the page to see the latest.`);
+      alert(`Your decision on ${label(id)} was saved, but the list couldn't refresh. Reload the page to see the latest.`);
       return;
     }
 
@@ -306,7 +312,7 @@ export async function startReviewQueue({
       const card = button.closest(".review-card");
       handleAction(card, button.dataset.action).catch((error) => {
         console.error("Reviewer action failed:", error);
-        alert(`Action failed for ${shortId(card.dataset.itemId)}: ${error.message}`);
+        alert(`Action failed for ${label(card.dataset.itemId)}: ${error.message}`);
       });
     });
 
@@ -333,7 +339,8 @@ export async function startReviewQueue({
 
   try {
     if (!(await checkUserStatus())) {
-      window.location.href = "/login";
+      // Back to the same list after signing in, e.g. an email's link to one filter.
+      window.location.href = `/login?returnTo=${encodeURIComponent(location.pathname + location.hash)}`;
       return;
     }
 

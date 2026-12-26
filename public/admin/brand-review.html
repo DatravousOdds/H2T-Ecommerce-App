@@ -21,61 +21,89 @@
     <meta name="robots" content="noindex" />
     <title>Hexxo : Brand Review</title>
   </head>
-  <body class="brand-review-page">
+  <body>
     <main>
       <section id="header">
         <nav aria-label="Main Navigation"></nav>
       </section>
 
-      <nav id="review-queues" aria-label="Admin review queues" hidden>
+      <header class="content-header">
+        <h1>Brand Review</h1>
+        <p class="subheader">Brand applications, their images, and which brands are live</p>
+      </header>
+
+      <!-- hidden until the admin check passes -->
+      <nav id="review-queues" class="review-queues" aria-label="Admin review queues" hidden>
         <a href="/admin/authentication-review.html">Authentication</a>
-        <a href="/admin/delivery-confirmation-review.html">Delivery confirmation</a>
-        <a href="/admin/order-authentication-review.html">Order authentication</a>
+        <a href="/admin/delivery-confirmation-review.html">Delivery Confirmation</a>
+        <a href="/admin/order-authentication-review.html">Order Authentication</a>
         <a href="/admin/brand-review.html" aria-current="page">Brands</a>
       </nav>
-      <div class="brand-workspace">
-        <h1>Brand review</h1>
-        <p>Review applications and images, and manage which brands appear in the store.</p>
-        <section id="not-authorized" class="review-guard" hidden>
-          <p>You don't have access to this page.</p>
-        </section>
-        <div class="brand-layout" hidden>
-          <aside id="review-tabs" aria-label="Brand queues">
-            <h2>Needs review</h2>
-            <button data-status="pending_review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14l4-10h10l4 10v6H3z M3 14h5l2 3h4l2-3h5"/></svg>New applications<span>–</span></button>
-            <button data-status="assets_submitted"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h15v13H6z M3 8v12h14 M6 15l5-5 3 3 2-2 5 5 M16 8h.1"/></svg>Images to review<span>–</span></button>
-            <h2>Store visibility</h2>
-            <button data-status="published"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11v10h16V11 M9 21v-6h6v6 M2 9l3-6h14l3 6a3.33 3.33 0 0 1-6.66 0 3.34 3.34 0 0 1-6.68 0A3.33 3.33 0 0 1 2 9z"/></svg>Live<span>–</span></button>
-            <button data-status="unpublished"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18 M10 5a12 12 0 0 1 12 7l-3 4 M6 6a16 16 0 0 0-4 6q5 10 15 6 M10 10a3 3 0 0 0 4 4"/></svg>Not featured<span>–</span></button>
-          </aside>
-          <section id="review-list" class="review-list" aria-label="Brands" aria-live="polite"></section>
+
+      <section id="not-authorized" class="review-guard" style="display: none">
+        <p>You don't have access to this page.</p>
+      </section>
+
+      <!-- hidden until the admin check passes, so non-admins never see the tiles -->
+      <dl id="review-stats" class="review-stats" hidden>
+        <div class="review-stat">
+          <dt>New applications</dt>
+          <dd data-stat="pending_review">--</dd>
         </div>
-        <div id="review-message" role="status" hidden>
-          <span></span>
-          <button id="undo-visibility" hidden>Undo</button>
-          <button id="dismiss-message" aria-label="Dismiss notification">×</button>
+        <div class="review-stat">
+          <dt>Images to review</dt>
+          <dd data-stat="assets_submitted">--</dd>
         </div>
-        <template id="brand-empty">
-          <div class="brand-empty">
-            <svg class="shop" viewBox="0 0 144 106" fill="none" aria-hidden="true">
-              <circle cx="72" cy="54" r="49" fill="var(--review-fill)"/>
-              <g stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
-              <path d="M21 89h102M11 89h4m114 0h4"/>
-              <rect x="38" y="40" width="68" height="49" fill="var(--color-background-primary)"/>
-              <path d="M46 55h26v23H46zM81 55h17v34H81z" fill="var(--review-fill)"/>
-              <path d="m52 67 6-6m-3 11 9-9" stroke="var(--color-text-muted)" stroke-width="1.5"/>
-              <path d="M85 72v3M44 78h30"/>
-              <path d="M32 39l10-18h60l10 18v3a8 8 0 0 1-16 0 8 8 0 0 1-16 0 8 8 0 0 1-16 0 8 8 0 0 1-16 0 8 8 0 0 1-16 0z" fill="var(--color-background-primary)"/>
-              <path d="M32 39l10-18h12l-6 18v3a8 8 0 0 1-16 0zM64 39l2-18h12l2 18v3a8 8 0 0 1-16 0zM96 39l-6-18h12l10 18v3a8 8 0 0 1-16 0z" fill="var(--color-button-primary)"/>
-              <path d="M32 39h80"/>
-              <path d="M21 26v10m-5-5h10m91-20v12m-6-6h12m3 37v6m-3-3h6" stroke="var(--color-button-primary)"/>
-              </g></svg>
-            <h2></h2>
-            <p></p>
-            <button class="btn btn-primary" data-status="unpublished">View unfeatured brands →</button>
-          </div>
-        </template>
-      </div>
+        <div class="review-stat">
+          <dt>Live</dt>
+          <dd data-stat="published">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Not featured</dt>
+          <dd data-stat="unpublished">--</dd>
+        </div>
+      </dl>
+
+      <!-- hidden until there are brands to list -->
+      <section id="review-queue" class="review-queue" hidden>
+        <div class="review-toolbar">
+          <h2>Brands</h2>
+          <input id="review-search" type="search" placeholder="Brand or founder" aria-label="Search brands" />
+          <!-- Values are the server's status names, so the "images ready" email's #assets_submitted link opens that list -->
+          <select id="review-status-filter" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="pending_review">New applications</option>
+            <option value="assets_submitted">Images to review</option>
+            <option value="published">Live</option>
+            <option value="unpublished">Not featured</option>
+          </select>
+        </div>
+        <p id="review-no-match" class="review-no-match" role="status" hidden>No brands match your search or filter.</p>
+        <div class="review-table-wrap">
+          <table class="review-table review-table--brands">
+            <thead>
+              <tr>
+                <th scope="col">Brand</th>
+                <th scope="col">Founder</th>
+                <th scope="col">Category</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="review-col-action">Action</th>
+              </tr>
+            </thead>
+            <tbody id="review-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="review-list" class="review-list">
+        <p class="default-paragraph">Loading brands...</p>
+      </section>
+
+      <!-- One shared side panel; JS fills it with the brand that was clicked -->
+      <dialog id="review-panel" class="review-panel" aria-label="Brand details">
+        <button type="button" class="review-panel-close" aria-label="Close">&times;</button>
+        <div id="review-panel-body"></div>
+      </dialog>
     </main>
 
     <footer></footer>
