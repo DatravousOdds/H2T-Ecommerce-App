@@ -16,6 +16,7 @@ import {
   getDownloadURL,
 } from "../../../../api/firebase-client.js";
 import { escapeHtml } from "../../../../core/escapeHtml.js";
+import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
 
 // Populated by refreshOrders -- the click-delegation handler
 // in wireOrderActions() looks orders up here by docId rather than
@@ -172,8 +173,10 @@ function renderOrders(orders) {
  */
 
 function updateOrderTotals(orders, prefix = "") {
-  const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0);
-  const averageOrderValue = orders.length ? totalRevenue / orders.length : 0;
+  // The Orders tab counts every order it lists, but only paid ones are revenue.
+  const paid = orders.filter(isPaidOrder);
+  const totalRevenue = paid.reduce((sum, o) => sum + salePrice(o), 0);
+  const averageOrderValue = paid.length ? totalRevenue / paid.length : 0;
 
   setStat(prefix + "total-orders", orders.length.toLocaleString());
   setStat(prefix + "total-revenue", `$${totalRevenue.toFixed(2)}`);
@@ -182,7 +185,7 @@ function updateOrderTotals(orders, prefix = "") {
 
 function analyticsOrders() {
   const range = document.getElementById("analytics-time-filter")?.value || "all";
-  return currentOrders.filter((order) => isWithinRange(order, range));
+  return currentOrders.filter((order) => isPaidOrder(order) && isWithinRange(order, range));
 }
 
 function renderAnalytics() {
@@ -193,14 +196,14 @@ function renderAnalytics() {
 }
 
 function exportToCsv(orders) {
-  const headers = ["Order ID", "Date", "Buyer Email", "Item", "Brand", "Amount", "Status"];
+  const headers = ["Order ID", "Date", "Buyer Email", "Item", "Brand", "Sale Price", "Status"];
   const rows = orders.map((o) => [
     o.id || "",
     toDate(o.createdAt).toLocaleDateString("en-US"),
     o.buyerEmail || "",
     o.item?.name || "",
     o.item?.brand || "",
-    (Number(o.subtotal) || 0).toFixed(2),
+    salePrice(o).toFixed(2),
     o.status || "",
   ]);
 

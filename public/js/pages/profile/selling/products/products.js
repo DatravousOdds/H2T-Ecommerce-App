@@ -12,6 +12,7 @@ import {
   where,
 } from "../../../../api/firebase-client.js";
 import { escapeHtml } from "../../../../core/escapeHtml.js";
+import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
 
 const currentUser = await checkUserStatus();
 
@@ -332,11 +333,9 @@ async function fetchTotalSales(userId) {
   const q = query(ordersRef, where("sellerId", "==", userId));
   const snapshot = await getDocs(q);
 
-  // subtotal is stored as a string (toFixed() on the server), not a number --
-  // Number() it explicitly or this silently does string concatenation.
   return snapshot.docs.reduce((total, docSnap) => {
-    const subtotal = Number(docSnap.data().subtotal);
-    return total + (Number.isFinite(subtotal) ? subtotal : 0);
+    const order = docSnap.data();
+    return isPaidOrder(order) ? total + salePrice(order) : total;
   }, 0);
 }
 

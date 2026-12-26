@@ -1,5 +1,6 @@
 import { checkUserStatus } from "../auth/auth.js";
 import { collection, db, getDocs, query, where } from "../api/firebase-client.js";
+import { isPaidOrder, salePrice } from "../core/paidOrder.js";
 
 function lastSixMonthBuckets() {
   const buckets = [];
@@ -26,7 +27,7 @@ function lastSixMonthBuckets() {
   const ordersRef = collection(db, "orders");
   const q = query(ordersRef, where("sellerId", "==", currentUser.userId));
   const snapshot = await getDocs(q);
-  const orders = snapshot.docs.map((d) => d.data());
+  const orders = snapshot.docs.map((d) => d.data()).filter(isPaidOrder);
 
   const buckets = lastSixMonthBuckets();
   const salesByMonth = buckets.map((bucket) =>
@@ -35,7 +36,7 @@ function lastSixMonthBuckets() {
         const d = new Date(o.createdAt * 1000);
         return d.getFullYear() === bucket.year && d.getMonth() === bucket.month;
       })
-      .reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0)
+      .reduce((sum, o) => sum + salePrice(o), 0)
   );
 
   // Fetch and format data
@@ -92,7 +93,7 @@ function lastSixMonthBuckets() {
   const ordersRef = collection(db, "orders");
   const q = query(ordersRef, where("sellerId", "==", currentUser.userId));
   const snapshot = await getDocs(q);
-  const orders = snapshot.docs.map((d) => d.data());
+  const orders = snapshot.docs.map((d) => d.data()).filter(isPaidOrder);
 
   const buckets = lastSixMonthBuckets();
   const revenueByMonth = buckets.map((bucket) =>
@@ -101,7 +102,7 @@ function lastSixMonthBuckets() {
         const d = new Date(o.createdAt * 1000);
         return d.getFullYear() === bucket.year && d.getMonth() === bucket.month;
       })
-      .reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0)
+      .reduce((sum, o) => sum + salePrice(o), 0)
   );
 
   const revenueData = {
@@ -227,7 +228,7 @@ function lastSixMonthBuckets() {
   const ordersRef = collection(db, "orders");
   const q = query(ordersRef, where("sellerId", "==", currentUser.userId));
   const snapshot = await getDocs(q);
-  const orders = snapshot.docs.map((d) => d.data());
+  const orders = snapshot.docs.map((d) => d.data()).filter(isPaidOrder);
 
   const buckets = lastSixMonthBuckets();
   const ordersByMonth = buckets.map(

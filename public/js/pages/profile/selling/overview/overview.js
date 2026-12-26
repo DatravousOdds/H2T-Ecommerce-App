@@ -3,6 +3,7 @@
 import { checkUserStatus } from "../../../../auth/auth.js";
 import { auth, collection, doc, db, getDocs, query, where } from "../../../../api/firebase-client.js";
 import { escapeHtml } from "../../../../core/escapeHtml.js";
+import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
 
 const PAYOUT_SETUP_COPY = {
   not_started: {
@@ -134,7 +135,8 @@ async function fetchTotalRevenue(userId) {
 
         const totalRevenue = querySnapshot.docs.reduce((preValue, doc) => {
             const orderData = doc.data();
-            return preValue + (Number(orderData.subtotal) || 0);
+            if (!isPaidOrder(orderData)) return preValue;
+            return preValue + salePrice(orderData);
         }, 0)
 
         console.log("total revenue",totalRevenue);
