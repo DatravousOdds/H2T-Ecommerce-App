@@ -2,6 +2,9 @@
 // "ready" can't mean two things. An item's kind is worked out, never stored.
 import { CATEGORIES, CONDITIONS, sizeOptions } from './listingShape.js';
 
+// The most a seller's desk can hold: 10 items left over, plus 10 from the next batch
+export const LIMITS = { unsorted: 40, items: 20, photosPerItem: 8, title: 80, brand: 60, description: 1000 };
+
 // "found":  a style code was read off a tag photo still in this item, or the seller said yes
 // "maybe":  it looks like a product, and the seller hasn't answered "Is this it?"
 // "review": everything else, so an item we know nothing about always needs the seller's tick

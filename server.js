@@ -614,6 +614,12 @@ app.post("/api/welcome", signupHandler(db, resendClient, stripeLive));
 app.get("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 app.post("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 require("./services/usernames").registerUsernameRoutes(app, db, verifyAuth);
+// Off on the live site until bulk upload is finished
+if (process.env.BULK_UPLOAD === "on") {
+  const { createBulkUpload, registerBulkRoutes } = require("./services/bulkUpload");
+  // Named, because the default bucket isn't the one listing photos live in
+  registerBulkRoutes(app, createBulkUpload({ db, bucket: admin.storage().bucket("ecom-website-94d87") }), verifyAuth);
+}
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here
 // -- server-side, the first time ACCOUNT_CREATED fires for a uid -- rather
