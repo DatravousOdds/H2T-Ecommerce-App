@@ -274,6 +274,7 @@ let listing = {
 // Set from the existing doc when editing so collectListingInfo() can tell
 // whether the seller actually changed the price (see price-drop logic there).
 let previousListingPrice = null;
+let previousReleaseDay = '';
 
 // Set by populateFormFromAuthRequest() when the auth intake category was
 // gendered (Sneakers/Shoes/Apparel) and so couldn't be auto-selected -- the
@@ -854,7 +855,8 @@ function populateFormForEdit(existing) {
     if (currentUser.isAdmin && existing.listingType === 'release' && existing.releaseDate) {
         productListingType.value = 'release';
         releaseDateSection.style.display = '';
-        productReleaseDate.value = pacificDay(existing.releaseDate.toDate());
+        previousReleaseDay = pacificDay(existing.releaseDate.toDate());
+        productReleaseDate.value = previousReleaseDay;
     }
 
     restoreShippingSelection(existing.shipping);
@@ -1341,6 +1343,8 @@ function releaseDateError() {
     if (!(currentUser.isAdmin && productListingType?.value === 'release')) return '';
     const releaseDateValue = productReleaseDate.value;
     if (!releaseDateValue) return 'Please pick a release date';
+    // A drop that is already out keeps its date when it's edited.
+    if (releaseDateValue === previousReleaseDay) return '';
     return releaseDateValue <= pacificDay(new Date()) ? 'Release date must be in the future' : '';
 }
 

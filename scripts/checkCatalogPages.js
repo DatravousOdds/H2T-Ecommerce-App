@@ -52,6 +52,7 @@ const listed = (iso, id = iso) => ({ id, createdAt: at(iso) });
   assert.deepEqual(ids(drops, newest, false), ["next", "later", "a", "out", "b", "old"]);
   assert.deepEqual(ids(drops, newest.slice(0, 2), true, Date.parse("2027-01-09T08:00Z")), ["later", "next", "a", "out", "b"]);
   assert.deepEqual(ids([], [], false), []);
+  assert.deepEqual(ids([{ id: "undated", listingType: "release" }], newest.slice(0, 1), false), ["a"]);
 
   assert.deepEqual(countdownParts(((13 * 24 + 17) * 60 + 35) * 60000 + 44001), ["13", "17", "35", "45"]);
   assert.deepEqual(countdownParts(120 * 86400000), ["120", "00", "00", "00"]);

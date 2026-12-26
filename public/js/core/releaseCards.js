@@ -10,10 +10,12 @@ const landedAt = (data) =>
 
 // Upcoming drops first, soonest at the top, then everything that has landed, newest first.
 // `hasMore` means older listings aren't loaded yet, so drops older than the last loaded
-// listing wait for their page. `read` gets an item's fields: the browser passes Firestore docs.
+// listing wait for their page. A drop with no date is left out: it can't be sold yet.
+// `read` gets an item's fields: the browser passes Firestore docs.
 export function arrangeCalendar(releases, newest, hasMore, read = doc => doc.data(), now = Date.now()) {
-  const items = [...new Map([...releases, ...newest].map(item => [item.id, item])).values()];
-  const time = item => landedAt(read(item))?.getTime() ?? 0;
+  const items = [...new Map([...releases, ...newest].map(item => [item.id, item])).values()]
+    .filter(item => landedAt(read(item)));
+  const time = item => landedAt(read(item)).getTime();
   const oldest = hasMore && newest.length ? read(newest.at(-1)).createdAt.toDate().getTime() : 0;
   const upcoming = items.filter(item => isUpcoming(read(item), now));
   const landed = items.filter(item => !isUpcoming(read(item), now) && time(item) >= oldest);

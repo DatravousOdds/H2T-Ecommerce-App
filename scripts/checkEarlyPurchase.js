@@ -14,6 +14,14 @@ assert.equal(isReleaseLive({ listingType: "release" }, now), false);
 assert.equal(isReleaseLive({ listingType: "standard" }, now), true);
 assert.equal(isReleaseLive({}, now), true);
 
+// The browser has its own copy of this rule; it must agree, and never throw on a missing date.
+const browserRule = fs.readFileSync(path.join(__dirname, "../public/js/core/global.js"), "utf8").match(/const isReleaseLive = ([\s\S]*?\n});/)[1];
+const isReleaseLiveInBrowser = new Function(`return ${browserRule}`)();
+for (const listing of [{}, { listingType: "standard" }, { listingType: "release" },
+  { listingType: "release", releaseDate: at(Date.now() - 60000) }, { listingType: "release", releaseDate: at(Date.now() + 60000) }]) {
+  assert.equal(isReleaseLiveInBrowser(listing), isReleaseLive(listing));
+}
+
 const source = fs.readFileSync(path.join(__dirname, "../server.js"), "utf8");
 // A route or function runs from its first line to the next line that closes it.
 const block = (start, end) => {

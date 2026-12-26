@@ -673,7 +673,7 @@ function closeDropdown(event, dropdownId, headerId = null, iconId = null) {
 // homepage feeds, product.js's related-products fallback).
 const isReleaseLive = (data) => {
   if (data.listingType !== "release") return true;
-  return data.releaseDate.toDate() <= new Date();
+  return data.releaseDate?.toDate?.() <= new Date();
 };
 
 // Price-filter checkboxes emit bucket labels ("20-50", "over_150"), not a
