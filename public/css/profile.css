@@ -9165,46 +9165,6 @@ details h3 {
 }
 
 /* Analytics Section: see pages/salesReport.css */
-.category-legend {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 0.5rem;
-  margin-top: 1rem;
-}
-
-.category-legend .category-color {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-}
-
-.category-legend .category-name {
-  flex: 1;
-  font-size: 0.875rem;
-  color: var(--text-gray-500);
-}
-
-.category-color:nth-child(1) {
-  background-color: #007bff;
-}
-
-.category-color:nth-child(2) {
-  background-color: #00ff00;
-}
-
-.category-color:nth-child(3) {
-  background-color: #ff0000;
-}
-.category-color:nth-child(4) {
-  background-color: #0000ff;
-}
-
-.category-legend .category-percentage {
-  font-size: 0.875rem;
-  color: var(--black);
-  font-weight: 500;
-}
-
 /* Notification Settings */
 
 /* Root Variables */

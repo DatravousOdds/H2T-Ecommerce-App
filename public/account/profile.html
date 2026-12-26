@@ -2919,43 +2919,17 @@
                   <span></span>
                 </div>
               </section>
-              <!-- Sales by Category -->
+              <!-- Listings by category: filled in by selling/salesReport/listingCategories.js -->
               <section class="chart-section content-block">
                 <div class="chart-header">
                   <div class="chart-title-group">
-                    <h2 class="stat-label">Sales by Category</h2>
-                    <span class="chart-tooltip"
-                      >Track your store's sales by category</span
-                    >
+                    <h2 class="stat-label">Your listings by category</h2>
+                    <span class="chart-tooltip">What you have for sale now. The dates above don't change this.</span>
                   </div>
                 </div>
-                <!-- Pie Chart goes here -->
-                <div class="chart-container">
-                  <canvas id="categoryChartPie"></canvas>
-                </div>
-                <!-- Legend goes here -->
-                <div class="category-legend">
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">Sneakers</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">T-Shirts</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">Hoodies</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">Accessories</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                </div>
+                <ul class="category-list" id="analytics-categories">
+                  <li class="category-note">Loading your listings…</li>
+                </ul>
               </section>
             </section>
           </div>

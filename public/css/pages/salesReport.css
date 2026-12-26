@@ -48,9 +48,17 @@
 .chart-empty i { margin-bottom: 0.375rem; font-size: 1.5rem; }
 .chart-empty span { font-size: 0.875rem; color: #5b6270; }
 
+.category-list { margin: 0; padding: 0; list-style: none; }
+.category-list li { display: grid; grid-template-columns: 120px minmax(0, 1fr) 70px; align-items: center; gap: 0.875rem; padding: 0.5rem 0; font-size: 0.9375rem; }
+.category-list li > :last-child { text-align: right; }
+.category-list .category-note { display: block; color: #5b6270; }
+.category-bar { height: 14px; overflow: hidden; border-radius: 4px; background: #f1f1f2; }
+.category-bar span { display: block; height: 100%; background: #070707; }
+
 @media (max-width: 767.98px) {
   #analytics .analytics-header-container { flex-direction: column; align-items: stretch; }
   .analytics-dates-btn { flex: 1; }
+  .category-list li { grid-template-columns: 96px minmax(0, 1fr) 56px; }
   .analytics-header.content-block { padding: 1rem; }
   .analytics-actions { flex-wrap: wrap; }
   .analytics-actions > button { padding-inline: 12px !important; }

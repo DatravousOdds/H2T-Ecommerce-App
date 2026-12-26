@@ -13,6 +13,7 @@ import {
 } from "../../../../api/firebase-client.js";
 import { escapeHtml } from "../../../../core/escapeHtml.js";
 import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
+import { renderListingCategories, showListingCategoriesUnavailable } from "../salesReport/listingCategories.js";
 
 const currentUser = await checkUserStatus();
 
@@ -435,6 +436,7 @@ function renderProductTables(listings) {
 
 function refreshProductTables() {
   renderProductTables(getFilteredListings());
+  renderListingCategories(allListings);
 }
 
 // Pausing takes a listing out of "active" by writing status: "draft" --
@@ -576,10 +578,11 @@ async function loadProductsTab(userId) {
     ]);
 
     allListings = listings;
-    renderProductTables(getFilteredListings());
+    refreshProductTables();
     updateStatCard("total-sales", `$${totalSales.toFixed(2)}`);
   } catch (error) {
     console.error("Error loading products tab:", error);
+    showListingCategoriesUnavailable();
   }
 }
 
