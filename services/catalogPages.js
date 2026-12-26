@@ -18,14 +18,15 @@ async function renderBrands(template, names, published) {
 }
 
 async function renderReleases(template, docs, loadArrivals) {
-  const { releasesProductTemplate, emptyReleases, calendarReleases, newestNote } =
+  const { releasesProductTemplate, emptyReleases, calendarReleases, newestNote, listedTag, dayButtons } =
     await import("../public/js/core/releaseCards.js");
   const releases = calendarReleases(docs);
   if (!releases.length) {
     // No dated releases: fill the page with the newest listings, as the shop does.
     const newest = await loadArrivals?.();
     if (newest?.length) {
-      return renderShopPage(template, newest)
+      return renderShopPage(template, newest, listedTag)
+        .replace('id="dayButtons" hidden>', () => 'id="dayButtons">' + dayButtons(newest, "", newest.length === 48))
         .replace(/(id="releaseNote">)[^<]*/, (_, open) => open + newestNote);
     }
   }

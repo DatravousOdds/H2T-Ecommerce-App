@@ -80,7 +80,7 @@
           <li><span>></span></li>
           <li><a href="/shop/">Shop</a></li>
           <li><span>></span></li>
-          <li id="curr-page" class="curr-pg">All Releases</li>
+          <li id="curr-page" class="curr-pg">Release Calendar</li>
         </ol>
       </div>
 
@@ -244,20 +244,25 @@
 
       <!-- Main content: results/sort + product grid stack independently of the filter sidebar -->
       <div class="main-content">
+      <!-- Filled only when the page shows the newest listings -->
+      <div class="day-strip">
+        <button type="button" class="day-arrow" id="dayPrev" aria-label="Show newer days" hidden><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <div class="day-buttons" role="group" aria-label="Show one day" id="dayButtons" hidden></div>
+        <button type="button" class="day-arrow" id="dayNext" aria-label="Show older days" hidden><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+      </div>
       <!-- Filter Results -->
       <div class="results-sort">
         <div class="page-results">
-            <div class="pg-results" id="pageResults"></div>
+            <div class="pg-results" role="status" id="pageResults"></div>
             <!-- Sort By Dropdown -->
             <div class="filter-opt">
               <div class="sort-data" id="sort-container">
-                <button type="button" class="btn dropdown-btn" id="sort-btn">
-                  Sort By: <span id="sort-select" class="sort-text"></span>
-                  <i class="fa-solid fa-chevron-up"></i>
+                <button type="button" class="btn dropdown-btn" id="sort-btn" aria-expanded="false">
+                  Sort By: <span id="sort-select" class="sort-text">Newest</span>
+                  <i class="fa-solid fa-chevron-down"></i>
                 </button>
                 <div class="sort-content">
-                  <a  href="#">Featured</a>
-                  <a  href="#">Newest</a>
+                  <a  href="#" id="defaultSort">Newest</a>
                   <a  href="#">Price: High-Low</a>
                   <a  href="#">Price: Low-High</a>
                 </div>

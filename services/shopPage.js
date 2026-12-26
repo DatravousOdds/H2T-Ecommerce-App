@@ -5,7 +5,8 @@ const { escapeHtml } = require("./productPage");
 // Same markup as displayProducts() in public/js/core/global.js, which redraws
 // these cards once it runs; keep the two in step or the grid will jump. Price
 // changes are left for that redraw.
-function productCard(listing) {
+// `tag` is extra markup for the photo's corner; only the release calendar uses it.
+function productCard(listing, tag = "") {
   const name = escapeHtml(listing.productName || "Product");
   const isCollectible = listing.category === "collectibles";
   const sizeOrBrand = isCollectible ? listing.brand : listing.size;
@@ -16,7 +17,7 @@ function productCard(listing) {
   // The onclick covers taps on the photo until the page's script takes over.
   return `
           <div class="pro" onclick="if(!event.target.closest('a'))location.href=this.querySelector('a').href">
-            <div class="product-image">
+            <div class="product-image">${tag}
               <div class="liked"><i class="fa-regular fa-heart"></i><span class="favorites-count"></span></div>
               ${/^https:\/\//.test(photo) ? `<img src="${escapeHtml(photo)}" class="image-custom" alt="${name}" loading="lazy" />` : ""}
             </div>
@@ -36,13 +37,13 @@ function productCard(listing) {
           </div>`;
 }
 
-function renderShopPage(template, listings) {
+function renderShopPage(template, listings, cardTag = () => "") {
   if (!listings.length) return template;
 
   const count = `${listings.length} result${listings.length === 1 ? "" : "s"}`;
   // Replacements are functions because "$1" in a string one is a match reference.
   return template
-    .replace(/(<div class="product-grid" id="productsContainer">)[\s\S]*?(<\/div>)/, (_, open, close) => `${open}${listings.map(productCard).join("")}\n        ${close}`)
+    .replace(/(<div class="product-grid" id="productsContainer">)[\s\S]*?(<\/div>)/, (_, open, close) => `${open}${listings.map(listing => productCard(listing, cardTag(listing))).join("")}\n        ${close}`)
     .replace(/(id="pageResults">)[^<]*/, (_, open) => `${open}${count}`);
 }
 

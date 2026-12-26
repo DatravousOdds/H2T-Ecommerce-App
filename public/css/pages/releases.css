@@ -31,15 +31,198 @@ body {
 
 .release-date-wrapper {
   position: absolute;
+  z-index: 2; /* above the photo when it zooms on hover */
   top: 0.5rem;
-  right: 0.5rem;
+  left: 0.5rem; /* the heart sits on the right */
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 3px 10px;
-  background: #e5383b;
+  background: #d3182b;
   border-radius: 999px; /* true pill shape */
-  box-shadow: 0 2px 6px rgba(229, 56, 59, 0.4); /* colored glow */
+}
+
+/* The mural above the model, so the crop never cuts the face. On phones the
+   photo is kept wide enough that the top of the head stays below the banner. */
+.home-page-layout:has(.product-page) #page-header.release-header {
+  background-position: 50% 9%;
+}
+
+@media (max-width: 767.98px) {
+  .home-page-layout:has(.product-page) #page-header.release-header {
+    background-position: 50% 0;
+    background-size: max(100%, 27rem);
+  }
+}
+
+.day-strip {
+  position: relative;
+  margin-bottom: -0.75rem; /* the sort row brings its own space */
+}
+
+/* Same look as .brand-carousel__arrow on the brands page. */
+.day-arrow {
+  position: absolute;
+  z-index: 2;
+  top: calc(4px + 2.375rem); /* the middle of a day card */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 50%;
+  background-color: #fff;
+  color: #070707;
+  box-shadow: 0 4px 14px rgba(7, 7, 7, 0.18);
+}
+
+.day-arrow:hover {
+  background-color: #f5f5f5;
+}
+
+#dayPrev {
+  left: 0;
+}
+
+#dayNext {
+  right: 0;
+}
+
+/* Touch screens swipe instead. */
+.day-arrow[hidden] {
+  display: none;
+}
+
+@media (hover: none) {
+  .day-arrow {
+    display: none;
+  }
+}
+
+/* Room to tap each filter, and a visible mark for keyboard users. */
+.product-page .filter-container label {
+  align-items: center;
+  padding-block: 0.5rem;
+}
+
+/* The real checkboxes are invisible and wide enough to lie over the products and
+   filter tags. Their labels take the clicks, so let everything else pass through. */
+.product-page .filter-container .check {
+  width: 1px;
+  pointer-events: none;
+}
+
+.product-page .filter-container .check:focus-visible + label::before,
+.day-arrow:focus-visible {
+  outline: 2px solid #070707;
+  outline-offset: 2px;
+}
+
+.product-page .sort-content a {
+  padding: 0.5rem;
+}
+
+.product-page .filters-display,
+.product-page .applied-filters {
+  flex-wrap: wrap;
+}
+
+/* Centre Load More under the products rather than under the filters too. */
+@media (min-width: 992px) {
+  .product-page .pagination-section {
+    grid-column: 2;
+  }
+}
+
+.day-buttons {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  padding: 4px 2.5rem 0.75rem 4px; /* room for the focus ring, scrollbar and fade */
+  scrollbar-width: thin;
+  /* Fade the edge so a cut-off day reads as "more this way" */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+}
+
+.day-buttons[hidden] {
+  display: none;
+}
+
+.day-buttons button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 1rem 0.375rem 0.375rem;
+  border: 0;
+  border-radius: 12px;
+  background: #f5f5f5;
+  color: #595959;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.day-buttons b {
+  display: block;
+  font: 700 1.125rem/1.25 var(--primary-font);
+  color: #070707;
+}
+
+.day-photo {
+  flex: none;
+  display: block;
+  width: 3.25rem;
+  height: 4rem;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e5e5e5;
+}
+
+.day-photo-grid {
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 2px;
+}
+
+.day-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.day-buttons button:hover {
+  background: #ebebeb;
+}
+
+.day-buttons button:hover img {
+  transform: scale(1.08);
+}
+
+.day-buttons button[aria-pressed="true"] {
+  background: #fff;
+  box-shadow: 0 0 0 2px #d3182b;
+  color: #d3182b;
+}
+
+.day-buttons button:focus-visible {
+  outline: 2px solid #070707;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day-buttons button,
+  .day-photo img {
+    transition: none;
+  }
 }
 
 /* .filter-option's display would otherwise win over the attribute. */

@@ -3,12 +3,13 @@ import { checkUserStatus } from '../auth/auth.js';
 import { loadProducts, loadNewestProducts, displayProducts as displayListings, matchesPriceBuckets, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import { releasesProductTemplate, emptyReleases, calendarReleases, noMatchingReleases, newestNote } from '../core/releaseCards.js';
+import { releasesProductTemplate, emptyReleases, calendarReleases, noMatchingReleases, newestNote, listedDay, listedTag, dayButtons } from '../core/releaseCards.js';
 
 initCartDrawer();
 
 const sortSelect = document.getElementById("sort-select");
 const sortIcon = document.querySelector("#sort-btn i");
+const defaultSort = document.getElementById("defaultSort");
 const sortOption = document.querySelectorAll("#sort-container .sort-content a");
 const sortContainer = document.getElementById("sort-container");
 
@@ -36,10 +37,12 @@ const loadMoreBtn = document.getElementById("loadMoreBtn");
 document
   .querySelectorAll(".filter-option .expand-details")
   .forEach(function (expandDetails) {
+    const button = expandDetails.querySelector(".filter-btn");
+    button.setAttribute("aria-expanded", "false");
     expandDetails.addEventListener("click", function () {
       let dropDownFilterOptions = this.nextElementSibling;
       if (dropDownFilterOptions) {
-        dropDownFilterOptions.classList.toggle("show");
+        button.setAttribute("aria-expanded", dropDownFilterOptions.classList.toggle("show"));
         let icon = this.querySelector("i");
         if (icon.classList.contains("fa-plus")) {
           icon.classList.remove("fa-plus");
@@ -61,8 +64,40 @@ const state = {
 // True when there are no dated releases, so the page shows the newest listings.
 let showingNewest = false;
 
+// The day button that is pressed; "" means every day.
+let selectedDay = "";
+const dayButtonsContainer = document.getElementById("dayButtons");
+const drawDayButtons = () => {
+  dayButtonsContainer.innerHTML = dayButtons(products.map(doc => doc.data()), selectedDay, paging.hasMore);
+  dayButtonsContainer.hidden = false;
+  syncDayArrows();
+};
+
+// Arrows for people with a mouse: each shows only while there is more that way.
+const dayPrev = document.getElementById("dayPrev");
+const dayNext = document.getElementById("dayNext");
+const syncDayArrows = () => {
+  const { scrollLeft, clientWidth, scrollWidth } = dayButtonsContainer;
+  dayPrev.hidden = scrollLeft < 2;
+  dayNext.hidden = scrollLeft + clientWidth > scrollWidth - 2;
+};
+const slideDays = (direction) => dayButtonsContainer.scrollBy({
+  left: direction * dayButtonsContainer.clientWidth * 0.8,
+  behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+});
+dayPrev.addEventListener("click", () => slideDays(-1));
+dayNext.addEventListener("click", () => slideDays(1));
+dayButtonsContainer.addEventListener("scroll", syncDayArrows, { passive: true });
+window.addEventListener("resize", syncDayArrows);
+
 const displayProducts = (products, template) => {
-  if (showingNewest && products.length) return displayListings(products, "productsContainer");
+  if (showingNewest && products.length) {
+    displayListings(products, "productsContainer");
+    // The shop's cards have no date, so this page adds its tag to each photo.
+    document.querySelectorAll("#productsContainer .product-image").forEach((photo, i) =>
+      photo.insertAdjacentHTML("afterbegin", listedTag(products[i].data())));
+    return;
+  }
 
   const productsContainer = document.getElementById("productsContainer");
   // clear existing products
@@ -71,7 +106,7 @@ const displayProducts = (products, template) => {
   if (products.length === 0) {
     // Reuses .chart-empty-state so this matches the price-history empty state on product.html.
     const filtering = [...state.filters.keys()].some(key => key !== "sort");
-    productsContainer.innerHTML = filtering ? noMatchingReleases : emptyReleases;
+    productsContainer.innerHTML = filtering ? noMatchingReleases(canLoadMore()) : emptyReleases;
     updateResultsCount(products.length);
     return;
   }
@@ -115,25 +150,34 @@ if (showingNewest) {
   paging.lastVisible = null;
   products = await loadNewestProducts(paging);
   filteredProducts = products;
-  if (products.length) document.getElementById("releaseNote").textContent = newestNote;
+  if (products.length) {
+    document.getElementById("releaseNote").textContent = newestNote;
+    drawDayButtons();
+  }
 } else {
   document.getElementById("typeFilter").hidden = false;
+  // Drops are listed by date, so that is what the first sort option means here.
+  defaultSort.textContent = sortSelect.textContent = "Release date";
 }
 displayProducts(filteredProducts, releasesProductTemplate);
 updateLoadMoreVisibility();
 
-window.onclick = (event) => {
-  if (!event.target.matches(".dropdown-btn")) {
-    let dropdowns = document.getElementsByClassName("sort-content");
-    for (let i = 0; i < dropdowns.length; i++) {
-      let openDropdown = dropdowns[i];
+dayButtonsContainer.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  selectedDay = button.dataset.day;
+  dayButtonsContainer.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === button));
+  filterProducts(products, state.filters);
+  updateLoadMoreVisibility();
+});
 
-      if (openDropdown.classList.contains("show")) {
-        openDropdown.classList.remove("show");
-      }
-    }
-  }
-};
+// Clicks inside the menu stop at sortContainer, so these only see clicks elsewhere.
+window.addEventListener("click", () => setSortMenu(false));
+sortContainer.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  setSortMenu(false);
+  document.getElementById("sort-btn").focus();
+});
 
 filterDisplay.addEventListener('click', (e) => {
   const btn = e.target.closest('.filter-button');
@@ -147,6 +191,7 @@ filterDisplay.addEventListener('click', (e) => {
   if (datasetFilterTag !== "clear-all") {
     deleteMapEntry(state.filters, datasetFilterTag);
     resetFilterUI(datasetFilterTag);
+    if (!state.filters.has("sort")) sortSelect.textContent = defaultSort.textContent;
     btn.remove();
     
     filterProducts(products,state.filters);
@@ -159,18 +204,9 @@ filterDisplay.addEventListener('click', (e) => {
     colors.forEach(color => color.classList.remove('active'));
     
     filterContainers.forEach(container => {
-      const input = container.querySelector("input[type='checkbox']:checked");
-
-      if (input) {
-        input.checked = false;
-      } 
-
-      if (container.classList.contains('show')) {
-    
-        container.classList.remove('show');
-        
-      }
+      container.querySelectorAll("input[type='checkbox']:checked").forEach(input => { input.checked = false; });
     })
+    sortSelect.textContent = defaultSort.textContent;
     appliedFilters.innerHTML = "";
     filterDisplay.classList.remove("active");
     state.filters = new Map();
@@ -199,14 +235,14 @@ picker.addEventListener("click", e => {
 
  
   filterProducts(products, state.filters);
-  renderFilterTags(state.filters); 
+  drawFilterTags();
 
 
 });
 
 sortContainer.addEventListener("click", (event) => {
   event.stopPropagation();
-  toggleDropdown(sortContainer, sortIcon);
+  setSortMenu(!sortContainer.querySelector(".sort-content").classList.contains("show"));
 });
 
 filterSection.addEventListener("change", (event) => {
@@ -229,7 +265,7 @@ filterSection.addEventListener("change", (event) => {
   
   
   filterProducts(products, state.filters);
-  renderFilterTags(state.filters);
+  drawFilterTags();
   
   // console.log("active filters:",activeFilters)
 
@@ -268,14 +304,30 @@ colors.forEach(({ name, value, hex }) => {
   picker.appendChild(li);
 });
 
-const toggleDropdown = (container, icon) => {
-  container.querySelector(".sort-content").classList.toggle("show");
-  icon.classList.toggle("rotate-down");
-};
+function setSortMenu(open) {
+  sortContainer.querySelector(".sort-content").classList.toggle("show", open);
+  sortIcon.classList.toggle("rotate-down", open);
+  document.getElementById("sort-btn").setAttribute("aria-expanded", open);
+}
 
-// shows the load more button only while Firestore has more pages left for the active category
+// The shared tags show raw values ("over_150"), so use each checkbox's own label.
+function drawFilterTags() {
+  renderFilterTags(state.filters);
+  appliedFilters.querySelectorAll(".filter-button").forEach(tag => {
+    const input = [...filterSection.querySelectorAll(".check")].find(check => check.value === tag.dataset.filterTag);
+    if (input) tag.firstChild.data = `${input.labels[0].textContent} `;
+  });
+}
+
+// Shows the button while Firestore has more pages. Listings load newest first, so
+// for a single day only the oldest loaded one can still have listings to come.
+function canLoadMore() {
+  const dayComplete = selectedDay && selectedDay !== listedDay(products.at(-1).data());
+  return paging.hasMore && !dayComplete;
+}
+
 function updateLoadMoreVisibility() {
-  loadMoreBtn.style.display = paging.hasMore ? "" : "none";
+  loadMoreBtn.style.display = canLoadMore() ? "" : "none";
 }
 
 loadMoreBtn.addEventListener("click", async () => {
@@ -286,6 +338,7 @@ loadMoreBtn.addEventListener("click", async () => {
       ? await loadNewestProducts(paging)
       : await loadProducts("listingType", "release", paging);
     products.push(...next);
+    if (showingNewest) drawDayButtons();
     filterProducts(products, state.filters);
   } catch (error) {
     console.error("Error loading more products:", error);
@@ -302,11 +355,12 @@ sortOption.forEach((link) => {
     sortSelect.textContent = this.textContent;
     const sortSelection = sortSelect.textContent;
 
-    state.filters.set("sort", [sortSelection]);
+    // The first option is the order the page already has, so it needs no tag.
+    if (this === defaultSort) state.filters.delete("sort");
+    else state.filters.set("sort", [sortSelection]);
 
-    sortProducts(sortSelection);
-    
-    renderFilterTags(state.filters); 
+    filterProducts(products, state.filters);
+    drawFilterTags();
 
 
 
@@ -325,6 +379,7 @@ const filterProducts = (products, filters) => {
   const source = showingNewest ? products : calendarReleases(products, filters.get("type"));
   const filtered = source.filter(product => {
     const data = product.data();
+    if (selectedDay && listedDay(data) !== selectedDay) return false;
     for (const [key, values] of filters) {
       if (key === "sort" || key === "type") continue;
       if (!matchesFilter(data, key, values)) {
@@ -354,10 +409,6 @@ const sortProducts = (sortType) => {
     sortedProducts = sortedProducts.sort((a, b) => a.data().listingPrice - b.data().listingPrice);
   } else if (sortType === "Price: High-Low") {
     sortedProducts = sortedProducts.sort((a, b) => b.data().listingPrice - a.data().listingPrice);
-  } else if (sortType === "Newest") {
-    sortedProducts = sortedProducts.sort((a, b) => b.data().createdAt - a.data().createdAt);
-  } else if (sortType === "Featured") {
-    // TODO: Implement logic for featured
   }
   
   displayProducts(sortedProducts, releasesProductTemplate)
