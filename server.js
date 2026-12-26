@@ -13,7 +13,7 @@ const { getWalletCarrierCodes, getRatesForCarrier, createLabel, toV2LabelId, get
 const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate } = require('./services/shipstationTracking');
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
-const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues } = require('./services/adminStats');
+const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues, CAPTURED, itemValueCents } = require('./services/adminStats');
 const { getProfileReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
@@ -2003,7 +2003,7 @@ app.get("/api/sellers/:id/public-profile", async (req, res) => {
 // storefront data any shopper can see. Kept out of Firestore rules on purpose:
 // `orders` docs carry buyerId/buyerEmail/shippingAddress, and Security Rules can
 // only grant/deny a whole document, not individual fields. Routing through the
-// admin SDK here lets us hand back just { date, subtotal } per sale.
+// admin SDK here lets us hand back just { createdAt, price } per sale.
 app.get("/api/products/:id/sales-history", async (req, res) => {
   try {
     const listingSnap = await db.collection("listings").doc(req.params.id).get();
@@ -2025,10 +2025,14 @@ app.get("/api/products/:id/sales-history", async (req, res) => {
     const { startDate, endDate } = req.query;
     const hasRange = startDate && endDate;
 
+    // Market price: the item's normal price (no tax, fees or promo) on finished live sales,
+    // oldest first. Older orders lack originalPrice, so it's backed out of the total.
     const sales = snapshot.docs
       .map((doc) => doc.data())
+      .filter((data) => CAPTURED.has(data.fulfillmentStatus) && data.livemode !== false)
       .filter((data) => !hasRange || (data.createdAt >= Number(startDate) && data.createdAt <= Number(endDate)))
-      .map((data) => ({ createdAt: data.createdAt, subtotal: parseFloat(data.subtotal) }));
+      .map((data) => ({ createdAt: data.createdAt, price: Number(data.item?.originalPrice) || itemValueCents(data) / 100 }))
+      .sort((a, b) => a.createdAt - b.createdAt);
 
     return res.json(sales);
   } catch (err) {
@@ -4442,10 +4446,11 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
           shipping_cost: 0,
           shipping_from: item.shippingFrom,
           authentication_requested: String(authenticationRequested),
+          // Name, size and brand come from the listing: sales history matches on them.
           ...listingPaymentMetadata({
-            name: item.productName,
-            size: item.size,
-            brand: item.brand,
+            name: listing.productName,
+            size: listing.size,
+            brand: listing.brand,
             image: item.image
           }, pricing, 0)
         };
@@ -5982,14 +5987,15 @@ async function handlePaymentIntentSucceeded(paymentData){
       if (listingSnap.exists) {
         const listing = listingSnap.data();
         const totalSales = listing.totalSales || 0;
-        const currentAverage = listing.averageSalePrice || 0;
-        const newAverage = ((currentAverage * totalSales) + salePrice) / (totalSales + 1);
 
         await listingRef.update({
-          totalSales: totalSales + 1,
-          averageSalePrice: parseFloat(newAverage.toFixed(2)),
-          lastSalePrice: salePrice
+          totalSales: totalSales + 1
         });
+
+        // Lets market stats split new from used later. Copied here, not via Stripe metadata,
+        // which is near its 500-character limit. Best-effort, like salesCount below.
+        orderRef.update({ 'item.condition': listing.condition ?? null })
+          .catch((error) => console.error(`Failed to save condition on order ${orderRef.id}:`, error));
 
         // Denormalized on the seller's public profile (not a live orders
         // query) since orders has no public Firestore read rule -- see

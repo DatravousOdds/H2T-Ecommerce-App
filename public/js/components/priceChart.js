@@ -146,6 +146,6 @@ export async function fetchSalesPrices(startDate = null, endDate = null) {
 
     return {
         dates: sales.map(sale => new Date(sale.createdAt * 1000)),
-        prices: sales.map(sale => sale.subtotal),
+        prices: sales.map(sale => sale.price),
     };
 }

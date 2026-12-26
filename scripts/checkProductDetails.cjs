@@ -16,7 +16,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         page.setDefaultTimeout(12000);
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
-        let product, reads, salesRequests;
+        let product, reads, salesRequests, salesFixture;
         async function openProduct(data) {
             product = data;
             reads = salesRequests = 0;
@@ -51,7 +51,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
                     getPriceMomentum=()=>({}), revealImageWhenLoaded=(img,done)=>img.complete?done():img.onload=done;`);
             if (url.pathname.endsWith('/sales-history')) {
                 salesRequests++;
-                return new Promise(()=>{});
+                return salesFixture ? route.fulfill({json: salesFixture}) : new Promise(()=>{});
             }
             if (url.pathname.endsWith('/offer-summary')) return route.fulfill({json:{highest:0,lowest:0}});
             if (url.pathname.endsWith('/offers')) return route.fulfill({json:{offers:[]}});
@@ -141,6 +141,23 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         assert.equal(await page.locator('a[href="/terms#s8"]').count(), 1);
         assert.match(read('public/static/terms.html'), /id="s8"/);
         console.log('PASS reduced motion and Buyer Protection link');
+        const staleListingStats = {listingPrice: 100, averageSalePrice: 999, lastSalePrice: 999};
+        salesFixture = [10, 100, 110, 40, 130, 140].map((price, i) => ({createdAt: i + 1, price})).reverse();
+        await openProduct(staleListingStats);
+        await page.locator('#averageSalesPrice', {hasText: '$'}).waitFor();
+        assert.equal(await page.locator('#averageSalesPrice').textContent(), '$88.33');
+        assert.equal(await page.locator('#marketValue').textContent(), '$110.00', 'ValueAt is the middle of the last 5 sales');
+        assert.equal(await page.locator('#lastSalePrice').textContent(), '$140.00');
+        salesFixture = [{createdAt: 2, price: 140}, {createdAt: 1, price: 100}];
+        await openProduct(staleListingStats);
+        await page.locator('#marketValue', {hasText: '$'}).waitFor();
+        assert.equal(await page.locator('#marketValue').textContent(), '$120.00', 'two middle sales meet halfway');
+        salesFixture = [];
+        await openProduct(staleListingStats);
+        await page.locator('#averageSalesPrice', {hasText: '$0.00'}).waitFor();
+        assert.equal(await page.locator('#marketValue').textContent(), '$0.00');
+        assert.equal(await page.locator('#lastSalePrice').textContent(), '$0.00');
+        console.log('PASS sale stats come from the sales list, not numbers saved on the listing');
     } finally {
         await browser.close();
     }

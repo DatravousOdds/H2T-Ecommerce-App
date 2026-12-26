@@ -14,7 +14,7 @@ function slice(start, end) {
 const start = Date.parse("2027-01-01T08:00:00Z");
 let now = start, intent;
 const records = {
-  listings: { shoes: { userId: "seller", listingPrice: 250 } },
+  listings: { shoes: { userId: "seller", listingPrice: 250, productName: "Dunk Low", brand: "Nike", size: "10" } },
   userProfiles: { seller: {}, buyer: {} },
   sellerPromos: {}
 };
@@ -66,7 +66,7 @@ async function request(path, body, uid = "buyer") {
 
 (async () => {
   const { estimateTakeHome } = await import("../public/js/pages/sellerSummary.js");
-  const item = { listingId: "shoes", sellerId: "wrong", price: 1, sellerFee: 0 };
+  const item = { listingId: "shoes", sellerId: "wrong", price: 1, sellerFee: 0, productName: "Other shoe", brand: "Other", size: "13" };
   const tax = { paymentIntentId: "pi", listingId: "shoes", address: {}, firstName: "Test", lastName: "Buyer", phone: "4155550100" };
   async function check(expectedFee, waived, buyerFee = 17.50) {
     const promo = await request("/seller/promotion", {}, "seller");
@@ -79,6 +79,7 @@ async function request(path, body, uid = "buyer") {
     function verify(total) {
       const order = JSON.parse(intent.metadata.item);
       assert.equal(intent.metadata.seller_id, "seller");
+      assert.deepEqual([order.name, order.brand, order.size], ["Dunk Low", "Nike", "10"], "sale is recorded under the listing's product");
       assert.equal(intent.metadata.zero_fee_2027_waived_cents, String(waived));
       assert.equal(order.sellerFee, expectedFee);
       assert.equal(order.marketplaceFee, buyerFee);
