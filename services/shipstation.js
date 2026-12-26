@@ -1,4 +1,34 @@
+// Quote calls took 0.3-3.8s when measured; past 10s the seller is better off
+// seeing "Try again" than a spinner. Not used for createLabel: cutting off a
+// purchase ShipStation already made would lose a paid label.
+const V1_RATES_TIMEOUT_MS = 10000;
 
+// The carrier list rarely changes, but fetching it on every quote took 1.5-2s
+// of a ~5s quote and 1 of the 40 calls a minute ShipStation allows.
+const WALLET_CARRIERS_TTL_MS = 10 * 60 * 1000;
+let walletCarriers = { codes: null, fetchedAt: 0 };
+
+// Only the carriers paid from the ShipStation wallet: their rates are the
+// cheaper ones. Buying a label fails if the wallet runs out.
+async function getWalletCarrierCodes() {
+    if (walletCarriers.codes && Date.now() - walletCarriers.fetchedAt < WALLET_CARRIERS_TTL_MS) {
+        return walletCarriers.codes;
+    }
+
+    const request = await fetch('https://ssapi.shipstation.com/carriers', {
+    headers: {
+        'Authorization':`Basic ${Buffer.from(`${process.env.SHIPSTATION_KEY}:${process.env.SHIPSTATION_SECRET_KEY}`).toString('base64')}`
+    },
+    signal: AbortSignal.timeout(V1_RATES_TIMEOUT_MS)
+    })
+
+    // A rejected key comes back as plain text, so check before parsing it.
+    if (!request.ok) throw new Error(`ShipStation /carriers responded ${request.status}`);
+
+    const data = await request.json();
+    walletCarriers = { codes: data.filter(d => d.requiresFundedAccount).map(d => d.code), fetchedAt: Date.now() };
+    return walletCarriers.codes;
+}
 
 async function getRatesForCarrier(carrierCode, shipmentDetails) {
     
@@ -8,7 +38,8 @@ async function getRatesForCarrier(carrierCode, shipmentDetails) {
         'Content-Type': "application/json",
         'Authorization':`Basic ${Buffer.from(`${process.env.SHIPSTATION_KEY}:${process.env.SHIPSTATION_SECRET_KEY}`).toString('base64')}`
     },
-    body: JSON.stringify({ "carrierCode": carrierCode, ...shipmentDetails})
+    body: JSON.stringify({ "carrierCode": carrierCode, ...shipmentDetails}),
+    signal: AbortSignal.timeout(V1_RATES_TIMEOUT_MS)
     })
 
     if(!request.ok) {
@@ -114,4 +145,4 @@ async function updateWebhook(webhookId, { name, url, headers }) {
     });
 }
 
-module.exports = { getRatesForCarrier, createLabel, toV2LabelId, getLabelTracking, listWebhooks, createWebhook, updateWebhook }
+module.exports = { getWalletCarrierCodes, getRatesForCarrier, createLabel, toV2LabelId, getLabelTracking, listWebhooks, createWebhook, updateWebhook }
