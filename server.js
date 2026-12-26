@@ -20,6 +20,7 @@ const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
 const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
+const { isReleaseLive, NOT_RELEASED_MESSAGE } = require('./services/releaseDates');
 
 // Hexxo only lists clothing/accessories, so USPS's restricted-content rate
 // classes (media mail and its close relatives) are never legitimate for a
@@ -360,8 +361,9 @@ app.get("/shop/product.html", async (req, res) => {
     if (!listing.exists) return sendNotFound(res);
 
     // This read skips the Firestore rules, so a paused listing's details
-    // must not go into the page.
-    if (listing.get("status") !== "active") {
+    // must not go into the page. Nor should search engines list an item
+    // for sale before its drop.
+    if (listing.get("status") !== "active" || !isReleaseLive(listing.data())) {
       return res.set("X-Robots-Tag", "noindex").sendFile(templatePath);
     }
 
@@ -1457,8 +1459,7 @@ const shopPages = {};
 const listingData = (doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) });
 const shopCardData = (snapshot) => snapshot.docs
   .map(listingData)
-  // Same rule as isReleaseLive() in public/js/core/global.js.
-  .filter((listing) => listing.listingType !== "release" || listing.releaseDate?.toDate() <= new Date());
+  .filter((listing) => isReleaseLive(listing));
 
 async function loadShopPage(page, templatePath) {
   const active = db.collection("listings").where("status", "==", "active");
@@ -1878,9 +1879,9 @@ const productSitemap = { xml: null, expiresAt: 0, pending: null };
 async function loadProductSitemap() {
   const listings = await db.collection("listings")
     .where("status", "==", "active")
-    .select("createdAt", "lastUpdated")
+    .select("createdAt", "lastUpdated", "listingType", "releaseDate")
     .get();
-  return renderProductSitemap(listings.docs.map((doc) => ({
+  return renderProductSitemap(listings.docs.filter((doc) => isReleaseLive(doc.data())).map((doc) => ({
     id: doc.id,
     updatedAt: (doc.get("lastUpdated") || doc.get("createdAt"))?.toDate?.()
   })));
@@ -2093,6 +2094,7 @@ app.post("/api/products/:id/offer", verifyAuth, async (req, res) => {
     if (sellerId === req.token.uid) {
       return res.status(400).json({ success: false, message: "You can't make an offer on your own listing" });
     }
+    if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
 
     // One offer doc per (listing, buyer) pair, at a deterministic ID, rather
     // than a fresh auto-id per submission. That lets a resolved negotiation
@@ -4413,6 +4415,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       listing = (await db.collection("listings").doc(item.listingId).get()).data();
       if (!listing) return res.status(404).json({ error: "Listing not found" });
       if (listing.userId === req.token.uid) return res.status(400).json({ error: "Cannot buy your own listing" });
+      // The check that counts: every item payment starts here.
+      if (!isReleaseLive(listing)) return res.status(403).json({ error: NOT_RELEASED_MESSAGE });
       authenticationRequested = isAuthenticationEligible(listing);
       pricing = await computePromoPricing(listing, req.token.uid);
     }
@@ -4626,6 +4630,7 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
       if (listing.userId === req.token.uid) {
         return res.status(400).json({ success: false, message: "You can't purchase your own listing" });
       }
+      if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
 
       const { listingPrice, marketplaceFee, promoDiscountApplied } = await computePromoPricing(listing, req.token.uid);
 

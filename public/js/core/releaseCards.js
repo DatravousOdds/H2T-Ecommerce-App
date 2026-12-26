@@ -43,7 +43,7 @@ export const countdownParts = (ms) => {
 
 export const countdownDigits = (value) => [...value].map(digit => `<i><u>${digit}</u></i>`).join("");
 
-const longDate = (date) => pacific(date, { weekday: "long", month: "long", day: "numeric" });
+export const longDate = (date) => pacific(date, { weekday: "long", month: "long", day: "numeric" });
 
 // A drop can't be bought yet, so its card has a countdown where the price goes and no link.
 export const dropCard = (data, now = Date.now()) => {
