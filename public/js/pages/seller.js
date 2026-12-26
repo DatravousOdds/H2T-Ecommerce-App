@@ -4,6 +4,8 @@ import { collection, setDoc } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
+import { colors, CATEGORY_DEFAULTS, CATEGORY_FIELDS } from '../core/listingShape.js';
+import { getFileType, photoProblem, shrinkPhoto } from '../core/photoFiles.js';
 import { estimateTakeHome, initListingSummary } from './sellerSummary.js';
 
 // Maps this page's seller-listing categories onto the 5 categories
@@ -30,22 +32,6 @@ function resolveAngleCategory(rawCategoryValue) {
     return ANGLE_CATEGORY_BY_NORMALIZED_CATEGORY[normalized] || 'Apparel';
 }
 
-// Kept in sync with the color values men.js filters listings by.
-const colors = [
-    { name: "Black",  value: "black" },
-    { name: "White",  value: "white" },
-    { name: "Multi",  value: "multi" },
-    { name: "Blue",   value: "blue" },
-    { name: "Grey",   value: "grey" },
-    { name: "Red",    value: "red" },
-    { name: "Yellow", value: "yellow" },
-    { name: "Brown",  value: "brown" },
-    { name: "Pink",   value: "pink" },
-    { name: "Purple", value: "purple" },
-    { name: "Green",  value: "green" },
-    { name: "Orange", value: "orange" },
-];
-
 // Curated suggestions for the brand typeahead. Brand itself stays free text --
 // this is just a shortcut for common picks, not a restricted set of values.
 const BRAND_GROUPS = [
@@ -67,22 +53,6 @@ const MAX_VIDEO_SIZE = 50 * 1024 * 1024; // 50MB
 const MAX_VIDEO_DURATION = 30; // seconds
 // video/3gpp is what some Android camcorder apps record to.
 const ALLOWED_VIDEO_TYPES = ['video/mp4', 'video/quicktime', 'video/webm', 'video/3gpp'];
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-
-// Some Android pickers (Files app, cloud providers like Google Photos/Drive)
-// hand back a File with an empty .type, so fall back to the extension.
-const EXTENSION_TYPES = {
-    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
-    heic: 'image/heic', heif: 'image/heif',
-    mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
-    '3gp': 'video/3gpp', '3gpp': 'video/3gpp'
-};
-
-function getFileType(file) {
-    if (file.type) return file.type;
-    const ext = file.name.split('.').pop().toLowerCase();
-    return EXTENSION_TYPES[ext] || '';
-}
 
 const productTitle = document.getElementById('title');
 const listingTypeSection = document.getElementById('listingTypeSection');
@@ -208,18 +178,6 @@ const PLACEHOLDER_DESTINATION = {
     postal_code:     "64101",
     country_alpha2: "US"
 };
-const CATEGORY_DEFAULTS = {
-    'sneakers':    { length: 14, width: 10, height: 6,  weight: 2.5 },
-    't-shirts':    { length: 12, width: 9,  height: 2,  weight: 0.5 },
-    'hoodies':     { length: 14, width: 12, height: 4,  weight: 1.5 },
-    'pants':       { length: 14, width: 10, height: 3,  weight: 1.0 },
-    'jackets':     { length: 16, width: 14, height: 5,  weight: 2.0 },
-    'hats':        { length: 12, width: 10, height: 6,  weight: 0.5 },
-    'accessories': { length: 8,  width: 6,  height: 2,  weight: 0.25 },
-    'collectibles': { length: 6, width: 4,  height: 1,  weight: 0.2 },
-    'other':       { length: 12, width: 9,  height: 4,  weight: 1.0 },
-};
-
 // ShipStation's /shipments/getrates response has no delivery-time field at
 // all (just serviceName/serviceCode/shipmentCost/otherCost) -- these are each
 // carrier's own published transit-time range, keyed by serviceCode since
@@ -274,6 +232,9 @@ let listing = {
 // whether the seller actually changed the price (see price-drop logic there).
 let previousListingPrice = null;
 
+// The category an edited listing was loaded with, so changing it drops the old style code.
+let savedCategory = null;
+
 // Set by populateFormFromAuthRequest() when the auth intake category was
 // gendered (Sneakers/Shoes/Apparel) and so couldn't be auto-selected -- the
 // productCategory 'change' listener below applies it once the seller picks
@@ -287,6 +248,13 @@ let pendingAuthSize = null;
 // picked here, and nothing else in this file keeps them around that long.
 let selectedParcel = null;
 
+// The prepaid carrier, price and package last picked for this listing. Kept apart
+// from listing.shipping so a failed save as "Ship it yourself" doesn't lose it.
+let savedShipping = '';
+
+// Set by the Change button, so an edited prepaid listing asks for a carrier again.
+let changeShipping = false;
+
 // Listing docs (seller.js) only ever save brand/condition/size/description,
 // so those are the only auth intake fields worth mapping across. Auth
 // condition values (from authenticator/templates/*-form.html) don't line up
@@ -299,75 +267,6 @@ const CONDITION_FROM_AUTH = {
     'fair': 'fair',
     'worn': 'poor'
 };
-
-const kidsRange = Array.from({ length: 12 }, (_, i) => {
-    if (i < 7) {
-      return 10.5 + i * 0.5;
-    } 
-    return 1 + (i - 7) * 0.5;
-    
-});
-   
-const mensRange = Array.from({length:17 }, (_,i) => {
-    if (i > 12) {
-      return i;
-    }
-    return 6 + i * 0.5;
-})
-  
-const womenRange = Array.from({length: 17}, (_,i) => {
-    return 4 + i * 0.5;
-});
-
-const sneakersSizes = [...kidsRange, ...womenRange, ...mensRange]
-
-const CATEGORY_FIELDS = {
-    "women-sneakers": 
-    {
-        fields: createSneakerFields(womenRange)
-    },
-    "men-sneakers": 
-    {
-        fields: createSneakerFields(mensRange)
-    },
-    "kids-sneakers": 
-    {
-        fields: createSneakerFields(kidsRange)
-
-    },
-    "men-shoes": {
-        fields: createSneakerFields(mensRange)
-    },
-    "women-shoes": {
-        fields: createSneakerFields(womenRange)
-    },
-    "women-bags": {
-        fields: []
-    },
-    "apparel": {
-        fields: [{ type: "dropdown", name:"size", options: ["XXS","XS", "S","M","L","XL","XXL"] }]
-    },
-     
-    "hats": {
-        fields: [{ type: "dropdown", name:"size", options: ['XS','S','M','L','XL','XXL'] }]
-    },
-    "accessories": {
-        fields: [{ type: "dropdown", name:"size", options: ['OS','S/M','L/XL'] }]
-    },
-    "collectibles": {
-        sizeLabel: "Type",
-        fields: [{ type: "dropdown", name:"size", options: [
-            "Trading Cards", "Vinyl Figures", "Hype Merch", "Plushies",
-            "Enamel Pins", "Gaming Gear", "Comic Books", "Skate Decks"
-        ] }]
-    },
-    "other": {
-        fields: []
-    }
-        
-    
-    
-}
 
 
 
@@ -413,10 +312,11 @@ postBtn.addEventListener('click', async () => {
     }
 
     // Step 3: Handle prepaid shipping
-    if (shippingType === "prepaid") {
+    if (shippingType === "prepaid" && !keepsSavedShipping()) {
         showDimensionsModal();
         return;
     } else {
+        listing.shipping = shippingType === "prepaid" ? savedShipping : '';
         collectListingInfo();
         await uploadListing();
 
@@ -426,9 +326,20 @@ postBtn.addEventListener('click', async () => {
 draftBtn.addEventListener('click', async () => {
     if (!validationInformation()) return;
 
+    // With no carrier yet, a draft remembers which option was chosen. Posting overwrites it.
+    const shippingChoice = document.querySelector('input[name="shipping-method"]:checked').value;
+    listing.shipping = shippingChoice === 'prepaid' && savedShippingFits() ? savedShipping : shippingChoice;
     collectListingInfo('draft');
     await saveDraft();
 });
+
+document.getElementById('changeShippingBtn').addEventListener('click', () => {
+    changeShipping = true;
+    showKeptShipping();
+    // The button just hid itself
+    document.getElementById('prepaid').focus();
+});
+productCategory.addEventListener('change', showKeptShipping);
 
 carrierWrapper.addEventListener('click', (e) => {
     if (e.target.closest('.carrier-retry')) fetchShippingRates(selectedParcel);
@@ -448,6 +359,8 @@ shippingContainers.forEach(container => {
         // selected while the checked radio (what postBtn reads) disagrees.
         const radio = container.querySelector('input[type="radio"]');
         radio.checked = true;
+
+        removeError('shipping');
 
         // remove selected from all first
         shippingContainers.forEach(c => c.classList.remove('selected'));
@@ -532,7 +445,7 @@ imageGridContainer.addEventListener('drop', (e) => {
     const targetContainer = e.target.closest('.image-container');
     targetContainer?.classList.remove('drag-over');
 
-    if (!draggedBox || !targetContainer || targetContainer === videoContainer || targetContainer === draggedBox) {
+    if (!draggedBox || !targetContainer || targetContainer === videoContainer || targetContainer === draggedBox || targetContainer.getAttribute('aria-busy') === 'true') {
         draggedBox = null;
         return;
     }
@@ -563,6 +476,10 @@ productCategory.addEventListener("change", () => {
     pendingAuthSize = null;
 })
 
+// Pressing Back can restore the category without a change event, which would
+// leave out its sizes, style code and photo boxes.
+if (productCategory.value && !productSize.options.length) productCategory.dispatchEvent(new Event('change'));
+
 // Last, so a panel error can't stop List it or Save draft from being wired. After
 // this the panel repaints only on input/change/click and photo src changes.
 initListingSummary(readListingDraft, imageGridContainer, currentUser?.idToken);
@@ -573,12 +490,6 @@ initListingSummary(readListingDraft, imageGridContainer, currentUser?.idToken);
 
 
 
-function createSneakerFields(sizeRange) {
-    return [
-        { type: "dropdown", name: "size", options: [...sizeRange]},
-        { type: "text", name: "sku", options: []}
-    ]
-}
   
 function initFormListeners() {
     productTitle.addEventListener('input', () => {
@@ -664,6 +575,9 @@ function setCourierListeners() {
             // rate reservation id -- see selectedParcel.
             parcel: selectedParcel
         };
+        savedShipping = listing.shipping;
+        changeShipping = false;
+        showKeptShipping();
 
         collectListingInfo();
         await uploadListing();
@@ -813,11 +727,13 @@ async function loadListingForEdit(listingId) {
         listing.listingId = existing.id;
         listing.createdAt = existing.createdAt;
         listing.status = existing.status;
+        savedShipping = existing.shipping === 'own-shipping' ? '' : existing.shipping || '';
         if (existing.authenticated) {
             listing.authenticated = true;
             listing.authRequestId = existing.authRequestId;
         }
         previousListingPrice = existing.listingPrice ?? null;
+        savedCategory = existing.category;
 
         populateFormForEdit(existing);
     } catch (error) {
@@ -838,8 +754,10 @@ function populateFormForEdit(existing) {
     // Must run before this function's populateExistingImages() call below --
     // the angle grid has to exist before there's anywhere to put the
     // existing photos.
-    renderImageSlots(resolveAngleCategory(categoryValue));
+    renderImageSlots(resolveAngleCategory(categoryValue), existing.images?.length);
     if (existing.size) productSize.value = existing.size;
+    const styleCodeInput = document.getElementById('sku');
+    if (styleCodeInput) styleCodeInput.value = existing.styleCode || '';
 
     productBrand.value = existing.brand || '';
     productColor.value = existing.color || '';
@@ -949,7 +867,7 @@ function populateFormFromAuthRequest(authData) {
     // submitted under), and for Sneakers/Shoes/Apparel the seller category
     // dropdown above is deliberately left unset until the seller picks by
     // hand, so there'd be nothing for resolveAngleCategory to read yet.
-    if (authCategory) renderImageSlots(authCategory);
+    if (authCategory) renderImageSlots(authCategory, authData.images?.length);
 
     populateExistingImages(authData.images || []);
 }
@@ -960,15 +878,37 @@ function trySelectSize(size) {
 }
 
 function restoreShippingSelection(shipping) {
-    // Only the prepaid path stores a shipping object (courier info); the
-    // own-shipping path never writes `listing.shipping` at all currently,
-    // so that's the fallback guess for anything else.
-    const isPrepaid = Boolean(shipping && typeof shipping === 'object' && shipping.courier);
-    const radio = document.getElementById(isPrepaid ? 'prepaid' : 'yourShip');
-    if (!radio) return;
-
-    radio.checked = true;
+    // Only the prepaid path stores a shipping object; a posted own-shipping
+    // listing has ''. `courier` is what listings from before ShipStation have.
+    const isPrepaid = Boolean(shipping === 'prepaid' || shipping?.carrierCode || shipping?.courier);
+    // Older drafts didn't record the choice, so the seller has to pick again.
+    const unknown = listing.status === 'draft' && !shipping;
+    document.getElementById('prepaid').checked = isPrepaid;
+    document.getElementById('yourShip').checked = !isPrepaid && !unknown;
     syncSelectedShippingContainer();
+    showKeptShipping();
+}
+
+// Editing keeps the carrier and price the seller already picked. A different
+// kind of item needs a different package, so that asks again.
+function keepsSavedShipping() {
+    return isEditing && savedShippingFits();
+}
+
+function savedShippingFits() {
+    const { carrierCode, serviceCode, parcel } = savedShipping || {};
+    return Boolean(!changeShipping && carrierCode && serviceCode && parcel)
+        && parcel.category === (productCategory.value.trim().split('-')[1] || 'other');
+}
+
+function showKeptShipping() {
+    const note = document.getElementById('keptShipping');
+    const kept = keepsSavedShipping();
+    note.hidden = !(isEditing && savedShipping);
+    note.querySelector('button').hidden = !kept;
+    note.querySelector('span').textContent = kept
+        ? `Keeping ${savedShipping.service_name}, $${Number(savedShipping.estimateRate).toFixed(2)}.`
+        : "You'll pick a carrier when you press Update.";
 }
 
 // Applies the `.selected` highlight to whichever shipping box's radio is
@@ -976,10 +916,9 @@ function restoreShippingSelection(shipping) {
 // in agreement, both on initial page load and after restoreShippingSelection.
 function syncSelectedShippingContainer() {
     const checkedRadio = document.querySelector('input[name="shipping-method"]:checked');
-    if (!checkedRadio) return;
 
     shippingContainers.forEach(c => c.classList.remove('selected'));
-    checkedRadio.closest('.shipping-btn-container')?.classList.add('selected');
+    checkedRadio?.closest('.shipping-btn-container')?.classList.add('selected');
 }
 
 function populateExistingImages(images) {
@@ -1015,16 +954,19 @@ function populateExistingVideo(video) {
 
 function getCategoryFields(category) {
     if (!category) return;
-    const normalizedCategory = CATEGORY_FIELDS[category] ? category : category.split("-")[1];
-    renderSizeOptions(normalizedCategory);
-    
+    renderSizeOptions(categoryFieldsKey(category));
+}
 
-  
+// Some categories have their own entry ("men-sneakers"), the rest share one ("apparel").
+function categoryFieldsKey(category) {
+    return CATEGORY_FIELDS[category] ? category : category.split("-")[1];
 }
 
 function renderSizeOptions(category) {
     const fields = CATEGORY_FIELDS[category].fields;
     const sizeLabel = document.querySelector('label[for="size"]');
+    const styleCodeBox = document.getElementById('sku')?.closest('.input-container');
+    if (styleCodeBox) styleCodeBox.style.display = fields.some(field => field.name === 'sku') ? '' : 'none';
     if (fields.length === 0) {
         sizeInfo.style.display = "none";
 
@@ -1046,12 +988,9 @@ function renderSizeOptions(category) {
                 const productSku = document.getElementById("sku");
                 if (productSku) return;
                 const skuInput = ` 
-                    <div class="input-header">
-                        <label for="sku">SKU</label>
-                        <div class="char-counter" id="skuCounter">0/100</div>
-                    </div>
-                    <input type="text" id="${field.name}" class="input-width-full input-bordered" name="${field.name}" placeholder="Enter product sku" />
-                    <p class="errorText" id="error-sku"></p>
+                    <label for="sku">Style code <span class="optional-label">(optional)</span></label>
+                    <input type="text" id="${field.name}" class="input-width-full input-bordered" name="${field.name}" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Example: DD1391-100" aria-describedby="skuHint" />
+                    <p class="field-hint" id="skuHint">Find it on the size tag or the box label.</p>
                 `;
                 const inputContainer = document.createElement("div");
                 inputContainer.classList.add("input-container");
@@ -1208,11 +1147,14 @@ function resetForm() {
     productCondition.value = '';
     productColor.value = '';
     if (productSize) productSize.value = '';
+    const styleCodeInput = document.getElementById('sku');
+    if (styleCodeInput) styleCodeInput.value = '';
 
 
     const images = document.querySelectorAll('.image-preview');
     images.forEach(image => {
         image.src = '';
+        delete image.dataset.storagePath;
         image.style.display = 'none';
     });
 
@@ -1243,6 +1185,7 @@ function resetForm() {
         description: ''
     };
     previousListingPrice = null;
+    savedShipping = '';
 };
 
 
@@ -1253,7 +1196,7 @@ function validationInformation() {
 }
 
 function validateProductInfo() {
-    const productShipping = document.querySelector('input[type="radio"]:checked')?.value.trim();
+    const productShipping = document.querySelector('input[name="shipping-method"]:checked')?.value.trim();
     const title = productTitle.value.trim() !== '';
     const category = productCategory.value.trim() !== '';
     const description = productDescription.value.trim() !== '';
@@ -1322,6 +1265,11 @@ function validateProductInfo() {
 // renderImageSlots()'s subheader is what nudges the seller toward the
 // category's recommended angles for a smoother authentication later.
 function validateImages() {
+    if (photosLoading()) {
+        showImagesError(PHOTOS_LOADING);
+        return false;
+    }
+
     const images = document.querySelectorAll('.image-preview');
 
     const uploadedCount = [...images].filter(image => {
@@ -1381,7 +1329,7 @@ function readListingDraft() {
         prepaid: shippingRadio?.value === 'prepaid',
         done: {
             category: productCategory.value !== '',
-            photos: Boolean(coverImage),
+            photos: Boolean(coverImage) && !photosLoading(),
             // Size excluded because the validator excludes it.
             details: Boolean(title && brand && condition && productDescription.value.trim() && !releaseDateError()),
             // Stricter than the validator, which accepts "0".
@@ -1416,7 +1364,17 @@ function collectListingInfo(status = 'active') {
     listing.description = productDescription?.value.trim();
     listing.brand = productBrand?.value.trim();
     listing.condition = productCondition?.value.trim();
-    listing.size = productSize?.value.trim();
+    // Both boxes keep their value while hidden, so only save what this category shows.
+    const { fields } = CATEGORY_FIELDS[categoryFieldsKey(productCategory.value)];
+    listing.size = fields.length ? productSize.value.trim() : '';
+    const usesStyleCode = fields.some(field => field.name === 'sku');
+    const styleCode = usesStyleCode ? document.getElementById('sku').value.trim() : '';
+    delete listing.styleCode;
+    if (styleCode) {
+        listing.styleCode = styleCode;
+    } else if (isEditing && (usesStyleCode || category !== savedCategory)) {
+        listing.styleCode = '';
+    }
     listing.color = productColor?.value.trim() || null;
 
     // Release-type listings (admin-only, see listingTypeSection) get held off
@@ -1497,7 +1455,7 @@ function swapImageContainers(containerA, containerB) {
 function getEmptyImageContainers() {
     return [...document.querySelectorAll('.images-grid-container .image-container')]
         .filter(c => c !== videoContainer)
-        .filter(c => c.querySelector('.image-preview').style.display === 'none');
+        .filter(c => c.querySelector('.image-preview').style.display === 'none' && c.getAttribute('aria-busy') !== 'true');
 }
 
 function getTotalImageSlots() {
@@ -1524,18 +1482,32 @@ function imageSlotHTML(angle, index) {
 // selected listing category maps to (see resolveAngleCategory) -- required
 // angle count/labels vary a lot per category, same as the standalone
 // authentication-request flow's photo step. The static video slot is left
-// alone (category-independent, stays put as the grid's last child); only
-// the image-angle slots (or pre-category placeholders) ahead of it get
-// discarded and rebuilt. The existing click/drag listeners are delegated on
-// imageGridContainer itself (see below), so newly-inserted slots pick those
-// up automatically -- nothing else needs re-wiring after a rebuild.
-function renderImageSlots(angleCategory) {
+// alone (category-independent, stays put as the grid's last child); the
+// image-angle slots (or pre-category placeholders) ahead of it are rebuilt,
+// except that boxes with a photo are kept. A listing can hold more photos than
+// its category has angles, so extra "additional" slots are added to fit. The
+// existing click/drag listeners are delegated on imageGridContainer itself (see
+// below), so newly-inserted slots pick those up automatically -- nothing else
+// needs re-wiring after a rebuild.
+function renderImageSlots(angleCategory, photoCount = 0) {
     const angles = ANGLE_REQUIREMENTS[angleCategory];
     if (!angles || !videoContainer) return;
 
-    imageGridContainer.querySelectorAll('.image-container:not(.video-container), .photo-placeholder').forEach(el => el.remove());
+    const oldSlots = [...imageGridContainer.querySelectorAll('.image-container:not(.video-container), .photo-placeholder')];
+    const kept = oldSlots.filter(slot => slot.getAttribute('aria-busy') === 'true' || slot.querySelector('.image-preview')?.getAttribute('src'));
+    oldSlots.forEach(slot => slot.remove());
     removeImagesError();
-    videoContainer.insertAdjacentHTML('beforebegin', angles.map((angle, i) => imageSlotHTML(angle, i)).join(''));
+
+    const slotCount = Math.max(angles.length, photoCount, kept.length);
+    videoContainer.insertAdjacentHTML('beforebegin', Array.from({ length: slotCount }, (_, i) => imageSlotHTML(angles[i] ?? angles.at(-1), i)).join(''));
+
+    // The box itself is moved, not copied, so a photo still loading into it arrives.
+    const newSlots = imageGridContainer.querySelectorAll('.image-container:not(.video-container)');
+    kept.forEach((slot, i) => {
+        slot.dataset.angleId = newSlots[i].dataset.angleId;
+        for (const part of ['input', 'i', 'span']) slot.querySelector(part).replaceWith(newSlots[i].querySelector(part));
+        newSlots[i].replaceWith(slot);
+    });
 
     if (photosSubheader) {
         const requiredCount = getRequiredAngleCount(angleCategory);
@@ -1553,6 +1525,21 @@ function removeImagesError() {
     imageGridContainer.classList.remove('error');
 }
 
+const PHOTOS_LOADING = 'Your photos are still loading. Try again in a moment.';
+
+function photosLoading() {
+    return imageGridContainer.querySelector('[aria-busy="true"]') !== null;
+}
+
+function readAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+    });
+}
+
 function handleImageUpload(input) {
     if (!input) {
         console.log("File element not found!");
@@ -1566,7 +1553,6 @@ function handleImageUpload(input) {
     // the Android camera/gallery chooser without picking, since 'change'
     // never fired.
     input.onchange = (e) => {
-        const MAX_SIZE = 10 * 1024 * 1024;
         const files = [...e.target.files];
         input.value = '';
 
@@ -1583,18 +1569,9 @@ function handleImageUpload(input) {
 
         // accept="image/*" lets Android offer the camera, so the format
         // check lives here instead of in the accept attribute.
-        const invalidFile = files.find(f => !ALLOWED_IMAGE_TYPES.includes(getFileType(f)));
-        if (invalidFile) {
-            const type = getFileType(invalidFile);
-            showImagesError(type === 'image/heic' || type === 'image/heif'
-                ? `"${invalidFile.name}" is a HEIC photo. Please use JPG, PNG, or WebP (set your camera to "Most compatible").`
-                : `Invalid file type: ${type || 'unknown'} is not a valid type. Use JPG, PNG, or WebP.`);
-            return;
-        }
-
-        const oversizedFile = files.find(f => f.size >= MAX_SIZE);
-        if (oversizedFile) {
-            showImagesError(`"${oversizedFile.name}" is too large.`);
+        const problem = photoProblem(files);
+        if (problem) {
+            showImagesError(problem);
             return;
         }
 
@@ -1609,25 +1586,19 @@ function handleImageUpload(input) {
             // the actual Firebase upload later just reads preview.src back
             // out (see uploadString calls), so compressing at this point is
             // what makes the smaller file the one that ends up in Storage.
-            let uploadFile = file;
+            container.setAttribute('aria-busy', 'true');
             try {
-                uploadFile = await imageCompression(file, {
-                    maxSizeMB: 1,
-                    maxWidthOrHeight: 1920,
-                    useWebWorker: true
-                });
-            } catch (err) {
-                console.error(`Failed to compress "${file.name}", using original:`, err);
-            }
-
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                preview.src = e.target.result;
+                preview.src = await readAsDataURL(await shrinkPhoto(file));
                 preview.style.display = 'block';
                 removeBtn.style.display = 'block';
                 container.draggable = true;
+            } catch (err) {
+                console.error(`Failed to open "${file.name}":`, err);
+                showImagesError(`We couldn't open "${file.name}". Try again, or save it as a JPG first.`);
+            } finally {
+                container.removeAttribute('aria-busy');
+                if (!photosLoading() && imagesErrorText.textContent === PHOTOS_LOADING) removeImagesError();
             }
-            reader.readAsDataURL(uploadFile);
         });
     };
 }
@@ -1934,7 +1905,12 @@ async function saveDraft() {
 
         await saveListingToFirebase(listing);
         showDraftSavedModal();
-        resetForm();
+        if (isEditing || authRequestId) {
+            // Same as List another item: start the next one on a fresh page.
+            draftModal.addEventListener('close', () => window.location.assign(window.location.pathname), { once: true });
+        } else {
+            resetForm();
+        }
     } catch (e) {
         console.error("Error occurred when saving draft: ", e);
         alert("Something went wrong while saving your draft. Please try again.");

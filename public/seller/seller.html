@@ -275,7 +275,7 @@
                 </div>
                 <p role="alert" id="seller-contact-error" class="text-danger"></p>
             </div>
-            <div class="input-grid-wrapper">
+            <div class="input-grid-wrapper" id="shipping">
                 <div class="shipping-btn-container">
                     <div class="container-header">
                         <label for="prepaid">Hexxo prepaid label</label>
@@ -284,6 +284,10 @@
                     <span class="shipping-pill">Easiest</span>
                     <p class="shipping-note">We buy your label once it sells. Download it from your Selling dashboard, pack it, and drop it off.</p>
                     <p class="shipping-cost">Label cost comes out of your payout.</p>
+                    <p class="shipping-kept" id="keptShipping" hidden>
+                        <span role="status"></span>
+                        <button type="button" id="changeShippingBtn" aria-label="Change shipping carrier">Change</button>
+                    </p>
                 </div>
                 <div class="shipping-btn-container">
                     <div class="container-header">

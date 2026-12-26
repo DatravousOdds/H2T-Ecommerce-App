@@ -127,7 +127,7 @@ export function initListingSummary(readDraft, photoGrid, idToken) {
     // Covers what never reaches document: FileReader onload, the remove button's
     // stopPropagation, drag swap, and Save draft's async resetForm (it clears photo srcs).
     // render only changes classes here, so it can't loop.
-    new MutationObserver(refresh).observe(photoGrid, { subtree: true, childList: true, attributeFilter: ['src'] });
+    new MutationObserver(refresh).observe(photoGrid, { subtree: true, childList: true, attributeFilter: ['src', 'aria-busy'] });
 
     async function loadPromotion() {
         const status = document.getElementById('promoStatus');
