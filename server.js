@@ -1454,8 +1454,9 @@ const SHOP_PAGE_FILTERS = ["category", "brand", "maxPrice", "onSale", "sort"];
 const SHOP_PAGE_TTL_MS = 5 * 60 * 1000;
 const shopPages = {};
 
+const listingData = (doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) });
 const shopCardData = (snapshot) => snapshot.docs
-  .map((doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) }))
+  .map(listingData)
   // Same rule as isReleaseLive() in public/js/core/global.js.
   .filter((listing) => listing.listingType !== "release" || listing.releaseDate?.toDate() <= new Date());
 
@@ -1469,14 +1470,13 @@ async function loadShopPage(page, templatePath) {
     return renderBrands(template, snapshot.docs.map(doc => doc.get("brand")), published);
   }
   if (page === "releases") {
-    // Same first page as loadProducts("listingType", "release") in releases.js.
-    const [template, snapshot] = await Promise.all([
-      file, active.where("listingType", "==", "release").limit(48).get(),
+    // Same two reads as releases.js: the drops, and the first page of new arrivals.
+    const [template, releases, newest] = await Promise.all([
+      file,
+      active.where("listingType", "==", "release").limit(48).get(),
+      SHOP_PAGE_LISTINGS.shop(active).limit(48).get(),
     ]);
-    return renderReleases(template, snapshot.docs, async () => {
-      // Only read new arrivals when the calendar has no dated releases.
-      return shopCardData(await SHOP_PAGE_LISTINGS.shop(active).limit(48).get());
-    });
+    return renderReleases(template, releases.docs.map(listingData), shopCardData(newest), newest.size === 48);
   }
   const [template, snapshot] = await Promise.all([
     file,

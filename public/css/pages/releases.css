@@ -225,9 +225,68 @@ body {
   }
 }
 
-/* .filter-option's display would otherwise win over the attribute. */
-#typeFilter[hidden] {
-  display: none;
+.drop-count {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 6px;
+  padding: 10px 0 8px;
+  border-radius: 8px;
+  background: #070707;
+}
+
+.drop-count span {
+  color: #c4c4c4;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.drop-count span + span {
+  border-left: 1px solid #3a3a3a;
+}
+
+.drop-count b {
+  display: flex;
+  justify-content: center;
+  color: #fff;
+  font: 700 1.625rem/1.2 var(--primary-font);
+}
+
+.drop-count span:last-child b {
+  color: #ff5462;
+}
+
+/* Each digit sits in its own window so the old one can roll out of view. */
+.drop-count i {
+  position: relative;
+  display: block;
+  width: 0.64em;
+  height: 1.2em;
+  overflow: hidden;
+  font-style: normal;
+}
+
+.drop-count u {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  text-decoration: none;
+}
+
+.drop-out {
+  color: #d3182b;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+@media (max-width: 767.98px) {
+  .drop-count span {
+    font-size: 0.6875rem;
+  }
+
+  .drop-count b {
+    font-size: 1.25rem;
+  }
 }
 
 .calendar-guide {

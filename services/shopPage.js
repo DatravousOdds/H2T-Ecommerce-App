@@ -37,14 +37,14 @@ function productCard(listing, tag = "") {
           </div>`;
 }
 
-function renderShopPage(template, listings, cardTag = () => "") {
+function renderShopPage(template, listings, renderCard = listing => productCard(listing)) {
   if (!listings.length) return template;
 
   const count = `${listings.length} result${listings.length === 1 ? "" : "s"}`;
   // Replacements are functions because "$1" in a string one is a match reference.
   return template
-    .replace(/(<div class="product-grid" id="productsContainer">)[\s\S]*?(<\/div>)/, (_, open, close) => `${open}${listings.map(listing => productCard(listing, cardTag(listing))).join("")}\n        ${close}`)
+    .replace(/(<div class="product-grid" id="productsContainer">)[\s\S]*?(<\/div>)/, (_, open, close) => `${open}${listings.map(renderCard).join("")}\n        ${close}`)
     .replace(/(id="pageResults">)[^<]*/, (_, open) => `${open}${count}`);
 }
 
-module.exports = { renderShopPage };
+module.exports = { renderShopPage, productCard };

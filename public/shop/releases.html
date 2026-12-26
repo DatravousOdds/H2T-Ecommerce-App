@@ -92,27 +92,6 @@
         <summary><h2>Filter by</h2></summary>
         <div id="filter-section" class="filter-section">
 
-          <!-- releases.js shows this only when there are releases to sort by type -->
-          <div class="filter-option" id="typeFilter" style="border: 2px solid transparent" hidden>
-            <div class="expand-details filter">
-              <button type="button" class="filter-btn">Type</button>
-              <i class="fa-solid fa-plus"></i>
-            </div>
-
-            <div class="filter-container" id="releases-filter" data-filter-type="type">
-              <div>
-                <input name="type" type="checkbox" class="check" id="upcomingReleases" value="upcoming-releases" />
-                <label for="upcomingReleases">Upcoming Releases</label>
-              </div>
-
-              <div>
-                <input name="type" type="checkbox" class="check" id="pastReleases" value="past-releases" />
-                <label for="pastReleases">Past Releases</label>
-              </div>
-            </div>
-            <hr style="width: 100%; text-align: left; margin-left: 0" />
-          </div>
-
           <div class="filter-option" style="border: 2px solid transparent">
             <div class="expand-details filter">
               <button type="button" class="filter-btn">Category</button>
@@ -244,7 +223,6 @@
 
       <!-- Main content: results/sort + product grid stack independently of the filter sidebar -->
       <div class="main-content">
-      <!-- Filled only when the page shows the newest listings -->
       <div class="day-strip">
         <button type="button" class="day-arrow" id="dayPrev" aria-label="Show newer days" hidden><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
         <div class="day-buttons" role="group" aria-label="Show one day" id="dayButtons" hidden></div>
@@ -299,9 +277,9 @@
 
     <details class="calendar-guide">
       <summary><h2>How the release calendar works</h2></summary>
-      <p>Upcoming drops appear in date order, starting with the next release.
-        Between drops, you’ll see past releases, or the newest listings when there are none.
-        Once a drop goes live, look for available items in
+      <p>Upcoming drops come first, starting with the next one, and go live at midnight Pacific time.
+        After them are the newest listings, tagged with the day they landed.
+        Once a drop is live, open it here or find it in
         <a class="link-dark text-decoration-underline" href="/shop/">the marketplace</a>
         or <a class="link-dark text-decoration-underline" href="/brands">browse by brand</a>.</p>
     </details>
