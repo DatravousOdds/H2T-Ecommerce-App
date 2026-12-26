@@ -721,7 +721,7 @@ function populateFormForEdit(existing) {
     // Must run before this function's populateExistingImages() call below --
     // the angle grid has to exist before there's anywhere to put the
     // existing photos.
-    renderImageSlots(resolveAngleCategory(categoryValue));
+    renderImageSlots(resolveAngleCategory(categoryValue), existing.images?.length);
     if (existing.size) productSize.value = existing.size;
 
     productBrand.value = existing.brand || '';
@@ -832,7 +832,7 @@ function populateFormFromAuthRequest(authData) {
     // submitted under), and for Sneakers/Shoes/Apparel the seller category
     // dropdown above is deliberately left unset until the seller picks by
     // hand, so there'd be nothing for resolveAngleCategory to read yet.
-    if (authCategory) renderImageSlots(authCategory);
+    if (authCategory) renderImageSlots(authCategory, authData.images?.length);
 
     populateExistingImages(authData.images || []);
 }
@@ -1096,6 +1096,7 @@ function resetForm() {
     const images = document.querySelectorAll('.image-preview');
     images.forEach(image => {
         image.src = '';
+        delete image.dataset.storagePath;
         image.style.display = 'none';
     });
 
@@ -1412,18 +1413,32 @@ function imageSlotHTML(angle, index) {
 // selected listing category maps to (see resolveAngleCategory) -- required
 // angle count/labels vary a lot per category, same as the standalone
 // authentication-request flow's photo step. The static video slot is left
-// alone (category-independent, stays put as the grid's last child); only
-// the image-angle slots (or pre-category placeholders) ahead of it get
-// discarded and rebuilt. The existing click/drag listeners are delegated on
-// imageGridContainer itself (see below), so newly-inserted slots pick those
-// up automatically -- nothing else needs re-wiring after a rebuild.
-function renderImageSlots(angleCategory) {
+// alone (category-independent, stays put as the grid's last child); the
+// image-angle slots (or pre-category placeholders) ahead of it are rebuilt,
+// except that boxes with a photo are kept. A listing can hold more photos than
+// its category has angles, so extra "additional" slots are added to fit. The
+// existing click/drag listeners are delegated on imageGridContainer itself (see
+// below), so newly-inserted slots pick those up automatically -- nothing else
+// needs re-wiring after a rebuild.
+function renderImageSlots(angleCategory, photoCount = 0) {
     const angles = ANGLE_REQUIREMENTS[angleCategory];
     if (!angles || !videoContainer) return;
 
-    imageGridContainer.querySelectorAll('.image-container:not(.video-container), .photo-placeholder').forEach(el => el.remove());
+    const oldSlots = [...imageGridContainer.querySelectorAll('.image-container:not(.video-container), .photo-placeholder')];
+    const kept = oldSlots.filter(slot => slot.getAttribute('aria-busy') === 'true' || slot.querySelector('.image-preview')?.getAttribute('src'));
+    oldSlots.forEach(slot => slot.remove());
     removeImagesError();
-    videoContainer.insertAdjacentHTML('beforebegin', angles.map((angle, i) => imageSlotHTML(angle, i)).join(''));
+
+    const slotCount = Math.max(angles.length, photoCount, kept.length);
+    videoContainer.insertAdjacentHTML('beforebegin', Array.from({ length: slotCount }, (_, i) => imageSlotHTML(angles[i] ?? angles.at(-1), i)).join(''));
+
+    // The box itself is moved, not copied, so a photo still loading into it arrives.
+    const newSlots = imageGridContainer.querySelectorAll('.image-container:not(.video-container)');
+    kept.forEach((slot, i) => {
+        slot.dataset.angleId = newSlots[i].dataset.angleId;
+        for (const part of ['input', 'i', 'span']) slot.querySelector(part).replaceWith(newSlots[i].querySelector(part));
+        newSlots[i].replaceWith(slot);
+    });
 
     if (photosSubheader) {
         const requiredCount = getRequiredAngleCount(angleCategory);

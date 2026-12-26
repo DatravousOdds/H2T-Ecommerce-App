@@ -322,6 +322,79 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         assert.deepEqual(converterRequests, ['', '?retry=1', '?retry=2']);
         console.log('PASS a photo that fails, or a converter that stalls, never blocks the form');
 
+        // Apparel has 6 boxes, sneakers 9, bags 7
+        const eight = Array.from({ length: 8 }, (_, index) => ({ url: `https://photos.test/old${index}.jpg`, path: `old${index}.jpg`, isPrimary: index === 0, index }));
+        const savedPaths = async () => {
+            await page.waitForFunction(() => window.saved.length > 0);
+            return page.evaluate(() => window.saved[0].data.images.map(image => image.path));
+        };
+        const boxLabels = () => box.locator('span').allTextContents();
+        for (const button of ['#postBtn', '#draftBtn']) {
+            await open('?listingId=old2', { userId: 'seller1', productName: 'Tee', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category: 'apparel', categoryMeta: 'men', size: 'M', images: eight, shipping: '' });
+            await page.waitForFunction(() => document.getElementById('title').value === 'Tee');
+            assert.equal(await box.count(), 8);
+            if (button === '#draftBtn') for (const category of ['women-bags', 'men-sneakers', 'men-apparel']) await page.selectOption('#category', category);
+            await page.click(button);
+            assert.deepEqual(await savedPaths(), eight.map(image => image.path), button);
+        }
+
+        // Swapping a photo for a new one uploads the new one
+        const newPath = /^listings\/seller1\/\w+\/image_\d_\d+\.jpg$/;
+        await open('?listingId=old2', { userId: 'seller1', productName: 'Tee', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category: 'apparel', categoryMeta: 'men', size: 'M', images: eight, shipping: '' });
+        await page.waitForFunction(() => document.getElementById('title').value === 'Tee');
+        await box.nth(7).locator('.remove-image-btn').click();
+        await pickPhotos([['new.jpg', 'image/jpeg', 3]]);
+        await added.first().waitFor();
+        await page.click('#postBtn');
+        const swapped = await savedPaths();
+        assert.deepEqual(swapped.slice(0, 7), eight.slice(0, 7).map(image => image.path));
+        assert.match(swapped[7], newPath);
+
+        // Sellers of an authenticated item pick the category after their photos load
+        await open('?authRequestId=auth1', { userId: 'seller1', status: 'approved', productDetails: { category: 'Apparel', details: { Brand: 'Nike' } }, images: eight });
+        await page.waitForFunction(() => document.querySelector('.image-preview[src^="https://photos.test/"]'));
+        await page.selectOption('#category', 'men-apparel');
+        assert.deepEqual(await box.locator('.image-preview[src^="https:"]').evaluateAll(images => images.map(image => image.dataset.storagePath)), eight.map(image => image.path));
+        await page.fill('#title', 'Tee');
+        await page.selectOption('#condition', 'like new');
+        await page.fill('#description', 'Worn.');
+        await page.fill('#price', '40');
+        await page.click('#draftBtn');
+        assert.equal((await savedPaths()).length, 8);
+
+        // The emptied form forgets them, so the next item's photo is uploaded too
+        await page.waitForFunction(() => document.getElementById('title').value === '');
+        await page.evaluate(() => { document.getElementById('draftModal').close(); window.saved.length = 0; });
+        await pickPhotos([['next.jpg', 'image/jpeg', 3]]);
+        await added.first().waitFor();
+        await page.selectOption('#category', 'men-sneakers');
+        await page.fill('#title', 'Next');
+        await page.fill('#brand', 'Nike');
+        await page.selectOption('#condition', 'like new');
+        await page.fill('#description', 'Worn.');
+        await page.fill('#price', '40');
+        await page.locator('#yourShip').check();
+        await page.click('#draftBtn');
+        const [nextPath, ...others] = await savedPaths();
+        assert.match(nextPath, newPath);
+        assert.deepEqual(others, []);
+
+        await open();
+        await page.selectOption('#category', 'men-apparel');
+        const apparelLabels = await boxLabels();
+        await page.selectOption('#category', 'men-sneakers');
+        await page.evaluate(() => { window.imageCompression = file => new Promise(resolve => { window.finishPhoto = () => resolve(file); }); });
+        await pickPhotos([['slow.jpg', 'image/jpeg', 3]]);
+        await loading.waitFor();
+        await page.selectOption('#category', 'men-apparel');
+        assert.deepEqual(await boxLabels(), apparelLabels, 'boxes ask for the new category, with none left over');
+        await page.evaluate(() => window.finishPhoto());
+        await added.first().waitFor();
+        assert.equal(await loading.count(), 0);
+        await box.nth(0).locator('.remove-image-btn').click();
+        assert.equal(await added.count(), 0);
+        console.log('PASS editing or changing the category keeps every photo');
+
         await open();
         await page.selectOption('#category', 'men-sneakers');
         for (const [name, message] of [
