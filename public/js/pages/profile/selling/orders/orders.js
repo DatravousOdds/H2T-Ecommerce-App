@@ -17,6 +17,7 @@ import {
 } from "../../../../api/firebase-client.js";
 import { escapeHtml } from "../../../../core/escapeHtml.js";
 import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
+import { renderAnalytics, showAnalyticsUnavailable } from "../salesReport/salesReport.js";
 
 // Populated by refreshOrders -- the click-delegation handler
 // in wireOrderActions() looks orders up here by docId rather than
@@ -172,54 +173,15 @@ function renderOrders(orders) {
  * created at checkout submit instead of only after payment succeeds.
  */
 
-function updateOrderTotals(orders, prefix = "") {
+function updateOrderTotals(orders) {
   // The Orders tab counts every order it lists, but only paid ones are revenue.
   const paid = orders.filter(isPaidOrder);
   const totalRevenue = paid.reduce((sum, o) => sum + salePrice(o), 0);
   const averageOrderValue = paid.length ? totalRevenue / paid.length : 0;
 
-  setStat(prefix + "total-orders", orders.length.toLocaleString());
-  setStat(prefix + "total-revenue", `$${totalRevenue.toFixed(2)}`);
-  setStat(prefix + "average-order-value", `$${averageOrderValue.toFixed(2)}`);
-}
-
-function analyticsOrders() {
-  const range = document.getElementById("analytics-time-filter")?.value || "all";
-  return currentOrders.filter((order) => isPaidOrder(order) && isWithinRange(order, range));
-}
-
-function renderAnalytics() {
-  const orders = analyticsOrders();
-  updateOrderTotals(orders, "analytics-");
-  const customers = new Set(orders.map((order) => order.buyerId).filter(Boolean));
-  setStat("analytics-active-customers", customers.size.toLocaleString());
-}
-
-function exportToCsv(orders) {
-  const headers = ["Order ID", "Date", "Buyer Email", "Item", "Brand", "Sale Price", "Status"];
-  const rows = orders.map((o) => [
-    o.id || "",
-    toDate(o.createdAt).toLocaleDateString("en-US"),
-    o.buyerEmail || "",
-    o.item?.name || "",
-    o.item?.brand || "",
-    salePrice(o).toFixed(2),
-    o.status || "",
-  ]);
-
-  const csvContent = [headers, ...rows]
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
-    .join("\n");
-
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `orders-export-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setStat("total-orders", orders.length.toLocaleString());
+  setStat("total-revenue", `$${totalRevenue.toFixed(2)}`);
+  setStat("average-order-value", `$${averageOrderValue.toFixed(2)}`);
 }
 
 function setStat(articleId, value) {
@@ -250,17 +212,6 @@ function applyFiltersAndRender(allOrders, range, searchTerm) {
 }
 
 function wireControls() {
-  const timeFilter = document.getElementById("analytics-time-filter");
-  const exportBtn = document.getElementById("analytics-export-btn");
-  if (timeFilter) {
-    timeFilter.disabled = false;
-    timeFilter.addEventListener("change", renderAnalytics);
-  }
-  if (exportBtn) {
-    exportBtn.disabled = false;
-    exportBtn.addEventListener("click", () => exportToCsv(analyticsOrders()));
-  }
-
   const rangeSelect = document.getElementById("orders-filter");
   const filterBtn = document.getElementById("orders-filter-btn");
   const searchInput = document.querySelector("#orders-filters .search-bar input");
@@ -284,7 +235,7 @@ function wireControls() {
 // duplicate listeners each time.
 async function refreshOrders(userId) {
   currentOrders = await fetchSellerOrders(userId);
-  renderAnalytics();
+  renderAnalytics(currentOrders);
   rerenderCurrentOrders();
 }
 
@@ -634,9 +585,7 @@ async function loadSellerOrders() {
     }
     const tbody = document.querySelector(".order-table tbody");
     if (tbody) tbody.innerHTML = '<tr><td colspan="8">Unable to load orders. Please reload the page.</td></tr>';
-    document.querySelectorAll("#analytics .metrics-grid .stat-value").forEach((el) => {
-      el.textContent = "Unavailable";
-    });
+    showAnalyticsUnavailable();
   }
 }
 
