@@ -108,6 +108,14 @@ export const emptyReleases = `
     <a href="/shop/?sort=newest" class="no-results-cta">Shop new arrivals</a>
   </div>`;
 
+// Shown when the listings couldn't be read and the server sent none either.
+export const releasesUnavailable = `
+  <div class="chart-empty-state no-results-invite">
+    <h3>We couldn’t load the calendar</h3>
+    <p>Check your connection and try again.</p>
+    <a href="/releases" class="no-results-cta">Try again</a>
+  </div>`;
+
 // Filters only look through what has loaded, so say so when there is more.
 export const noMatchingReleases = (hasMore) => `
   <div class="chart-empty-state no-results-invite">

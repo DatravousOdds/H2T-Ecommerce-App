@@ -752,6 +752,8 @@ async function loadNewestProducts(state) {
   const querySnapshot = await getDocs(q);
 
   if (querySnapshot.empty) {
+    // Offline, Firestore answers from its empty cache. That isn't the end of the list.
+    if (state.lastVisible && querySnapshot.metadata.fromCache) throw new Error("Couldn't reach the database");
     state.hasMore = false;
     return [];
   }

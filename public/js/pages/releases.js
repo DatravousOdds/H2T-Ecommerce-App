@@ -4,7 +4,7 @@ import { loadProducts, loadNewestProducts, displayProducts as displayListings, m
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
 import { startDropCountdowns } from '../components/dropCountdown.js';
-import { arrangeCalendar, isUpcoming, dropCard, emptyReleases, noMatchingReleases, calendarNote, cardDay, dateTag, dayButtons } from '../core/releaseCards.js';
+import { arrangeCalendar, isUpcoming, dropCard, emptyReleases, releasesUnavailable, noMatchingReleases, calendarNote, cardDay, dateTag, dayButtons } from '../core/releaseCards.js';
 
 initCartDrawer();
 
@@ -89,6 +89,11 @@ dayButtonsContainer.addEventListener("scroll", syncDayArrows, { passive: true })
 window.addEventListener("resize", syncDayArrows);
 
 const displayProducts = (products) => {
+  if (!releases.length && !newest.length) {
+    productsContainer.innerHTML = releasesUnavailable;
+    document.getElementById("pageResults").textContent = "";
+    return;
+  }
   if (products.length === 0) {
     // Reuses .chart-empty-state so this matches the price-history empty state on product.html.
     const filtering = [...state.filters.keys()].some(key => key !== "sort");
@@ -133,12 +138,21 @@ if (!productsContainer.childElementCount) renderReleaseSkeletons();
 const [releases, newest] = await Promise.all([
   loadProducts("listingType", "release"),
   loadNewestProducts(paging),
-]);
+]).catch(error => {
+  console.error("Error loading releases:", error);
+  return [[], []];
+});
 let products = [];
 let filteredProducts = [];
 
 // Puts drops and listings in order for the current time, then redraws the page.
 function refreshCalendar() {
+  // Nothing loaded means the database couldn't be reached (offline it returns empty
+  // lists), so keep what the server already put on the page.
+  if (!releases.length && !newest.length && !productsContainer.querySelector(".skeleton-item")) {
+    updateLoadMoreVisibility();
+    return;
+  }
   products = arrangeCalendar(releases, newest, paging.hasMore);
   if (products.length) {
     document.getElementById("releaseNote").textContent = calendarNote(products[0].data());
@@ -308,8 +322,8 @@ function drawFilterTags() {
 // Shows the button while Firestore has more pages. Listings load newest first, so
 // for a single day only the oldest loaded one can still have listings to come.
 function canLoadMore() {
-  const dayComplete = selectedDay && selectedDay !== cardDay(products.at(-1).data());
-  return paging.hasMore && !dayComplete;
+  if (!paging.hasMore) return false;
+  return !selectedDay || selectedDay === cardDay(products.at(-1).data());
 }
 
 function updateLoadMoreVisibility() {
@@ -371,7 +385,6 @@ const filterProducts = (products, filters) => {
   });
   filteredProducts = filtered;
 
-  console.log(filters)
   if (filters.has("sort")) {
     sortProducts(filters.get("sort")[0]);
     return;
@@ -383,8 +396,6 @@ const sortProducts = (sortType) => {
   if (!sortType) return;
 
   let sortedProducts = [...filteredProducts];
-
-  console.log("Sorted Products:",sortedProducts)
 
   if (sortType === "Price: Low-High") {
     sortedProducts = sortedProducts.sort((a, b) => a.data().listingPrice - b.data().listingPrice);

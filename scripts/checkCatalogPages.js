@@ -54,6 +54,16 @@ const listed = (iso, id = iso) => ({ id, createdAt: at(iso) });
   assert.deepEqual(ids([], [], false), []);
   assert.deepEqual(ids([{ id: "undated", listingType: "release" }], newest.slice(0, 1), false), ["a"]);
 
+  // Load More with no connection must fail so it can be retried, not end the list.
+  const source = fs.readFileSync(path.join(__dirname, "../public/js/core/global.js"), "utf8").match(/async function loadNewestProducts[\s\S]*?\n}/)[0];
+  const load = (fromCache, state) => new Function("collection", "query", "where", "orderBy", "startAfter", "limit", "db", "getDocs", `return ${source}`)(
+    ...Array(6).fill(() => ({})), {}, async () => ({ empty: true, docs: [], metadata: { fromCache } }))(state);
+  const paging = { lastVisible: {}, hasMore: true };
+  await assert.rejects(load(true, paging));
+  assert.equal(paging.hasMore, true);
+  assert.deepEqual(await load(false, paging), []);
+  assert.equal(paging.hasMore, false);
+
   assert.deepEqual(countdownParts(((13 * 24 + 17) * 60 + 35) * 60000 + 44001), ["13", "17", "35", "45"]);
   assert.deepEqual(countdownParts(120 * 86400000), ["120", "00", "00", "00"]);
   assert.deepEqual(countdownParts(-5), ["00", "00", "00", "00"]);

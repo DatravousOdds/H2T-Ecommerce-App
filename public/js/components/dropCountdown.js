@@ -20,6 +20,8 @@ function roll(cell, digit) {
     .onfinish = () => old.remove();
 }
 
+let redraw;
+
 function update(countdown, onDrop) {
   const left = Number(countdown.dataset.dropAt) - Date.now();
   const units = countdown.querySelectorAll("b");
@@ -36,11 +38,13 @@ function update(countdown, onDrop) {
     countdown.parentElement.querySelector(".drop-label").hidden = true;
     countdown.outerHTML = '<p class="drop-out">Out now</p>';
   }, 800);
-  setTimeout(onDrop, 3000);
+  // Drops land together at midnight, so they share one redraw.
+  clearTimeout(redraw);
+  redraw = setTimeout(onDrop, 3000);
 }
 
 // Keeps every countdown on the page running, including cards drawn later.
-// `onDrop` runs shortly after one reaches zero.
+// `onDrop` runs once shortly after one or more reach zero.
 export function startDropCountdowns(onDrop) {
   const tick = () => {
     document.querySelectorAll(".drop-count").forEach(countdown => update(countdown, onDrop));
