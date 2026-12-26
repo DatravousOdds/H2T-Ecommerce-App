@@ -78,6 +78,16 @@ async function call(url, req) {
   return res;
 }
 
+// The listing form's date rule: a new date must be after today, but a drop that is out keeps its own.
+const dateRule = fs.readFileSync(path.join(__dirname, "../public/js/pages/seller.js"), "utf8").match(/function releaseDateError\(\) \{[\s\S]*?\n\}/)[0];
+const releaseDateError = (value, saved = "") => new Function("currentUser", "productListingType", "productReleaseDate", "previousReleaseDay", "pacificDay",
+  `${dateRule}; return releaseDateError();`)({ isAdmin: true }, { value: "release" }, { value }, saved, () => "2026-12-26");
+assert.equal(releaseDateError(""), "Please pick a release date");
+assert.equal(releaseDateError("2026-12-26"), "Release date must be in the future");
+assert.equal(releaseDateError("2026-12-27"), "");
+assert.equal(releaseDateError("2026-12-01", "2026-12-01"), "");
+assert.equal(releaseDateError("2026-12-02", "2026-12-01"), "Release date must be in the future");
+
 (async () => {
   for (const [id, allowed] of [["upcoming", false], ["out", true], ["normal", true]]) {
     const code = allowed ? 200 : 403;

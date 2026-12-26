@@ -732,8 +732,8 @@ const loadProducts = async (field,categoryMeta, state = { lastVisible: null, fil
 
   // Release-type listings (admin-only "drop calendar" items, see seller.js)
   // stay off normal category browsing until their releaseDate arrives -- the
-  // releases page itself queries listingType directly and wants the opposite
-  // (only upcoming ones), so it's exempted here and does its own filtering.
+  // releases page itself queries listingType directly and shows
+  // upcoming ones too, so it's exempted here and does its own filtering.
   if (field === "listingType") return menProducts;
 
   return menProducts.filter((docSnap) => isReleaseLive(docSnap.data()));
@@ -741,7 +741,7 @@ const loadProducts = async (field,categoryMeta, state = { lastVisible: null, fil
 };
 
 // Newest listings first, for the shop's "Just Dropped" view and the release
-// calendar between drops. loadProducts() only filters, so sorting by createdAt
+// calendar. loadProducts() only filters, so sorting by createdAt
 // needs its own query.
 async function loadNewestProducts(state) {
   const productsCollection = collection(db, "listings");

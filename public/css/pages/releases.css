@@ -90,11 +90,11 @@ body {
   right: 0;
 }
 
-/* Touch screens swipe instead. */
 .day-arrow[hidden] {
   display: none;
 }
 
+/* Touch screens swipe instead. */
 @media (hover: none) {
   .day-arrow {
     display: none;

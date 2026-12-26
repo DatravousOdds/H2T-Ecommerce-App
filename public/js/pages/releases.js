@@ -1,6 +1,6 @@
 
 import { checkUserStatus } from '../auth/auth.js';
-import { loadProducts, loadNewestProducts, displayProducts as displayListings, matchesPriceBuckets, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags } from '../core/global.js';
+import { loadProducts, loadNewestProducts, displayProducts as displayListings, matchesPriceBuckets, updateResultsCount, deleteMapEntry, colors, resetFilterUI, renderFilterTags, renderProductSkeletons } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
 import { startDropCountdowns } from '../components/dropCountdown.js';
@@ -115,26 +115,9 @@ const displayProducts = (products) => {
   updateResultsCount(products.length);
 }
 
-// Mirrors dropCard's shape (image + single name line, no
-// price row) -- this page's card is shorter than the shared .pro card in
-// global.js, so it gets its own skeleton instead of renderProductSkeletons.
-const renderReleaseSkeletons = (count = 12) => {
-  const productsContainer = document.getElementById("productsContainer");
-  productsContainer.innerHTML = Array.from({ length: count }, () => `
-    <div class="pro pro-upcoming skeleton-item">
-      <div class="product-image">
-        <div class="skeleton skeleton-image"></div>
-      </div>
-      <div class="des">
-        <p class="product-name"><span class="skeleton skeleton-line medium"></span></p>
-      </div>
-    </div>
-  `).join("");
-};
-
 // shortcut: reads up to 48 drops, upcoming and past; page through them if there are ever more.
 const paging = { lastVisible: null, filters: new Map() };
-if (!productsContainer.childElementCount) renderReleaseSkeletons();
+if (!productsContainer.childElementCount) renderProductSkeletons("productsContainer");
 const [releases, newest] = await Promise.all([
   loadProducts("listingType", "release"),
   loadNewestProducts(paging),
