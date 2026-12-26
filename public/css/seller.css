@@ -557,6 +557,25 @@ textarea {
 
 
 
+.shipping-kept {
+    margin: 4px 0 0;
+    font-size: 0.8rem;
+    color: #1a1a1a;
+}
+
+.shipping-kept button {
+    width: auto;
+    margin: 0;
+    padding: 8px 6px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 .shipping-btn-container.selected {
     border: 2px solid #dc2626;
     background-color: #f5c2c229;

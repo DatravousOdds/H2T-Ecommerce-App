@@ -47,7 +47,7 @@ const FIREBASE = `
     export const uploadString = async path => ({ ref: path });
     export const getDownloadURL = async path => 'https://photos.test/' + path;
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => window.existing });
-    const save = kind => async (target, data) => { window.saved.push({ kind, ...target, data: JSON.parse(JSON.stringify(data)) }); };
+    const save = kind => async (target, data) => { if (window.saveFails) throw new Error('offline'); window.saved.push({ kind, ...target, data: JSON.parse(JSON.stringify(data)) }); };
     export const setDoc = save('set'), updateDoc = save('update');`;
 const USER = {
     userId: 'seller1', idToken: 'token', firstName: 'Jordan', lastName: 'Lee',
@@ -362,22 +362,23 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         await page.click('#draftBtn');
         assert.equal((await savedPaths()).length, 8);
 
-        // The emptied form forgets them, so the next item's photo is uploaded too
-        await page.waitForFunction(() => document.getElementById('title').value === '');
-        await page.evaluate(() => { document.getElementById('draftModal').close(); window.saved.length = 0; });
-        await pickPhotos([['next.jpg', 'image/jpeg', 3]]);
-        await added.first().waitFor();
-        await page.selectOption('#category', 'men-sneakers');
-        await page.fill('#title', 'Next');
-        await page.fill('#brand', 'Nike');
-        await page.selectOption('#condition', 'like new');
-        await page.fill('#description', 'Worn.');
-        await page.fill('#price', '40');
+        // The next item starts on a fresh page, not as an edit of this one
+        for (const query of ['?authRequestId=auth1', '?listingId=old2']) {
+            if (query === '?listingId=old2') {
+                await open(query, { userId: 'seller1', productName: 'Tee', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category: 'apparel', categoryMeta: 'men', images: eight, shipping: '' });
+                await page.waitForFunction(() => document.getElementById('title').value === 'Tee');
+                await page.click('#draftBtn');
+            }
+            await page.locator('#draftModal[open]').waitFor();
+            await page.click('#draftModal button');
+            await page.waitForURL('http://seller.test/seller/');
+            await page.locator('#color option[value="orange"]').waitFor({ state: 'attached' });
+        }
+        await fill({ category: 'men-sneakers' });
         await page.locator('#yourShip').check();
         await page.click('#draftBtn');
-        const [nextPath, ...others] = await savedPaths();
-        assert.match(nextPath, newPath);
-        assert.deepEqual(others, []);
+        await page.waitForFunction(() => window.saved.length > 0);
+        assert.equal(await page.evaluate(() => window.saved[0].kind), 'set', 'saved as a new listing');
 
         await open();
         await page.selectOption('#category', 'men-apparel');
@@ -394,6 +395,81 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         await box.nth(0).locator('.remove-image-btn').click();
         assert.equal(await added.count(), 0);
         console.log('PASS editing or changing the category keeps every photo');
+
+        const prepaid = { carrierCode: 'ups', serviceCode: 'ups_ground', service_name: 'UPS Ground', estimateRate: 8.78, parcel: { length: '14', width: '10', height: '6', weight: '2.5', category: 'sneakers' } };
+        const openPrepaid = async (shipping = prepaid) => {
+            await open('?listingId=old3', { userId: 'seller1', productName: 'Pair', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category: 'sneakers', categoryMeta: 'men', size: '10', images: eight.slice(0, 1), shipping });
+            await page.waitForFunction(() => document.getElementById('title').value === 'Pair');
+        };
+        const savedShipping = async () => {
+            await page.waitForFunction(() => window.saved.length > 0);
+            return page.evaluate(() => window.saved[0].data.shipping);
+        };
+        const kept = page.locator('#keptShipping');
+        for (const button of ['#postBtn', '#draftBtn']) {
+            await openPrepaid();
+            assert.equal(await page.locator('#prepaid').isChecked(), true);
+            assert.match(await kept.textContent(), /Keeping UPS Ground, \$8\.78\./);
+            await page.selectOption('#category', 'women-sneakers');
+            await page.click(button);
+            assert.deepEqual(await savedShipping(), prepaid, button);
+
+            await openPrepaid();
+            await page.locator('#yourShip').check();
+            await page.click(button);
+            assert.equal(await savedShipping(), '', button);
+        }
+        for (const change of [() => page.click('#changeShippingBtn'), () => page.selectOption('#category', 'men-hats')]) {
+            await openPrepaid();
+            await change();
+            assert.match(await kept.textContent(), /You'll pick a carrier when you press Update\./);
+            assert.equal(await page.locator('#changeShippingBtn').isVisible(), false);
+            await page.click('#postBtn');
+            await page.locator('#packageDimensions[open]').waitFor();
+            assert.equal(await page.evaluate(() => window.saved.length), 0);
+        }
+        // A save that fails must not lose the carrier, or say it is kept when it isn't
+        let alerts = 0;
+        const accept = dialog => { alerts++; return dialog.accept(); };
+        page.on('dialog', accept);
+        for (const button of ['#postBtn', '#draftBtn']) {
+            await openPrepaid();
+            await page.evaluate(() => { window.saveFails = true; });
+            await page.locator('#yourShip').check();
+            alerts = 0;
+            await page.click(button);
+            while (!alerts) await new Promise(resolve => setTimeout(resolve, 20));
+            await page.evaluate(() => { window.saveFails = false; });
+            await page.locator('#prepaid').check();
+            assert.match(await kept.textContent(), /Keeping UPS Ground/);
+            await page.click(button);
+            assert.deepEqual(await savedShipping(), prepaid, `${button} after a failed save`);
+        }
+        await openPrepaid();
+        await page.selectOption('#category', 'men-hats');
+        await page.evaluate(() => { window.saveFails = true; });
+        await page.click('#postBtn');
+        await page.click('#packageForm [type="submit"]');
+        await page.locator('input[name="carrier-price"]').check();
+        alerts = 0;
+        await page.click('#courierConfirmBtn');
+        while (!alerts) await new Promise(resolve => setTimeout(resolve, 20));
+        assert.match(await kept.textContent(), /Keeping UPS Ground, \$8\.78\./, 'the carrier just picked is kept for the retry');
+        await page.evaluate(() => { window.saveFails = false; });
+        await page.click('#postBtn');
+        assert.equal((await savedShipping()).parcel.category, 'hats');
+        page.off('dialog', accept);
+
+        await openPrepaid({ courier: 'UPS' });
+        assert.equal(await page.locator('#prepaid').isChecked(), true);
+        await page.click('#postBtn');
+        await page.locator('#packageDimensions[open]').waitFor();
+        await openPrepaid('');
+        assert.equal(await page.locator('#yourShip').isChecked(), true);
+        assert.equal(await kept.isVisible(), false);
+        await open();
+        assert.equal(await kept.isVisible(), false);
+        console.log('PASS editing keeps the saved carrier and price unless the seller changes them');
 
         await open();
         await page.selectOption('#category', 'men-sneakers');

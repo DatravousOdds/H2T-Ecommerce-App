@@ -245,6 +245,13 @@ let pendingAuthSize = null;
 // picked here, and nothing else in this file keeps them around that long.
 let selectedParcel = null;
 
+// The prepaid carrier, price and package last picked for this listing. Kept apart
+// from listing.shipping so a failed save as "Ship it yourself" doesn't lose it.
+let savedShipping = '';
+
+// Set by the Change button, so an edited prepaid listing asks for a carrier again.
+let changeShipping = false;
+
 // Listing docs (seller.js) only ever save brand/condition/size/description,
 // so those are the only auth intake fields worth mapping across. Auth
 // condition values (from authenticator/templates/*-form.html) don't line up
@@ -302,10 +309,11 @@ postBtn.addEventListener('click', async () => {
     }
 
     // Step 3: Handle prepaid shipping
-    if (shippingType === "prepaid") {
+    if (shippingType === "prepaid" && !keepsSavedShipping()) {
         showDimensionsModal();
         return;
     } else {
+        listing.shipping = shippingType === "prepaid" ? savedShipping : '';
         collectListingInfo();
         await uploadListing();
 
@@ -315,9 +323,18 @@ postBtn.addEventListener('click', async () => {
 draftBtn.addEventListener('click', async () => {
     if (!validationInformation()) return;
 
+    listing.shipping = document.getElementById('prepaid').checked ? savedShipping : '';
     collectListingInfo('draft');
     await saveDraft();
 });
+
+document.getElementById('changeShippingBtn').addEventListener('click', () => {
+    changeShipping = true;
+    showKeptShipping();
+    // The button just hid itself
+    document.getElementById('prepaid').focus();
+});
+productCategory.addEventListener('change', showKeptShipping);
 
 carrierWrapper.addEventListener('click', (e) => {
     if (e.target.closest('.carrier-retry')) fetchShippingRates(selectedParcel);
@@ -547,6 +564,9 @@ function setCourierListeners() {
             // rate reservation id -- see selectedParcel.
             parcel: selectedParcel
         };
+        savedShipping = listing.shipping;
+        changeShipping = false;
+        showKeptShipping();
 
         collectListingInfo();
         await uploadListing();
@@ -696,6 +716,7 @@ async function loadListingForEdit(listingId) {
         listing.listingId = existing.id;
         listing.createdAt = existing.createdAt;
         listing.status = existing.status;
+        savedShipping = existing.shipping || '';
         if (existing.authenticated) {
             listing.authenticated = true;
             listing.authRequestId = existing.authRequestId;
@@ -843,15 +864,34 @@ function trySelectSize(size) {
 }
 
 function restoreShippingSelection(shipping) {
-    // Only the prepaid path stores a shipping object (courier info); the
-    // own-shipping path never writes `listing.shipping` at all currently,
-    // so that's the fallback guess for anything else.
-    const isPrepaid = Boolean(shipping && typeof shipping === 'object' && shipping.courier);
+    // Only the prepaid path stores a shipping object; the own-shipping path
+    // saves '', so that's the fallback guess for anything else. `courier` is
+    // what listings from before ShipStation have.
+    const isPrepaid = Boolean(shipping?.carrierCode || shipping?.courier);
     const radio = document.getElementById(isPrepaid ? 'prepaid' : 'yourShip');
     if (!radio) return;
 
     radio.checked = true;
     syncSelectedShippingContainer();
+    showKeptShipping();
+}
+
+// Editing keeps the carrier and price the seller already picked. A different
+// kind of item needs a different package, so that asks again.
+function keepsSavedShipping() {
+    const { carrierCode, serviceCode, parcel } = savedShipping || {};
+    return Boolean(isEditing && !changeShipping && carrierCode && serviceCode && parcel)
+        && parcel.category === (productCategory.value.trim().split('-')[1] || 'other');
+}
+
+function showKeptShipping() {
+    const note = document.getElementById('keptShipping');
+    const kept = keepsSavedShipping();
+    note.hidden = !(isEditing && savedShipping);
+    note.querySelector('button').hidden = !kept;
+    note.querySelector('span').textContent = kept
+        ? `Keeping ${savedShipping.service_name}, $${Number(savedShipping.estimateRate).toFixed(2)}.`
+        : "You'll pick a carrier when you press Update.";
 }
 
 // Applies the `.selected` highlight to whichever shipping box's radio is
@@ -1127,6 +1167,7 @@ function resetForm() {
         description: ''
     };
     previousListingPrice = null;
+    savedShipping = '';
 };
 
 
@@ -1836,7 +1877,12 @@ async function saveDraft() {
 
         await saveListingToFirebase(listing);
         showDraftSavedModal();
-        resetForm();
+        if (isEditing || authRequestId) {
+            // Same as List another item: start the next one on a fresh page.
+            draftModal.addEventListener('close', () => window.location.assign(window.location.pathname), { once: true });
+        } else {
+            resetForm();
+        }
     } catch (e) {
         console.error("Error occurred when saving draft: ", e);
         alert("Something went wrong while saving your draft. Please try again.");
