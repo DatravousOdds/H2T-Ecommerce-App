@@ -397,8 +397,8 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         console.log('PASS editing or changing the category keeps every photo');
 
         const prepaid = { carrierCode: 'ups', serviceCode: 'ups_ground', service_name: 'UPS Ground', estimateRate: 8.78, parcel: { length: '14', width: '10', height: '6', weight: '2.5', category: 'sneakers' } };
-        const openPrepaid = async (shipping = prepaid) => {
-            await open('?listingId=old3', { userId: 'seller1', productName: 'Pair', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category: 'sneakers', categoryMeta: 'men', size: '10', images: eight.slice(0, 1), shipping });
+        const openPrepaid = async (shipping = prepaid, status = 'active') => {
+            await open('?listingId=old3', { userId: 'seller1', productName: 'Pair', brand: 'Nike', condition: 'like new', description: 'Worn.', listingPrice: 40, category: 'sneakers', categoryMeta: 'men', size: '10', images: eight.slice(0, 1), shipping, status });
             await page.waitForFunction(() => document.getElementById('title').value === 'Pair');
         };
         const savedShipping = async () => {
@@ -417,7 +417,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
             await openPrepaid();
             await page.locator('#yourShip').check();
             await page.click(button);
-            assert.equal(await savedShipping(), '', button);
+            assert.equal(await savedShipping(), button === '#draftBtn' ? 'own-shipping' : '', button);
         }
         for (const change of [() => page.click('#changeShippingBtn'), () => page.selectOption('#category', 'men-hats')]) {
             await openPrepaid();
@@ -470,6 +470,79 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         await open();
         assert.equal(await kept.isVisible(), false);
         console.log('PASS editing keeps the saved carrier and price unless the seller changes them');
+
+        const chosen = () => page.locator('input[name="shipping-method"]').evaluateAll(radios => radios.filter(radio => radio.checked).map(radio => radio.id));
+        for (const [id, choice] of [['prepaid', 'prepaid'], ['yourShip', 'own-shipping']]) {
+            await open();
+            await fill({ category: 'men-sneakers' });
+            await page.locator('#' + id).check();
+            await page.click('#draftBtn');
+            assert.equal(await savedShipping(), choice);
+
+            await openPrepaid(choice, 'draft');
+            assert.deepEqual(await chosen(), [id], 'a draft reopens with the same choice');
+            assert.equal(await page.locator('.shipping-btn-container.selected input').getAttribute('id'), id);
+            assert.equal(await kept.isVisible(), id === 'prepaid');
+            await page.click('#postBtn');
+            if (id === 'yourShip') {
+                assert.equal(await savedShipping(), '', 'the word is only for drafts');
+                continue;
+            }
+            await page.click('#packageForm [type="submit"]');
+            await page.locator('input[name="carrier-price"]').check();
+            await page.click('#courierConfirmBtn');
+            assert.equal((await savedShipping()).carrierCode, 'ups');
+        }
+        await openPrepaid();
+        await page.click('#changeShippingBtn');
+        await page.click('#draftBtn');
+        assert.equal(await savedShipping(), 'prepaid', 'Change is remembered, so the draft asks for a carrier');
+
+        await openPrepaid('', 'draft');
+        assert.deepEqual(await chosen(), [], 'an older draft with no choice on record');
+        assert.equal(await page.locator('.shipping-btn-container.selected').count(), 0);
+        await page.click('#postBtn');
+        assert.equal(await page.locator('#error-shipping').textContent(), 'Please select your choice of shipping');
+        await page.locator('#yourShip').check();
+        assert.equal(await page.locator('#error-shipping').textContent(), '');
+
+        // A carrier picked for a post that failed is kept in the draft. After that, the
+        // carrier popup's own ticked option must not count as a shipping choice.
+        await open();
+        await fill({ category: 'men-sneakers' });
+        const pickCarrier = async () => {
+            await page.click('#postBtn');
+            await page.click('#packageForm [type="submit"]');
+            await page.locator('input[name="carrier-price"]').check();
+            await page.click('#courierConfirmBtn');
+        };
+        await page.evaluate(() => { window.saveFails = true; });
+        const failed = page.waitForEvent('dialog').then(dialog => dialog.accept());
+        await pickCarrier();
+        await failed;
+        await page.evaluate(() => { window.saveFails = false; });
+        await page.click('#draftBtn');
+        assert.equal((await savedShipping()).carrierCode, 'ups');
+
+        for (const button of ['#draftBtn', '#postBtn']) {
+            await open();
+            await fill({ category: 'men-sneakers' });
+            await pickCarrier();
+            await page.click('#listingAnotherItem');
+            await fill({ category: 'men-sneakers' });
+            await page.click(button);
+            assert.equal(await page.locator('#error-shipping').textContent(), 'Please select your choice of shipping', button);
+        }
+        console.log('PASS drafts remember the shipping choice');
+
+        const pause = fs.readFileSync(path.join(root, 'public/js/pages/profile/selling/products/products.js'), 'utf8').match(/async function pauseListing[\s\S]*?\n}\n/)[0];
+        for (const [shipping, changes] of [['', { status: 'draft', shipping: 'own-shipping' }], [prepaid, { status: 'draft' }]]) {
+            const writes = [];
+            await new Function('allListings', 'updateDoc', 'doc', 'db', 'refreshProductTables', pause + 'return pauseListing("a");')(
+                [{ id: 'a', status: 'active', shipping }], async (_, data) => writes.push(data), () => {}, {}, () => {});
+            assert.deepEqual(writes, [changes]);
+        }
+        console.log('PASS pausing a listing records how it ships');
 
         await open();
         await page.selectOption('#category', 'men-sneakers');

@@ -323,7 +323,9 @@ postBtn.addEventListener('click', async () => {
 draftBtn.addEventListener('click', async () => {
     if (!validationInformation()) return;
 
-    listing.shipping = document.getElementById('prepaid').checked ? savedShipping : '';
+    // With no carrier yet, a draft remembers which option was chosen. Posting overwrites it.
+    const shippingChoice = document.querySelector('input[name="shipping-method"]:checked').value;
+    listing.shipping = shippingChoice === 'prepaid' && savedShippingFits() ? savedShipping : shippingChoice;
     collectListingInfo('draft');
     await saveDraft();
 });
@@ -354,6 +356,8 @@ shippingContainers.forEach(container => {
         // selected while the checked radio (what postBtn reads) disagrees.
         const radio = container.querySelector('input[type="radio"]');
         radio.checked = true;
+
+        removeError('shipping');
 
         // remove selected from all first
         shippingContainers.forEach(c => c.classList.remove('selected'));
@@ -716,7 +720,7 @@ async function loadListingForEdit(listingId) {
         listing.listingId = existing.id;
         listing.createdAt = existing.createdAt;
         listing.status = existing.status;
-        savedShipping = existing.shipping || '';
+        savedShipping = existing.shipping === 'own-shipping' ? '' : existing.shipping || '';
         if (existing.authenticated) {
             listing.authenticated = true;
             listing.authRequestId = existing.authRequestId;
@@ -864,14 +868,13 @@ function trySelectSize(size) {
 }
 
 function restoreShippingSelection(shipping) {
-    // Only the prepaid path stores a shipping object; the own-shipping path
-    // saves '', so that's the fallback guess for anything else. `courier` is
-    // what listings from before ShipStation have.
-    const isPrepaid = Boolean(shipping?.carrierCode || shipping?.courier);
-    const radio = document.getElementById(isPrepaid ? 'prepaid' : 'yourShip');
-    if (!radio) return;
-
-    radio.checked = true;
+    // Only the prepaid path stores a shipping object; a posted own-shipping
+    // listing has ''. `courier` is what listings from before ShipStation have.
+    const isPrepaid = Boolean(shipping === 'prepaid' || shipping?.carrierCode || shipping?.courier);
+    // Older drafts didn't record the choice, so the seller has to pick again.
+    const unknown = listing.status === 'draft' && !shipping;
+    document.getElementById('prepaid').checked = isPrepaid;
+    document.getElementById('yourShip').checked = !isPrepaid && !unknown;
     syncSelectedShippingContainer();
     showKeptShipping();
 }
@@ -879,8 +882,12 @@ function restoreShippingSelection(shipping) {
 // Editing keeps the carrier and price the seller already picked. A different
 // kind of item needs a different package, so that asks again.
 function keepsSavedShipping() {
+    return isEditing && savedShippingFits();
+}
+
+function savedShippingFits() {
     const { carrierCode, serviceCode, parcel } = savedShipping || {};
-    return Boolean(isEditing && !changeShipping && carrierCode && serviceCode && parcel)
+    return Boolean(!changeShipping && carrierCode && serviceCode && parcel)
         && parcel.category === (productCategory.value.trim().split('-')[1] || 'other');
 }
 
@@ -899,10 +906,9 @@ function showKeptShipping() {
 // in agreement, both on initial page load and after restoreShippingSelection.
 function syncSelectedShippingContainer() {
     const checkedRadio = document.querySelector('input[name="shipping-method"]:checked');
-    if (!checkedRadio) return;
 
     shippingContainers.forEach(c => c.classList.remove('selected'));
-    checkedRadio.closest('.shipping-btn-container')?.classList.add('selected');
+    checkedRadio?.closest('.shipping-btn-container')?.classList.add('selected');
 }
 
 function populateExistingImages(images) {
@@ -1178,7 +1184,7 @@ function validationInformation() {
 }
 
 function validateProductInfo() {
-    const productShipping = document.querySelector('input[type="radio"]:checked')?.value.trim();
+    const productShipping = document.querySelector('input[name="shipping-method"]:checked')?.value.trim();
     const title = productTitle.value.trim() !== '';
     const category = productCategory.value.trim() !== '';
     const description = productDescription.value.trim() !== '';
