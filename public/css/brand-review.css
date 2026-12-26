@@ -14,12 +14,12 @@
   font-weight: 700;
 }
 
-/* The applicant's own words; pre-line keeps their line breaks */
 .status-badge.status-live {
   background: var(--color-status-success-light);
   color: var(--color-status-success);
 }
 
+/* The applicant's own words; pre-line keeps their line breaks */
 .brand-about {
   white-space: pre-line;
   overflow-wrap: anywhere;

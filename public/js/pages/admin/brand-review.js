@@ -31,11 +31,12 @@ const KINDS = {
 const KIND_ORDER = Object.keys(KINDS);
 
 // Each decision the page can send. The server checks the brand's status allows it.
+// sendsNote: the note box goes to the owner (the server shows it on their status page).
 const ACTIONS = {
-  approved: { done: "approved", question: (name) => `Approve ${name}? The owner is emailed right away.` },
-  rejected: { done: "rejected", needsNote: true, question: (name) => `Reject ${name}? The owner is emailed your note right away.` },
+  approved: { done: "approved", sendsNote: true, question: (name) => `Approve ${name}? The owner is emailed right away.` },
+  rejected: { done: "rejected", sendsNote: true, needsNote: true, question: (name) => `Reject ${name}? The owner is emailed your note right away.` },
   publish: { done: "published", question: (name) => `Publish ${name}? It goes on the homepage and the owner is emailed right away.` },
-  request_changes: { done: "sent back for changes", needsNote: true, question: (name) => `Send ${name} back for changes? The owner is emailed your note right away.` },
+  request_changes: { done: "sent back for changes", sendsNote: true, needsNote: true, question: (name) => `Send ${name} back for changes? The owner is emailed your note right away.` },
   unpublish: { done: "unpublished", question: (name) => `Unpublish ${name}? It comes off the homepage. You can republish it later.` },
   republish: { done: "republished", question: (name) => `Republish ${name}? It goes back on the homepage.` },
 };
@@ -77,7 +78,7 @@ const datedLine = (item) => (item.kind === "published" ? `Live since ${formatDat
 
 function renderRow(item) {
   const kind = KINDS[item.kind];
-  const searchText = `${item.brandName} ${item.founderHandle} ${item.contactEmail} ${item.category}`.toLowerCase();
+  const searchText = `${item.brandName} @${item.founderHandle} ${item.contactEmail} ${item.category} ${item.instagram || ""}`.toLowerCase();
 
   return `
     <tr data-search="${escapeHtml(searchText)}" data-status="${item.kind}">
@@ -187,7 +188,7 @@ function imagesBody(item) {
     ${notesField("What should the owner change?", "Required to ask for changes. It goes in the email they get.")}
 
     <div class="review-actions review-actions--hint">
-      <p class="review-meta">Both ask you to confirm, then email the owner. Publishing puts the brand on the homepage.</p>
+      <p class="review-meta">Both ask you to confirm, then email the owner. Publishing puts the brand on the homepage within a few minutes.</p>
       <button type="button" class="approve-btn" data-action="publish">Publish</button>
       <button type="button" class="reject-btn" data-action="request_changes">Request changes</button>
     </div>
@@ -201,7 +202,7 @@ function liveBody(item) {
     ${brandDetails(item)}
 
     <div class="review-actions review-actions--hint">
-      <p class="review-meta">Asks you to confirm, then takes the brand off the homepage. You can bring it back later. No email is sent.</p>
+      <p class="review-meta">Asks you to confirm, then takes the brand off the homepage within a few minutes. You can bring it back later. No email is sent.</p>
       <button type="button" class="reject-btn" data-action="unpublish">Unpublish</button>
     </div>
   `;
@@ -213,7 +214,7 @@ function notFeaturedBody(item) {
     ${brandDetails(item)}
 
     <div class="review-actions review-actions--hint">
-      <p class="review-meta">Asks you to confirm, then puts the brand back on the homepage. No email is sent.</p>
+      <p class="review-meta">Asks you to confirm, then puts the brand back on the homepage within a few minutes. No email is sent.</p>
       <button type="button" class="approve-btn" data-action="republish">Republish</button>
     </div>
   `;
@@ -238,7 +239,9 @@ function confirmAction(item, action, notes) {
     alert("Add a note first. The owner sees it in their email.");
     return false;
   }
-  return window.confirm(step.question(item.brandName));
+  // An optional note (Approve) is easy to forget once typed, so say it goes out.
+  const noteLine = notes && step.sendsNote && !step.needsNote ? " Your note goes in the email." : "";
+  return window.confirm(step.question(item.brandName) + noteLine);
 }
 
 async function sendAction(item, action, notes) {
@@ -246,7 +249,7 @@ async function sendAction(item, action, notes) {
   if (!Object.hasOwn(ACTIONS, action)) throw new Error(`Unknown action "${action}"`);
   const { emailSent } = await adminRequest(`/api/admin/brand-applications/${encodeURIComponent(item.uid)}/decision`, {
     method: "POST",
-    body: JSON.stringify({ decision: action, reviewerNotes: notes }),
+    body: JSON.stringify({ decision: action, reviewerNotes: ACTIONS[action].sendsNote ? notes : "" }),
   });
   // The decision is saved before the email goes out, so only the email can have failed.
   if (emailSent === false) alert(`${item.brandName} was ${ACTIONS[action].done}, but the email to the owner didn't send. Contact them directly.`);

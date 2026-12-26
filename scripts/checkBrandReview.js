@@ -7,6 +7,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const { chromium, webkit } = require("playwright");
+const { BRAND_ADMIN_ACTIONS } = require("../services/brandReview.js");
 
 const PUBLIC = path.join(__dirname, "../public");
 const SITE = "http://admin.test";
@@ -60,7 +61,7 @@ const fakeFirebase = (person, isAdmin) => {
 // server.decide(uid, body) can be swapped per check to refuse, stall or (null) drop the reply.
 // A saved decision moves the brand out of its list. server.down holds statuses whose list errors.
 async function open(browser, { viewport = COMPUTER, person = { uid: "boss", username: "boss" }, isAdmin = true, lists = LISTS, hash = "" } = {}) {
-  const server = { lists: structuredClone(lists), sent: [], einRequests: 0, einDown: false, down: new Set(), decide: async () => SAVED };
+  const server = { lists: structuredClone(lists), sent: [], einAsked: [], einDown: false, down: new Set(), decide: async () => SAVED };
   server.drop = (uid) => { for (const status in server.lists) server.lists[status] = server.lists[status].filter((item) => item.uid !== uid); };
   server.settle = (uid, decision) => {
     const item = Object.values(server.lists).flat().find((entry) => entry.uid === uid);
@@ -85,7 +86,7 @@ async function open(browser, { viewport = COMPUTER, person = { uid: "boss", user
     }
     const ein = pathname.match(/^\/api\/admin\/brand-applications\/([^/]+)\/ein$/);
     if (ein) {
-      server.einRequests++;
+      server.einAsked.push(decodeURIComponent(ein[1]));
       return route.fulfill(server.einDown ? { status: 500, json: { message: "EIN store is down" } } : { json: { success: true, ein: "12-3451234" } });
     }
     const decision = pathname.match(/^\/api\/admin\/brand-applications\/([^/]+)\/decision$/);
@@ -93,6 +94,11 @@ async function open(browser, { viewport = COMPUTER, person = { uid: "boss", user
       const uid = decodeURIComponent(decision[1]);
       const body = request.postDataJSON();
       server.sent.push({ uid, body });
+      // The real server's rules: each decision only from one status, some need a note.
+      const rule = BRAND_ADMIN_ACTIONS[body.decision];
+      const current = Object.keys(server.lists).find((status) => server.lists[status].some((item) => item.uid === uid));
+      if (rule?.from !== current) return route.fulfill({ status: 409, json: { success: false, message: "This application changed since you loaded it." } });
+      if (rule.notesRequired && !body.reviewerNotes) return route.fulfill({ status: 400, json: { success: false, message: rule.notesRequired } });
       const answer = await server.decide(uid, body);
       if (!answer) return route.abort("connectionreset");
       if (!answer.status) server.settle(uid, body.decision);
@@ -117,6 +123,7 @@ const rows = (page) => page.$$eval("#review-rows tr:not([hidden]) .review-c-item
 const loaded = (page) => page.waitForSelector("#review-rows tr", { state: "attached" });
 // Rows are keyed "status:uid", so find the button by the uid at the end.
 const openBrand = async (page, uid) => { await page.click(`[data-open-item$=":${uid}"]`); await page.waitForSelector("#review-panel[open]"); };
+const actionButtons = (page) => page.$$eval("#review-panel [data-action]", (els) => els.map((el) => el.textContent));
 const panelOpen = (page) => page.$eval("#review-panel", (el) => el.open);
 const panelClosed = (page) => page.waitForFunction(() => !document.querySelector("#review-panel").open);
 // Waits for something outside the page (a dialog, a request), with a limit so a broken page can't hang the run.
@@ -177,6 +184,10 @@ const checks = {
     assert.deepStrictEqual(await rows(page), ["Sample Brand B"]);
     await page.fill("#review-search", "founder.a@");
     assert.deepStrictEqual(await rows(page), ["Sample Brand A"]);
+    await page.fill("#review-search", "@founder.b");
+    assert.deepStrictEqual(await rows(page), ["Sample Brand B"], "the handle as the table shows it");
+    await page.fill("#review-search", "samplef");
+    assert.deepStrictEqual(await rows(page), ["Sample Brand F"], "the Instagram handle");
     await page.fill("#review-search", "");
     await page.selectOption("#review-status-filter", "assets_submitted");
     assert.deepStrictEqual(await rows(page), ["Sample Brand C"]);
@@ -205,6 +216,7 @@ const checks = {
     await openBrand(page, "samplec");
     await shot(page, `brands-images-panel-${browser.browserType().name()}`);
     assert.match(await page.textContent(".review-panel-head"), /Sample Brand C\s+Images to review/);
+    assert.deepStrictEqual(await actionButtons(page), ["Publish", "Request changes"]);
     assert.deepStrictEqual(await page.$$eval(".brand-review-asset figcaption", (els) => els.map((el) => el.textContent)), ["Homepage card", "Logo", "Cover photo"]);
     assert.deepStrictEqual(await page.$$eval(".brand-review-assets img", (els) => els.map((img) => img.getAttribute("src"))), [asset("card"), asset("logo"), asset("cover")]);
     assert.match(await page.textContent(".brand-review-asset--card .brand-card"), /Outerwear\s+Sample Brand C\s+by @founder\.c/);
@@ -233,9 +245,12 @@ const checks = {
     await page.click('[data-action="publish"]');
     assert.strictEqual(dialogs[0], "Publish Sample Brand C? It goes on the homepage and the owner is emailed right away.");
     assert.deepStrictEqual(server.sent, [], "saying no sends nothing");
+    // A note left over from thinking about Request changes must not reach the owner.
+    await page.fill("#review-notes-input", "Cover photo is blurry.");
     page.answer = true;
     await page.click('[data-action="publish"]');
     await panelClosed(page);
+    assert.strictEqual(dialogs[1], dialogs[0], "the question doesn't mention a note");
     assert.deepStrictEqual(server.sent, [{ uid: "samplec", body: { decision: "publish", reviewerNotes: "" } }]);
     assert.deepStrictEqual(await rows(page), ["Sample Brand A", "Sample Brand B", "Sample Brand D", "Sample Brand C", "Sample Brand F"]);
     assert.match(await page.textContent("#review-rows tr:nth-child(4)"), /Sample Brand C\s+Live since/);
@@ -290,6 +305,42 @@ const checks = {
     assert.strictEqual(dialogs.length, 2);
   },
 
+  async "a brand another admin moved to a different list is named, not sent again"(browser) {
+    const { page, server, dialogs } = await open(browser);
+    await loaded(page);
+    await openBrand(page, "sampled");
+    server.settle("sampled", "unpublish"); // another admin, while this panel is open
+    await page.click('[data-action="unpublish"]');
+    await until(page, () => dialogs.length === 2);
+    assert.strictEqual(dialogs[1], "Sample Brand D isn't waiting on a decision any more. You or another admin may have already decided it.");
+    assert.ok(!(await panelOpen(page)));
+    assert.match(await page.textContent("#review-rows tr:nth-child(5)"), /Sample Brand D\s+Applied [\s\S]+Not featured/);
+  },
+
+  async "a brand back in a list after a failed refresh can be decided again"(browser) {
+    const { page, server, dialogs } = await open(browser);
+    await loaded(page);
+    // Unpublish D: it saves, but the refresh after it fails.
+    server.decide = async () => { server.down.add("pending_review"); return { json: { success: true, emailSent: null } }; };
+    await openBrand(page, "sampled");
+    await page.click('[data-action="unpublish"]');
+    await until(page, () => dialogs.length === 2);
+    assert.strictEqual(dialogs[1], "Your decision on Sample Brand D was saved, but the list couldn't refresh. Reload the page to see the latest.");
+    assert.ok(await page.isDisabled('[data-action="unpublish"]'), "not sent twice");
+    await page.keyboard.press("Escape");
+
+    // Later decisions refresh fine: republish F, then D, which brings D back to Live.
+    server.down.clear();
+    server.decide = async () => ({ json: { success: true, emailSent: null } });
+    for (const uid of ["samplef", "sampled"]) {
+      await openBrand(page, uid);
+      await page.click('[data-action="republish"]');
+      await panelClosed(page);
+    }
+    await openBrand(page, "sampled");
+    assert.ok(!(await page.isDisabled('[data-action="unpublish"]')), "Live again, so Unpublish works again");
+  },
+
   async "request changes needs a note, asks first and sends it"(browser) {
     const { page, server, dialogs } = await open(browser);
     await loaded(page);
@@ -317,18 +368,19 @@ const checks = {
     await shot(page, `brands-panel-${browser.browserType().name()}`);
     assert.match(await page.textContent(".review-panel-head"), /Sample Brand A\s+New\s+S\s+@founder\.a\s+Applied [A-Z][a-z]{2} \d+, \d{4}/);
     assert.strictEqual(await page.$eval(".brand-about", (el) => el.innerText), "Small-batch hoodies and tees.\nCut and printed in-house.", "keeps the applicant's line break");
+    assert.deepStrictEqual(await actionButtons(page), ["Approve", "Reject"]);
     assert.match(await page.textContent(".review-panel-details"), /Emailfounder\.a@example\.test\s*CategoryStreetwear\s*Instagram@samplea\s*Websitehttps:\/\/samplea\.example\.test\s*EIN••-•••1234\s*Show/);
     assert.deepStrictEqual(await page.$$eval(".review-panel-details a", (els) => els.map((a) => [a.href, a.target, a.rel])), [
       ["https://instagram.com/samplea", "_blank", "noopener noreferrer"],
       ["https://samplea.example.test/", "_blank", "noopener noreferrer"],
     ]);
-    assert.strictEqual(server.einRequests, 0, "the full EIN isn't loaded up front");
+    assert.deepStrictEqual(server.einAsked, [], "the full EIN isn't loaded up front");
     await page.click("[data-show-ein]");
     await page.waitForFunction(() => document.querySelector(".brand-ein").textContent === "12-3451234");
     assert.strictEqual(await page.textContent("[data-show-ein]"), "Hide");
     await page.click("[data-show-ein]");
     assert.strictEqual(await page.textContent(".brand-ein"), "••-•••1234");
-    assert.strictEqual(server.einRequests, 1);
+    assert.deepStrictEqual(server.einAsked, ["samplea"], "asked once, by the brand's uid");
     assert.strictEqual(server.sent.length, 0, "Show isn't a decision");
 
     server.einDown = true;
@@ -353,14 +405,16 @@ const checks = {
     await page.click('[data-action="approved"]');
     assert.strictEqual(dialogs[0], "Approve Sample Brand A? The owner is emailed right away.");
     assert.deepStrictEqual(server.sent, [], "saying no sends nothing");
+    await page.fill("#review-notes-input", "Welcome aboard.");
     page.answer = true;
     await page.click('[data-action="approved"]');
+    assert.strictEqual(dialogs[1], "Approve Sample Brand A? The owner is emailed right away. Your note goes in the email.");
     assert.ok(await page.isDisabled('[data-action="approved"]'), "button locks while sending");
     assert.ok(await page.isDisabled('[data-action="rejected"]'));
     await until(page, () => finish);
     finish();
     await panelClosed(page);
-    assert.deepStrictEqual(server.sent, [{ uid: "samplea", body: { decision: "approved", reviewerNotes: "" } }]);
+    assert.deepStrictEqual(server.sent, [{ uid: "samplea", body: { decision: "approved", reviewerNotes: "Welcome aboard." } }]);
     assert.deepStrictEqual(await rows(page), ["Sample Brand B", "Sample Brand C", ...REST]);
     assert.strictEqual(await page.textContent('[data-stat="pending_review"]'), "1");
     assert.strictEqual(dialogs.length, 2, "one question per click, no warning");
@@ -432,6 +486,7 @@ const checks = {
     await empty.page.waitForSelector(".review-empty");
     assert.ok(!(await empty.page.isVisible("#review-queue")));
     assert.strictEqual(await empty.page.textContent('[data-stat="pending_review"]'), "0");
+    assert.ok(await empty.page.$('link[href*="bootstrap-icons"]'), "the empty page's check icon has its font");
 
     const outsider = await open(browser, { isAdmin: false });
     await outsider.page.waitForSelector("#not-authorized", { state: "visible" });

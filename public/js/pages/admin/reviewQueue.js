@@ -181,6 +181,8 @@ export async function startReviewQueue({
 
   function render(items) {
     itemsById = new Map(items.map((item) => [item.id, item]));
+    // An id that left the lists was decided, so it can't be sent twice; if it comes back later, it's a new decision.
+    for (const id of pendingIds) if (!itemsById.has(id)) pendingIds.delete(id);
     for (const item of items) labels.set(item.id, labelOf(item));
     renderStats(items);
     queueEl.hidden = items.length === 0;
