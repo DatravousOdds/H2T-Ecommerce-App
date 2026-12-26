@@ -97,3 +97,20 @@ export const CATEGORY_FIELDS = {
         fields: []
     }
 }
+
+// What a seller can list under, matching the form's own <option>s. Kids' sneakers
+// are left out: only old listings still use them.
+export const CATEGORIES = [
+    'men-sneakers', 'men-apparel', 'men-shoes', 'men-hats', 'men-accessories',
+    'women-sneakers', 'women-apparel', 'women-shoes', 'women-bags', 'women-accessories',
+    'unisex-accessories', 'unisex-collectibles', 'other',
+];
+
+export const CONDITIONS = ['new', 'like new', 'good', 'fair', 'poor'];
+
+// [] when the category has no size, like bags
+export function sizeOptions(category) {
+    if (!CATEGORIES.includes(category)) return [];
+    const { fields } = CATEGORY_FIELDS[category] ?? CATEGORY_FIELDS[category.split('-')[1]];
+    return (fields.find(field => field.name === 'size')?.options ?? []).map(String);
+}
