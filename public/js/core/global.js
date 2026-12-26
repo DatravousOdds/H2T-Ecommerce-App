@@ -1,5 +1,5 @@
 import { usernameErrorMessage } from "./username.js";
-import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter } from '../api/firebase-client.js';
+import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter, orderBy } from '../api/firebase-client.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app } from '../api/firebase-client.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { isAuthenticationEligible } from './authenticationEligibility.js';
@@ -673,7 +673,7 @@ function closeDropdown(event, dropdownId, headerId = null, iconId = null) {
 // homepage feeds, product.js's related-products fallback).
 const isReleaseLive = (data) => {
   if (data.listingType !== "release") return true;
-  return data.releaseDate.toDate() <= new Date();
+  return data.releaseDate?.toDate?.() <= new Date();
 };
 
 // Price-filter checkboxes emit bucket labels ("20-50", "over_150"), not a
@@ -732,13 +732,37 @@ const loadProducts = async (field,categoryMeta, state = { lastVisible: null, fil
 
   // Release-type listings (admin-only "drop calendar" items, see seller.js)
   // stay off normal category browsing until their releaseDate arrives -- the
-  // releases page itself queries listingType directly and wants the opposite
-  // (only upcoming ones), so it's exempted here and does its own filtering.
+  // releases page itself queries listingType directly and shows
+  // upcoming ones too, so it's exempted here and does its own filtering.
   if (field === "listingType") return menProducts;
 
   return menProducts.filter((docSnap) => isReleaseLive(docSnap.data()));
 
 };
+
+// Newest listings first, for the shop's "Just Dropped" view and the release
+// calendar. loadProducts() only filters, so sorting by createdAt
+// needs its own query.
+async function loadNewestProducts(state) {
+  const productsCollection = collection(db, "listings");
+  const constraints = [where("status", "==", "active"), orderBy("createdAt", "desc")];
+  if (state.lastVisible) constraints.push(startAfter(state.lastVisible));
+
+  const q = query(productsCollection, ...constraints, limit(48));
+  const querySnapshot = await getDocs(q);
+
+  if (querySnapshot.empty) {
+    // Offline, Firestore answers from its empty cache. That isn't the end of the list.
+    if (state.lastVisible && querySnapshot.metadata.fromCache) throw new Error("Couldn't reach the database");
+    state.hasMore = false;
+    return [];
+  }
+
+  const docs = querySnapshot.docs;
+  state.lastVisible = docs[docs.length - 1];
+  state.hasMore = docs.length === 48;
+  return docs.filter(doc => isReleaseLive(doc.data()));
+}
 
 const renderFilterTags = (filterTagsArray) => {
   const filterDisplay = document.getElementById("filterDisplay");
@@ -1509,6 +1533,7 @@ export {
   clearError,
   formatFirebaseDate,
   loadProducts,
+  loadNewestProducts,
   isReleaseLive,
   matchesPriceBuckets,
   renderFilterTags,

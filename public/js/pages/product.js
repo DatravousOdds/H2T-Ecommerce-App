@@ -166,6 +166,15 @@ async function initActions() {
 
         actions.inert = false;
         actions.removeAttribute('aria-busy');
+        // The server refuses early purchases too; this explains why there are no buttons.
+        if (!isOwnListing && !isReleaseLive(data)) {
+            const { longDate } = await import('../core/releaseCards.js');
+            const date = data.releaseDate?.toDate();
+            actions.innerHTML = `
+                <p class="drop-notice" role="status">${date ? `Drops ${longDate(date)} at midnight Pacific time` : 'This item hasn’t dropped yet'}</p>
+                <a class="cta-btn buy-btn" href="/releases">See the release calendar</a>`;
+            return;
+        }
         setAddToCartButtonState();
         initOfferPanels();
     } catch (error) {
