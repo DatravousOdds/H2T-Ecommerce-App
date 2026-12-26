@@ -1,487 +1,350 @@
 "use strict";
 
-import { checkUserStatus } from "../../auth/auth.js";
-import { auth } from "../../api/firebase-client.js";
 import { escapeHtml } from "../../core/escapeHtml.js";
+import { adminRequest, formatDate, itemCell, photoGrid, shortId, startReviewQueue } from "./reviewQueue.js";
 
-const listEl = document.getElementById("review-list");
-const disputesListEl = document.getElementById("disputes-list");
-const failedPayoutsListEl = document.getElementById("failed-payouts-list");
-const inTransitListEl = document.getElementById("in-transit-list");
-const guardEl = document.getElementById("not-authorized");
+// The carrier's own tracking page, so an admin can check delivery before money
+// moves. Self-ship orders have no carrier scan of their own.
+const USPS = { name: "USPS", trackingUrl: (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}` };
+const UPS = { name: "UPS", trackingUrl: (n) => `https://www.ups.com/track?tracknum=${n}` };
+const FEDEX = { name: "FedEx", trackingUrl: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}` };
+const CARRIERS = { usps: USPS, stamps_com: USPS, ups: UPS, ups_walleted: UPS, fedex: FEDEX, fedex_walleted: FEDEX };
 
-// orderId -> that order's photoUrls, wrapped as { url } to reuse the
-// authentication-review carousel code unchanged (it reads images[index].url).
-let confirmationPhotosById = new Map();
-const carouselState = { images: [], index: 0 };
-let carouselModal;
-let carouselImageEl;
-
-function formatSubmittedDate(item) {
-  if (!item.submittedAt) return "--";
-  return new Date(item.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
-
-function ratingStars(rating) {
-  return [1, 2, 3, 4, 5]
-    .map((n) => `<i class="fa-${n <= rating ? "solid" : "regular"} fa-star"></i>`)
-    .join("");
-}
-
-// Lets admin check the carrier's own tracking page before approving a payout,
-// resolving a dispute, or manually marking an in-transit order delivered --
-// self-ship orders have no carrier-confirmed delivery, and a prepaid order's
-// webhook event can be missed.
-const CARRIER_TRACKING_URL_BUILDERS = {
-  stamps_com: (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`,
-  usps: (n) => `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`,
-  ups: (n) => `https://www.ups.com/track?tracknum=${n}`,
-  ups_walleted: (n) => `https://www.ups.com/track?tracknum=${n}`,
-  fedex: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}`,
-  fedex_walleted: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}`,
+// Nothing left to send (the seller's balance owed or fees covered it) still counts as paid.
+const PAID = new Set(["transferred", "absorbed_by_debt", "absorbed_by_fee"]);
+const HOLD_REASONS = {
+  connect_account_not_ready: "the seller hasn't finished setting up payouts",
+  funds_pending: "the money from this sale isn't available in Stripe yet",
+  insufficient_balance: "Hexxo's Stripe balance is too low right now",
+  debt_settlement_error: "the seller's balance owed couldn't be settled",
+  stripe_error: "Stripe returned an error",
 };
 
-function trackingInfoHTML(item) {
-  if (!item.trackingNumber) return "";
+const buyerOf = (item) => item.buyerEmail || item.buyerId || "--";
+const ratingOf = (item) => (item.rating ? `${item.rating} out of 5` : "--");
+const priceOf = (item) => (item.saleAmount == null ? "--" : `$${item.saleAmount}`);
+const payoutOf = (item) => (item.amount == null ? "--" : `$${item.amount}`);
+const carrierStatusOf = (item) => item.trackingStatusDescription || "No updates yet";
+const holdReason = (payout) => HOLD_REASONS[payout?.payoutHoldReason] || payout?.payoutHoldReason || "no reason given";
 
-  const buildUrl = CARRIER_TRACKING_URL_BUILDERS[item.shippingCarrier];
-  const trackingDisplay = buildUrl
-    ? `<a href="${buildUrl(encodeURIComponent(item.trackingNumber))}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.trackingNumber)}</a>`
-    : escapeHtml(item.trackingNumber);
+// One per kind of order, in the order the list shows them. Each key matches a
+// tile's data-stat and a filter option's value. details() is shown as-is, so it escapes.
+const KINDS = {
+  dispute: {
+    url: "/api/admin/disputes",
+    badge: `<span class="status-badge status-disputed">Problem reported</span>`,
+    dated: "Reported",
+    dateField: "submittedAt",
+    meta: buyerOf,
+    details: (item) => [escapeHtml(priceOf(item)), "Sale price"],
+    body: disputeBody,
+  },
+  failed: {
+    url: "/api/admin/failed-payouts",
+    badge: `<span class="status-badge status-failed">Payout failed</span>`,
+    dated: "Last tried",
+    dateField: "attemptedAt",
+    // The list has no buyer email, and a raw account id means nothing to read.
+    meta: () => "",
+    details: (item) => [escapeHtml(payoutOf(item)), "Payout"],
+    body: failedBody,
+  },
+  confirmation: {
+    url: "/api/admin/delivery-confirmations",
+    badge: `<span class="status-badge status-submitted">Ready to approve</span>`,
+    dated: "Confirmed",
+    dateField: "submittedAt",
+    meta: buyerOf,
+    details: (item) => [escapeHtml(ratingOf(item)), "Buyer's rating"],
+    body: confirmationBody,
+  },
+  transit: {
+    url: "/api/admin/in-transit-orders",
+    badge: `<span class="status-badge status-pending_review">In transit</span>`,
+    dated: "Shipped",
+    dateField: "shippedAt",
+    meta: buyerOf,
+    details: (item) => [
+      escapeHtml(carrierStatusOf(item)),
+      // No year: a carrier update is always recent, and the full date wraps in this narrow column.
+      item.trackingUpdatedAt ? `Updated ${new Date(item.trackingUpdatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Carrier status",
+    ],
+    body: transitBody,
+  },
+};
+const KIND_ORDER = Object.keys(KINDS);
 
-  return `<p class="default-paragraph review-tracking">Tracking: ${trackingDisplay}</p>`;
+async function fetchItems() {
+  // All at once: if one list fails, the page says so instead of looking clear.
+  const lists = await Promise.all(KIND_ORDER.map(async (kind) => {
+    const { items } = await adminRequest(KINDS[kind].url);
+    // Kind in the id: an approval whose payout fails returns as a failed payout with the same order number.
+    // The order number stays last, so shortId() still shows it.
+    return items.map((item) => ({
+      ...item, id: `${kind}:${item.orderId}`, kind, at: item[KINDS[kind].dateField] || null, photoUrls: (item.photoUrls || []).filter(Boolean),
+    }));
+  }));
+
+  // The server doesn't sort these. Within each kind, whoever has waited longest goes first.
+  return lists.flatMap((items) => items.sort((a, b) => (a.at || 0) - (b.at || 0)));
 }
 
-function reviewCard(item) {
-  const images = item.photoUrls
-    .map((url, index) => `<img src="${escapeHtml(url)}" alt="Delivery confirmation photo" data-image-index="${index}" />`)
-    .join("");
+function renderStats(items) {
+  for (const kind of KIND_ORDER) {
+    document.querySelector(`[data-stat="${kind}"]`).textContent = items.filter((item) => item.kind === kind).length;
+  }
+}
+
+// Self-ship sellers type the carrier themselves, so match loosely, and only on our own keys ("constructor" isn't a carrier).
+function carrierOf(item) {
+  const key = String(item.shippingCarrier ?? "").trim().toLowerCase();
+  return Object.hasOwn(CARRIERS, key) ? CARRIERS[key] : null;
+}
+
+function trackingLink(item) {
+  if (!item.trackingNumber) return "--";
+  const carrier = carrierOf(item);
+  if (!carrier) return escapeHtml(item.trackingNumber);
+  // A fixed https:// address with the number encoded, so a stored value can't change where the link goes.
+  const url = carrier.trackingUrl(encodeURIComponent(item.trackingNumber));
+  return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Check tracking</a>`;
+}
+
+// Item names, comments, emails and photo links come from buyers and sellers, so
+// every value goes through escapeHtml: this page runs in an admin's session.
+function renderRow(item) {
+  const kind = KINDS[item.kind];
+  const [detail, detailLabel] = kind.details(item);
+  // "#" included, so an order number copied from the table finds its row.
+  const searchText = `${shortId(item.orderId)} ${item.orderId} ${item.itemName} ${buyerOf(item)}`.toLowerCase();
 
   return `
-    <article class="review-card" data-order-id="${item.orderId}">
-      <div class="review-card-header">
-        <div class="review-card-heading">
-          <h3>#${item.orderId.slice(-8)}</h3>
-          <span class="review-submitted-date">Submitted ${formatSubmittedDate(item)}</span>
-        </div>
-        <span class="status-badge status-submitted">submitted</span>
-      </div>
-      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; Buyer: ${escapeHtml(item.buyerEmail || item.buyerId)}</p>
-      ${trackingInfoHTML(item)}
-      <div class="delivery-confirmation-rating">${ratingStars(item.rating)}</div>
-      ${item.comment ? `<p class="default-paragraph">"${escapeHtml(item.comment)}"</p>` : ""}
-      <div class="review-images">${images}</div>
-      <div class="review-actions">
-        <button type="button" class="approve-btn" data-action="approve">Approve</button>
-      </div>
-    </article>
+    <tr data-search="${escapeHtml(searchText)}" data-status="${item.kind}">
+      <td class="review-c-req">
+        <span class="review-num">${escapeHtml(shortId(item.orderId))}</span>
+        <span class="review-meta">${kind.dated} ${formatDate(item.at)}</span>
+      </td>
+      <td class="review-c-item">${itemCell(item, kind.meta(item))}</td>
+      <td class="review-c-match">
+        <span class="review-num">${detail}</span>
+        <span class="review-meta">${detailLabel}</span>
+      </td>
+      <td class="review-c-status">${kind.badge}</td>
+      <td class="review-c-act review-col-action">
+        <button type="button" class="review-open-btn" data-open-item="${escapeHtml(item.id)}">Review</button>
+      </td>
+    </tr>
   `;
 }
 
-async function fetchReviewableConfirmations() {
-  const response = await authorizedFetch("/api/admin/delivery-confirmations");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Failed to load confirmations");
-  return result.items;
-}
-
-function renderConfirmations(items) {
-  if (items.length === 0) {
-    listEl.innerHTML = `<p class="default-paragraph">Nothing waiting on review.</p>`;
-    return;
-  }
-
-  // .set() per item, not a fresh Map -- the disputes section below shares
-  // this same lookup (order ids are unique across both, confirmations and
-  // disputes are mutually exclusive statuses), and reassigning the whole
-  // Map here would wipe out whichever section rendered first.
-  items.forEach((item) => confirmationPhotosById.set(item.orderId, item.photoUrls.map((url) => ({ url }))));
-
-  listEl.innerHTML = items.map(reviewCard).join("");
-}
-
-function disputeCard(item) {
-  const images = item.photoUrls
-    .map((url, index) => `<img src="${escapeHtml(url)}" alt="Dispute photo" data-image-index="${index}" />`)
-    .join("");
-
+function quoteSection(item) {
+  if (!item.comment) return "";
   return `
-    <article class="review-card" data-order-id="${item.orderId}" data-amount="${item.saleAmount}">
-      <div class="review-card-header">
-        <div class="review-card-heading">
-          <h3>#${item.orderId.slice(-8)}</h3>
-          <span class="review-submitted-date">Submitted ${formatSubmittedDate(item)}</span>
-        </div>
-        <span class="status-badge status-disputed">disputed</span>
-      </div>
-      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; Buyer: ${escapeHtml(item.buyerEmail || item.buyerId)} &mdash; $${item.saleAmount}</p>
-      ${trackingInfoHTML(item)}
-      <p class="default-paragraph">"${escapeHtml(item.comment)}"</p>
-      <div class="review-images">${images}</div>
-      <div class="dispute-return-shipping-field">
-        <label for="return-shipping-cost-${item.orderId}">Return shipping cost (only used if upheld)</label>
-        <input type="number" id="return-shipping-cost-${item.orderId}" class="return-shipping-cost-input" min="0" step="0.01" placeholder="0.00" />
-      </div>
-      <div class="review-actions">
-        <button type="button" class="reject-btn" data-action="uphold">Uphold (Refund Buyer)</button>
-        <button type="button" class="approve-btn" data-action="reject">Reject (Release Payout)</button>
-      </div>
-    </article>
+    <section class="review-panel-section">
+      <h3>What the buyer said</h3>
+      <p class="review-quote">${escapeHtml(item.comment)}</p>
+    </section>
   `;
 }
 
-async function fetchDisputes() {
-  const response = await authorizedFetch("/api/admin/disputes");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Failed to load disputes");
-  return result.items;
-}
-
-function renderDisputes(items) {
-  if (items.length === 0) {
-    disputesListEl.innerHTML = `<p class="default-paragraph">No disputes waiting on review.</p>`;
-    return;
-  }
-
-  items.forEach((item) => confirmationPhotosById.set(item.orderId, item.photoUrls.map((url) => ({ url }))));
-
-  disputesListEl.innerHTML = items.map(disputeCard).join("");
-}
-
-async function handleDisputeAction(card, action) {
-  const orderId = card.dataset.orderId;
-  let body;
-
-  if (action === "uphold") {
-    const costInput = card.querySelector(".return-shipping-cost-input");
-    const returnShippingCost = parseFloat(costInput?.value || "0") || 0;
-
-    if (!window.confirm(`Refund the buyer $${card.dataset.amount} for this order${returnShippingCost > 0 ? `, and charge the seller $${returnShippingCost.toFixed(2)} return shipping` : ""}? This cannot be undone.`)) {
-      return;
-    }
-
-    body = JSON.stringify({ returnShippingCost });
-  }
-
-  const response = await authorizedFetch(`/api/orders/${orderId}/dispute/${action}`, { method: "POST", body });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Action failed");
-
-  const payoutSucceeded = result.payout?.status === "transferred" || result.payout?.status === "absorbed_by_debt";
-  if (action === "reject" && !payoutSucceeded) {
-    alert(`Dispute rejected, but the payout could not be released: ${result.payout?.payoutHoldReason || "unknown reason"}. It's been recorded as failed and can be retried from the Failed Payouts section.`);
-  }
-
-  await loadDisputesScreen();
-}
-
-function wireDisputeActions() {
-  disputesListEl.addEventListener("click", (event) => {
-    const image = event.target.closest(".review-images img");
-    if (image) {
-      openCarousel(image);
-      return;
-    }
-
-    const button = event.target.closest("button[data-action]");
-    if (!button) return;
-
-    const card = button.closest(".review-card");
-    handleDisputeAction(card, button.dataset.action).catch((error) => {
-      console.error("Dispute action failed:", error);
-      alert("Action failed: " + error.message);
-    });
-  });
-}
-
-async function loadDisputesScreen() {
-  const items = await fetchDisputes();
-  renderDisputes(items);
-}
-
-function failedPayoutCard(item) {
-  const attemptedDate = item.attemptedAt
-    ? new Date(item.attemptedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : "--";
-
-  return `
-    <article class="review-card" data-order-id="${item.orderId}">
-      <div class="review-card-header">
-        <div class="review-card-heading">
-          <h3>#${item.orderId.slice(-8)}</h3>
-          <span class="review-submitted-date">Attempted ${attemptedDate}</span>
-        </div>
-        <span class="status-badge status-failed">failed</span>
-      </div>
-      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; $${item.amount}</p>
-      <p class="default-paragraph">Reason: ${escapeHtml(item.payoutHoldReason)}${item.lastError ? ` (${escapeHtml(item.lastError)})` : ""}</p>
-      <div class="review-actions">
-        <button type="button" class="approve-btn" data-action="retry">Retry Payout</button>
-      </div>
-    </article>
-  `;
-}
-
-async function fetchFailedPayouts() {
-  const response = await authorizedFetch("/api/admin/failed-payouts");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Failed to load failed payouts");
-  return result.items;
-}
-
-function renderFailedPayouts(items) {
-  if (items.length === 0) {
-    failedPayoutsListEl.innerHTML = `<p class="default-paragraph">No failed payouts right now.</p>`;
-    return;
-  }
-
-  failedPayoutsListEl.innerHTML = items.map(failedPayoutCard).join("");
-}
-
-async function handleRetryAction(card) {
-  const orderId = card.dataset.orderId;
-
-  const response = await authorizedFetch(`/api/orders/${orderId}/payout/retry`, { method: "POST" });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Retry failed");
-
-  if (result.payout?.status !== "transferred") {
-    alert(`Payout still couldn't be released: ${result.payout?.payoutHoldReason || "unknown reason"}${result.payout?.lastError ? ` (${result.payout.lastError})` : ""}.`);
-  }
-
-  await loadFailedPayoutsScreen();
-}
-
-function wireFailedPayoutActions() {
-  failedPayoutsListEl.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-action='retry']");
-    if (!button) return;
-
-    const card = button.closest(".review-card");
-    handleRetryAction(card).catch((error) => {
-      console.error("Payout retry failed:", error);
-      alert("Retry failed: " + error.message);
-    });
-  });
-}
-
-async function loadFailedPayoutsScreen() {
-  const items = await fetchFailedPayouts();
-  renderFailedPayouts(items);
-}
-
-function inTransitCard(item) {
-  const formatDate = (ms) => (ms ? new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "--");
-  const carrierStatus = item.trackingStatusDescription
-    ? `${escapeHtml(item.trackingStatusDescription)} (updated ${formatDate(item.trackingUpdatedAt)})`
-    : "No carrier updates received yet";
-
-  return `
-    <article class="review-card" data-order-id="${item.orderId}">
-      <div class="review-card-header">
-        <div class="review-card-heading">
-          <h3>#${item.orderId.slice(-8)}</h3>
-          <span class="review-submitted-date">Shipped ${formatDate(item.shippedAt)}</span>
-        </div>
-        <span class="status-badge status-submitted">shipped</span>
-      </div>
-      <p class="default-paragraph"><strong>${escapeHtml(item.itemName)}</strong> &mdash; Buyer: ${escapeHtml(item.buyerEmail || item.buyerId)}</p>
-      ${trackingInfoHTML(item)}
-      <p class="default-paragraph">Carrier status: ${carrierStatus}</p>
-      <div class="review-actions">
-        <button type="button" class="approve-btn" data-action="mark-delivered">Mark Delivered</button>
-      </div>
-    </article>
-  `;
-}
-
-async function loadInTransitScreen() {
-  const response = await authorizedFetch("/api/admin/in-transit-orders");
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || "Failed to load in-transit orders");
-
-  inTransitListEl.innerHTML = result.items.length
-    ? result.items.map(inTransitCard).join("")
-    : `<p class="default-paragraph">No prepaid orders in transit right now.</p>`;
-}
-
-function wireInTransitActions() {
-  inTransitListEl.addEventListener("click", async (event) => {
-    const button = event.target.closest("button[data-action='mark-delivered']");
-    if (!button) return;
-
-    // Starts the buyer's 3-day confirmation window (and the seller's payout
-    // clock), so it gets the same explicit confirm the dispute refund does.
-    if (!window.confirm("Mark this order delivered? Only do this after the carrier's tracking page confirms delivery.")) return;
-
-    const orderId = button.closest(".review-card").dataset.orderId;
-    try {
-      const response = await authorizedFetch(`/api/admin/orders/${orderId}/mark-delivered`, { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || "Mark delivered failed");
-      await loadInTransitScreen();
-    } catch (error) {
-      console.error("Mark delivered failed:", error);
-      alert("Mark delivered failed: " + error.message);
-    }
-  });
-}
-
-async function authorizedFetch(url, options = {}) {
-  // Force refresh -- same reasoning as authentication-review.js: a cached
-  // token issued before the admin claim was granted won't carry it.
-  const idToken = await auth.currentUser.getIdToken(true);
-
-  return fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${idToken}`,
-      ...options.headers,
-    },
-  });
-}
-
-async function handleAction(card, action) {
-  const orderId = card.dataset.orderId;
-
-  if (action === "approve") {
-    const response = await authorizedFetch(`/api/orders/${orderId}/delivery-confirmation/approve`, { method: "POST" });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Approval failed");
-
-    if (result.payout?.status !== "transferred") {
-      alert(`Confirmation approved, but the payout could not be released: ${result.payout?.payoutHoldReason || "unknown reason"}. It's been recorded as failed and can be retried once resolved.`);
-    }
-  }
-
-  await loadReviewScreen();
-}
-
-function renderCarouselImage() {
-  const { images, index } = carouselState;
-  carouselImageEl.src = images[index]?.url || "";
-}
-
-function showNextImage() {
-  const { images } = carouselState;
-  if (images.length === 0) return;
-  carouselState.index = (carouselState.index + 1) % images.length;
-  renderCarouselImage();
-}
-
-function showPrevImage() {
-  const { images } = carouselState;
-  if (images.length === 0) return;
-  carouselState.index = (carouselState.index - 1 + images.length) % images.length;
-  renderCarouselImage();
-}
-
-function closeCarousel() {
-  carouselModal.hidden = true;
-}
-
-function openCarousel(imageEl) {
-  const card = imageEl.closest(".review-card");
-  carouselState.images = confirmationPhotosById.get(card.dataset.orderId) || [];
-  carouselState.index = Number(imageEl.dataset.imageIndex) || 0;
-  renderCarouselImage();
-  carouselModal.hidden = false;
-}
-
-// Built once and reused for every card, rather than one modal per order.
-function initImageCarousel() {
-  carouselModal = document.createElement("div");
-  carouselModal.className = "carousel-modal";
-  carouselModal.hidden = true;
-  carouselModal.innerHTML = `
-    <button type="button" class="carousel-close" aria-label="Close">&times;</button>
-    <button type="button" class="carousel-prev" aria-label="Previous image">&#8249;</button>
-    <img class="carousel-image" alt="Delivery confirmation photo" />
-    <button type="button" class="carousel-next" aria-label="Next image">&#8250;</button>
-  `;
-  document.body.appendChild(carouselModal);
-
-  carouselImageEl = carouselModal.querySelector(".carousel-image");
-  carouselModal.querySelector(".carousel-close").addEventListener("click", closeCarousel);
-  carouselModal.querySelector(".carousel-prev").addEventListener("click", showPrevImage);
-  carouselModal.querySelector(".carousel-next").addEventListener("click", showNextImage);
-
-  carouselModal.addEventListener("click", (event) => {
-    if (event.target === carouselModal) closeCarousel();
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (carouselModal.hidden) return;
-    if (event.key === "Escape") closeCarousel();
-    if (event.key === "ArrowRight") showNextImage();
-    if (event.key === "ArrowLeft") showPrevImage();
-  });
-}
-
-function wireActions() {
-  listEl.addEventListener("click", (event) => {
-    const image = event.target.closest(".review-images img");
-    if (image) {
-      openCarousel(image);
-      return;
-    }
-
-    const button = event.target.closest("button[data-action]");
-    if (!button) return;
-
-    const card = button.closest(".review-card");
-    handleAction(card, button.dataset.action).catch((error) => {
-      console.error("Reviewer action failed:", error);
-      alert("Action failed: " + error.message);
-    });
-  });
-}
-
-async function loadReviewScreen() {
-  const items = await fetchReviewableConfirmations();
-  renderConfirmations(items);
-}
-
-async function init() {
-  const currentUser = await checkUserStatus();
-
-  if (!currentUser) {
-    window.location.href = "/login";
-    return;
-  }
-
-  // UX-only gate -- real enforcement is GET /api/admin/delivery-confirmations
-  // and the approve endpoint's server-side isAdmin checks.
-  const tokenResult = await auth.currentUser.getIdTokenResult(true);
-
-  if (tokenResult.claims.admin !== true) {
-    guardEl.style.display = "block";
-    listEl.style.display = "none";
-    disputesListEl.style.display = "none";
-    failedPayoutsListEl.style.display = "none";
-    inTransitListEl.style.display = "none";
-    return;
-  }
-
-  document.getElementById("review-queues").hidden = false;
-
-  initImageCarousel();
-  wireActions();
-  wireDisputeActions();
-  wireFailedPayoutActions();
-  wireInTransitActions();
-  // In parallel, and independent: one failing list mustn't leave the others on "Loading...".
-  const screens = [
-    [loadReviewScreen, listEl],
-    [loadDisputesScreen, disputesListEl],
-    [loadFailedPayoutsScreen, failedPayoutsListEl],
-    [loadInTransitScreen, inTransitListEl]
+function orderDetails(item, rows, heading = "Order details") {
+  const all = [
+    ["Buyer", escapeHtml(buyerOf(item))],
+    ...rows,
+    ["Carrier", escapeHtml(carrierOf(item)?.name || item.shippingCarrier || "--")],
+    ["Tracking", trackingLink(item)],
   ];
-  await Promise.all(screens.map(([load, el]) => load().catch((error) => {
-    console.error("Admin list failed to load:", error);
-    el.innerHTML = `<p class="default-paragraph">Couldn't load this list. Refresh to try again.</p>`;
-  })));
+  return `
+    <section class="review-panel-section">
+      <h3>${heading}</h3>
+      <dl class="review-panel-details">
+        ${all.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}
+      </dl>
+    </section>
+  `;
 }
 
-init();
+function confirmationBody(item) {
+  return `
+    <section class="review-panel-section">
+      <h3>Buyer's rating</h3>
+      <p class="review-num">${escapeHtml(ratingOf(item))}</p>
+    </section>
+    ${quoteSection(item)}
+    <section class="review-panel-section">
+      <h3>Buyer's photos (${item.photoUrls.length})</h3>
+      ${photoGrid(item.photoUrls)}
+    </section>
+    ${orderDetails(item, [])}
+
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Approving releases the seller's payout.</p>
+      <button type="button" class="approve-btn" data-action="approve">Approve payout</button>
+    </div>
+  `;
+}
+
+function disputeBody(item) {
+  return `
+    ${quoteSection(item)}
+    <section class="review-panel-section">
+      <h3>Buyer's photos (${item.photoUrls.length})</h3>
+      ${photoGrid(item.photoUrls)}
+    </section>
+    ${orderDetails(item, [["Sale price", escapeHtml(priceOf(item))]])}
+
+    <section class="review-panel-section">
+      <label for="return-shipping-input">Return shipping cost</label>
+      <span class="review-money">
+        <span aria-hidden="true">$</span>
+        <input id="return-shipping-input" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-describedby="return-shipping-hint" data-draft />
+      </span>
+      <p id="return-shipping-hint" class="review-meta">Only used if you refund the buyer. The seller is charged this amount.</p>
+    </section>
+
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Both ask you to confirm first. Neither can be undone.</p>
+      <button type="button" class="approve-btn" data-action="pay-seller">Pay seller</button>
+      <button type="button" class="reject-btn" data-action="refund-buyer">Refund buyer</button>
+    </div>
+  `;
+}
+
+function failedBody(item) {
+  const known = HOLD_REASONS[item.payoutHoldReason];
+  const why = known
+    ? `${known.charAt(0).toUpperCase()}${known.slice(1)}.`
+    : `No plain-words reason for this one. Reason code: ${item.payoutHoldReason || "none"}.`;
+
+  return `
+    <section class="review-panel-section">
+      <h3>Why it failed</h3>
+      <p class="review-quote">${escapeHtml(why)}</p>
+      ${item.lastError ? `<p class="review-meta">Stripe said: ${escapeHtml(item.lastError)}</p>` : ""}
+    </section>
+
+    <section class="review-panel-section">
+      <h3>Payout details</h3>
+      <dl class="review-panel-details">
+        <div><dt>Amount</dt><dd>${escapeHtml(payoutOf(item))}</dd></div>
+        <div><dt>Order</dt><dd>${escapeHtml(item.orderId)}</dd></div>
+      </dl>
+    </section>
+
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Retry once the problem above is fixed.</p>
+      <button type="button" class="approve-btn" data-action="retry">Retry payout</button>
+    </div>
+  `;
+}
+
+function transitBody(item) {
+  return `
+    ${orderDetails(item, [
+      ["Carrier status", escapeHtml(carrierStatusOf(item))],
+      ["Last update", formatDate(item.trackingUpdatedAt)],
+    ], "Shipping")}
+
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Check the carrier's page first. This starts the buyer's 3 days to confirm.</p>
+      <button type="button" class="approve-btn" data-action="mark-delivered">Mark delivered</button>
+    </div>
+  `;
+}
+
+function renderCard(item) {
+  const kind = KINDS[item.kind];
+  return `
+    <article class="review-card" data-item-id="${escapeHtml(item.id)}">
+      <header class="review-panel-head">
+        <h2>${escapeHtml(shortId(item.orderId))} ${kind.badge}</h2>
+        ${itemCell(item, `${kind.dated} ${formatDate(item.at)}`)}
+      </header>
+      ${kind.body(item)}
+    </article>
+  `;
+}
+
+// Empty means no return shipping. Dollars and cents only: the server keeps it to the cent.
+function parseShippingCost(text) {
+  const amount = text.replace(/^\$/, "").trim();
+  if (amount === "") return 0;
+  return /^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(amount) ? Number(amount) : null;
+}
+
+function confirmAction(item, action, draft) {
+  const id = shortId(item.orderId);
+  if (action === "approve") {
+    return window.confirm(`Approve ${id}? This releases the seller's payout and can't be undone.`);
+  }
+  if (action === "retry") {
+    return window.confirm(`Retry the payout for ${id}? If it goes through, the seller is paid ${payoutOf(item)}.`);
+  }
+  if (action === "pay-seller") {
+    return window.confirm(`Pay the seller for ${id}? This closes the buyer's report, releases the seller's payout and can't be undone.`);
+  }
+  if (action === "mark-delivered") {
+    return window.confirm(`Mark ${id} delivered? Only do this after the carrier's tracking page shows it was delivered. The buyer then has 3 days to confirm.`);
+  }
+
+  const shippingCost = parseShippingCost(draft);
+  if (shippingCost === null) {
+    alert("Enter the return shipping cost in dollars, like 12.50, or leave it empty.");
+    return false;
+  }
+  // A return label costing more than the item is almost always a typo, like 1250 for 12.50.
+  if (item.saleAmount != null && shippingCost > Number(item.saleAmount)) {
+    alert(`The return shipping cost can't be more than the sale price ($${item.saleAmount}). Check for a typo.`);
+    return false;
+  }
+  const charge = shippingCost > 0 ? `, and charge the seller $${shippingCost.toFixed(2)} for return shipping` : "";
+  // The server refunds the whole payment (shipping and tax too), not just the sale price.
+  return window.confirm(`Refund the buyer's full payment for ${id}${charge}? This can't be undone.`);
+}
+
+// Approved either way. A payout that didn't go through is saved as failed for a retry.
+function warnIfUnpaid(item, payout) {
+  if (PAID.has(payout?.status)) return;
+  alert(`${shortId(item.orderId)} is approved, but the payout didn't go through: ${holdReason(payout)}. It's saved as a failed payout you can retry.`);
+}
+
+async function sendAction(item, action, draft) {
+  if (action === "mark-delivered") {
+    // "Already delivered" (the carrier's scan got there first) also comes back fine: it leaves the list either way.
+    await adminRequest(`/api/admin/orders/${encodeURIComponent(item.orderId)}/mark-delivered`, { method: "POST" });
+    return;
+  }
+
+  const order = `/api/orders/${encodeURIComponent(item.orderId)}`;
+
+  if (action === "refund-buyer") {
+    await adminRequest(`${order}/dispute/uphold`, {
+      method: "POST",
+      body: JSON.stringify({ returnShippingCost: parseShippingCost(draft) }),
+    });
+    return;
+  }
+
+  if (action === "retry") {
+    const { payout } = await adminRequest(`${order}/payout/retry`, { method: "POST" });
+    // Still failed: it stays in the list, and the panel redraws with the new reason.
+    if (!PAID.has(payout?.status)) alert(`${shortId(item.orderId)}'s payout still didn't go through: ${holdReason(payout)}.`);
+    return;
+  }
+
+  const url = { approve: `${order}/delivery-confirmation/approve`, "pay-seller": `${order}/dispute/reject` }[action];
+  // A new button must never fall through to a route that pays the seller.
+  if (!url) throw new Error(`Unknown action "${action}"`);
+  const { payout } = await adminRequest(url, { method: "POST" });
+  warnIfUnpaid(item, payout);
+}
+
+startReviewQueue({
+  emptyMessage: "No deliveries or payouts need a decision.",
+  fetchItems,
+  renderStats,
+  renderRow,
+  renderCard,
+  confirmAction,
+  sendAction,
+});

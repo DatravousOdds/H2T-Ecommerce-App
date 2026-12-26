@@ -552,6 +552,60 @@
   overflow-wrap: anywhere;
 }
 
+.review-panel-details a {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+/* An amount box with a "$" in front. The border is on the wrapper so the "$" sits inside it. */
+.review-money {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  margin-bottom: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  background: #fff;
+  color: #6b7280;
+}
+
+.review-money:focus-within {
+  border-color: var(--color-text-primary);
+}
+
+/* Two classes deep to beat the global input style in forms.css (grey, padded, 500px wide) */
+.review-panel .review-money input {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  color: var(--color-text-primary);
+}
+
+/* The buyer's own words, boxed so they read as a quote. pre-line keeps their line breaks. */
+.review-quote {
+  padding: 12px;
+  background: #fafafa;
+  border: 1px solid var(--color-border-primary);
+  border-radius: 8px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* A note under the quote, such as the raw error behind a failed payout */
+.review-quote + .review-meta {
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+
 .review-panel .review-notes {
   display: block;
   min-height: 84px;
@@ -836,26 +890,6 @@
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-}
-
-.dispute-return-shipping-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-bottom: 12px;
-}
-
-.dispute-return-shipping-field label {
-  font-size: 0.8rem;
-  color: #6b7280;
-}
-
-.return-shipping-cost-input {
-  width: 120px;
-  padding: 8px;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  font-family: inherit;
 }
 
 .review-actions button {

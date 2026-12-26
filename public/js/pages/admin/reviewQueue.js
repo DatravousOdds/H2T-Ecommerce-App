@@ -15,6 +15,8 @@ const statsEl = document.getElementById("review-stats");
 const queueEl = document.getElementById("review-queue");
 const rowsEl = document.getElementById("review-rows");
 const searchEl = document.getElementById("review-search");
+// Optional: only pages that list more than one kind of item have it.
+const statusEl = document.getElementById("review-status-filter");
 const noMatchEl = document.getElementById("review-no-match");
 const panelEl = document.getElementById("review-panel");
 const panelBodyEl = document.getElementById("review-panel-body");
@@ -37,6 +39,25 @@ export function photoGrid(urls) {
   return `<div class="review-images">${photos.join("")}</div>`;
 }
 
+// Item names and photo links come from sellers and buyers, so every value goes
+// through escapeHtml: these pages run in an admin's session.
+export function itemCell(item, meta) {
+  // lazy: the photos are full size, so a long list only downloads the ones near the screen.
+  const thumb = item.photoUrls[0]
+    ? `<img class="review-thumb" loading="lazy" src="${escapeHtml(item.photoUrls[0])}" alt="" />`
+    : `<span class="review-thumb"></span>`;
+
+  return `
+    <div class="review-cell">
+      ${thumb}
+      <span class="review-item-name">
+        ${escapeHtml(item.itemName)}
+        <span class="review-meta">${escapeHtml(meta)}</span>
+      </span>
+    </div>
+  `;
+}
+
 export async function adminRequest(url, options = {}) {
   // Force refresh -- the server re-verifies whatever JWT is sent, and a
   // cached token issued before the admin claim was granted won't carry it.
@@ -55,8 +76,10 @@ export async function adminRequest(url, options = {}) {
 /**
  * fetchItems()                      -> [{ id, photoUrls, ... }] in display order
  * renderStats(items)                fills the number tiles
- * renderRow(item)                   -> <tr data-search="..."> with a [data-open-item] button
- * renderCard(item)                  -> <article class="review-card" data-item-id="...">
+ * renderRow(item)                   -> <tr data-search="..." data-status="..."> with a [data-open-item] button
+ * renderCard(item)                  -> <article class="review-card" data-item-id="...">, with at most
+ *                                      one [data-draft] field (notes, an amount): kept when the
+ *                                      panel closes, and passed below as `notes`
  * confirmAction(item, action, notes) -> false to stop before anything is sent
  * sendAction(item, action, notes)   saves the decision, throws if it was refused
  */
@@ -121,7 +144,7 @@ export async function startReviewQueue({
 
   function openPanel(id) {
     panelBodyEl.innerHTML = renderCard(itemsById.get(id));
-    const notesEl = panelBodyEl.querySelector(".review-notes");
+    const notesEl = panelBodyEl.querySelector("[data-draft]");
     if (notesEl) notesEl.value = draftNotes.get(id) || "";
     if (!panelEl.open) panelEl.showModal();
     updateActionButtons();
@@ -142,9 +165,10 @@ export async function startReviewQueue({
   // Only toggles rows already in the table, so typing costs no requests.
   function applySearch() {
     const term = searchEl.value.trim().toLowerCase();
+    const status = statusEl?.value || "";
     let visible = 0;
     for (const row of rowsEl.rows) {
-      row.hidden = !row.dataset.search.includes(term);
+      row.hidden = !row.dataset.search.includes(term) || (status !== "" && row.dataset.status !== status);
       if (!row.hidden) visible += 1;
     }
     noMatchEl.hidden = visible > 0;
@@ -186,7 +210,7 @@ export async function startReviewQueue({
   async function handleAction(card, action) {
     const id = card.dataset.itemId;
     const item = itemsById.get(id);
-    const notes = card.querySelector(".review-notes")?.value.trim() || "";
+    const notes = card.querySelector("[data-draft]")?.value.trim() || "";
 
     // A refresh can drop an item while its panel is open.
     if (!item) {
@@ -231,6 +255,10 @@ export async function startReviewQueue({
 
   function wireEvents() {
     searchEl.addEventListener("input", applySearch);
+    statusEl?.addEventListener("change", applySearch);
+    // A link ending in a filter value, like #failed from the admin dashboard, opens with that filter on.
+    const linked = location.hash.slice(1);
+    if (statusEl && [...statusEl.options].some((option) => option.value === linked)) statusEl.value = linked;
 
     rowsEl.addEventListener("click", (event) => {
       const button = event.target.closest("[data-open-item]");
@@ -240,7 +268,7 @@ export async function startReviewQueue({
     });
 
     panelEl.addEventListener("input", (event) => {
-      if (event.target.matches(".review-notes")) {
+      if (event.target.matches("[data-draft]")) {
         draftNotes.set(openCard().dataset.itemId, event.target.value);
       }
     });

@@ -185,16 +185,16 @@ function renderStats(stats) {
     ["Sales", formatMoney(orders.salesCents30d)]
   ].map(([label, value]) => `<div class="admin-headline__item"><dt>${label}</dt><dd>${value}</dd></div>`).join("");
   document.getElementById("admin-needs-action").innerHTML = [
-    { count: needsAction.disputes, label: "Disputes to review", href: `${reviewPage}#disputes-list` },
+    { count: needsAction.disputes, label: "Disputes to review", href: `${reviewPage}#dispute` },
     // Only orders whose seller has sent photos -- the rest are waiting on sellers.
     { count: needsAction.tier1, label: "Authentication photos to review", href: "/admin/order-authentication-review" },
     { count: needsAction.stuck, label: "Orders stuck over 3 days" },
-    { count: needsAction.failedPayouts, label: "Failed payouts", href: `${reviewPage}#failed-payouts-list` }
+    { count: needsAction.failedPayouts, label: "Failed payouts", href: `${reviewPage}#failed` }
   ].map(actionTile).join("");
 
   // In transit is information, not a task, so it lives with order statuses.
   document.getElementById("admin-in-transit").innerHTML = needsAction.inTransit
-    ? `<a class="admin-dashboard__panel-link" href="${reviewPage}#in-transit-list">${formatNumber(needsAction.inTransit)} prepaid-label ${needsAction.inTransit === 1 ? "order" : "orders"} in transit →</a>`
+    ? `<a class="admin-dashboard__panel-link" href="${reviewPage}#transit">${formatNumber(needsAction.inTransit)} prepaid-label ${needsAction.inTransit === 1 ? "order" : "orders"} in transit →</a>`
     : "No prepaid-label orders in transit";
 
   document.getElementById("admin-users").innerHTML = [
