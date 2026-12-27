@@ -54,6 +54,42 @@ async function getRatesForCarrier(carrierCode, shipmentDetails) {
 
 }
 
+// Hexxo only lists clothing/accessories, so USPS's restricted-content rate
+// classes (media mail and its close relatives) are never legitimate for a
+// listing and should never reach the seller's courier picker. Matching on
+// single words with a boundary check rather than the full USPS product name
+// since carriers are inconsistent about exact naming.
+const RESTRICTED_COURIER_KEYWORD_PATTERNS = [/\bmedia\b/, /\blibrary\b/, /\bbound printed matter\b/];
+
+function isRestrictedCourierRate(rate) {
+  // Normalize hyphens/underscores to spaces so "USPS Media Mail" and
+  // ShipStation's snake_case serviceCode ("usps_media_mail") both match the
+  // same way.
+  const haystack = `${rate.serviceName ?? ""} ${rate.serviceCode ?? ""}`.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ");
+  return RESTRICTED_COURIER_KEYWORD_PATTERNS.some((pattern) => pattern.test(haystack));
+}
+
+// Prices only international packages, so it fails on every US one
+const INTERNATIONAL_CARRIER = "globalpost";
+
+// Every rate a listing may use, cheapest first. A carrier that fails is left out, which
+// is fine when the seller picks. When code picks the cheapest, ask for everyCarrier: the
+// missing one may have been cheaper, and the seller pays the difference.
+async function quoteRates(shipmentDetails, { everyCarrier = false } = {}) {
+    const codes = await getWalletCarrierCodes();
+    const results = await Promise.allSettled(codes.map(code => getRatesForCarrier(code, shipmentDetails)));
+    results.forEach((result, i) => {
+        if (result.status === "rejected") console.error(`No rates from ${codes[i]}:`, result.reason.message);
+    });
+    // Otherwise a ShipStation outage reaches the seller as "no rates for this package".
+    if (results.every(result => result.status === "rejected")) throw new Error("every carrier failed");
+    const missing = codes.filter((code, i) => results[i].status === "rejected" && code !== INTERNATIONAL_CARRIER);
+    if (everyCarrier && missing.length) throw new Error(`no answer from ${missing.join(", ")}`);
+    return results.filter(result => result.status === "fulfilled").flatMap(result => result.value)
+        .filter(rate => !isRestrictedCourierRate(rate))
+        .sort((a, b) => (a.shipmentCost + a.otherCost) - (b.shipmentCost + b.otherCost));
+}
+
 async function createLabel(labelDetails) {
 
     const request = await fetch('https://ssapi.shipstation.com/shipments/createlabel', {
@@ -145,4 +181,4 @@ async function updateWebhook(webhookId, { name, url, headers }) {
     });
 }
 
-module.exports = { getWalletCarrierCodes, getRatesForCarrier, createLabel, toV2LabelId, getLabelTracking, listWebhooks, createWebhook, updateWebhook }
+module.exports = { getWalletCarrierCodes, getRatesForCarrier, quoteRates, createLabel, toV2LabelId, getLabelTracking, listWebhooks, createWebhook, updateWebhook }

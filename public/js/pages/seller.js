@@ -4,7 +4,7 @@ import { collection, setDoc } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
-import { colors, CATEGORY_DEFAULTS, CATEGORY_FIELDS } from '../core/listingShape.js';
+import { colors, CATEGORY_DEFAULTS, CATEGORY_FIELDS, isCompleteShipFrom, rateRequest } from '../core/listingShape.js';
 import { getFileType, photoProblem, shrinkPhoto } from '../core/photoFiles.js';
 import { estimateTakeHome, initListingSummary } from './sellerSummary.js';
 
@@ -171,13 +171,6 @@ const authRequestId = new URLSearchParams(window.location.search).get('authReque
 
 const storage = getStorage(app, 'gs://ecom-website-94d87');
 
-const PLACEHOLDER_DESTINATION = {
-    line_1: "1 Main St",
-    city:    "Kansas City",    // geographically central US
-    state:   "MO",
-    postal_code:     "64101",
-    country_alpha2: "US"
-};
 // ShipStation's /shipments/getrates response has no delivery-time field at
 // all (just serviceName/serviceCode/shipmentCost/otherCost) -- these are each
 // carrier's own published transit-time range, keyed by serviceCode since
@@ -1676,9 +1669,6 @@ function handleVideoUpload(input, preview, removeBtn) {
 }
 
 
-const SHIP_FROM_FIELDS = ['address', 'city', 'state', 'zipCode', 'country'];
-const isCompleteShipFrom = (shipping) => SHIP_FROM_FIELDS.every(field => shipping?.[field]);
-
 // The profile is cached per browser tab, so an address added in another tab is
 // missing here until it is read fresh. Returns null when there really isn't one.
 async function getShipFromAddress() {
@@ -1711,31 +1701,10 @@ async function fetchShippingRates(parcel) {
             return;
         }
 
-        const payload = {
-            fromPostalCode: shipping.zipCode,
-            toState: PLACEHOLDER_DESTINATION.state,
-            toCountry: PLACEHOLDER_DESTINATION.country_alpha2,
-            toPostalCode: PLACEHOLDER_DESTINATION.postal_code,
-            weight: {
-                value: parseFloat(parcel.weight),
-                units: "pounds"
-            },
-            dimensions: {
-                units: "inches",
-                length: parseFloat(parcel.length),
-                width: parseFloat(parcel.width),
-                height: parseFloat(parcel.height)
-            },
-            // "other" is too ambiguous a category to commit to a package type --
-            // every other category ships in a box, so declaring it gets a more
-            // accurate rate instead of ShipStation guessing from dimensions alone.
-            ...(parcel.category !== 'other' ? { packageCode: "package" } : {})
-        };
-
         const response = await fetch('/rates/compare', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json'},
-                body: JSON.stringify(payload)
+                body: JSON.stringify(rateRequest(parcel, shipping.zipCode))
         })
 
         if (!response.ok) {

@@ -47,7 +47,8 @@ function fakeDb() {
 }
 
 const id = (name) => name.padEnd(20, "0");
-const phone = { firstName: "Ann", lastName: "Lee", shipping: { phoneNumber: "+1 (415) 555-0142" } };
+const address = { address: "1 Main St", city: "Austin", state: "TX", zipCode: "78701", country: "US" };
+const phone = { firstName: "Ann", lastName: "Lee", shipping: { phoneNumber: "+1 (415) 555-0142", ...address } };
 const item = (name, changes) => ({
   id: id(name), photoIds: [id(`${name}Front`), id(`${name}Tag`)], title: " Dunk Low ", brand: "Nike ", category: "men-sneakers", color: "black",
   size: "10", condition: "good", price: 120, description: "Worn twice.\n", ship: "", answer: null, sizeOk: false, checked: true,
@@ -77,8 +78,18 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   };
   db.store.set("bulkDesks/ann", { rev: 3, ship, unsorted: [id("loose")], items, updatedAt: 1, free: { month: "2026-12", used: 2 } });
   if (profile) db.store.set("userProfiles/ann", profile);
-  const bulk = createBulkUpload({ db, bucket, now: () => Date.UTC(2026, 11, 26) });
-  return { db, files, hooks, bulk, desk: () => db.store.get("bulkDesks/ann"), listing: (name) => db.store.get(`listings/${id(name)}`), listings: () => [...db.store.keys()].filter((key) => key.startsWith("listings/")) };
+  const clock = { now: Date.UTC(2026, 11, 26) };
+  const quotes = [];
+  const quoteRates = async (details, options) => {
+    assert.deepEqual(options, { everyCarrier: true }, "nobody checks the price, so every carrier must answer");
+    quotes.push(details);
+    return hooks.quote ? hooks.quote(details) : [
+      { carrierCode: "ups_walleted", serviceCode: "ups_ground", serviceName: "UPS Ground", shipmentCost: 8, otherCost: 0.784 },
+      { carrierCode: "stamps_com", serviceCode: "usps_priority_mail", serviceName: "USPS Priority Mail", shipmentCost: 11, otherCost: 0 },
+    ];
+  };
+  const bulk = createBulkUpload({ db, bucket, quoteRates, now: () => clock.now });
+  return { clock, quotes, db, files, hooks, bulk, desk: () => db.store.get("bulkDesks/ann"), listing: (name) => db.store.get(`listings/${id(name)}`), listings: () => [...db.store.keys()].filter((key) => key.startsWith("listings/")) };
 }
 
 (async () => {
@@ -147,10 +158,58 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   await refused("not_ready", { price: null, title: " " }, {}, /title, price/);
   await refused("not_ready", { match: { ...match, proof: null } }, {}, /confirm the product/);
   await refused("not_ready", { photoIds: [] });
-  await refused("prepaid", {}, { ship: "prepaid" });
-  await refused("prepaid", { ship: "prepaid" });
+  // A prepaid label needs somewhere to ship from; shipping it yourself doesn't
+  for (const field of Object.keys(address)) await refused("address", {}, { ship: "prepaid", profile: { ...phone, shipping: { ...phone.shipping, [field]: "" } } });
+  await posted({}, { profile: { ...phone, shipping: { phoneNumber: "4155550142" } } });
   for (const profile of [null, {}, { ...phone, firstName: " " }, { ...phone, lastName: undefined }, { ...phone, shipping: undefined }, { ...phone, shipping: { phoneNumber: "555-0142" } },
     { ...phone, shipping: {}, phoneNumber: "4155550142" }, { ...phone, shipping: { phoneNumber: 5 } }]) await refused("contact", {}, { profile });
+
+  // Prepaid: the shipping the one-item form saves, with the usual box and the cheapest price
+  const ask = (length, width, height, weight) => ({
+    fromPostalCode: "78701", toState: "MO", toCountry: "US", toPostalCode: "64101",
+    weight: { value: weight, units: "pounds" }, dimensions: { units: "inches", length, width, height }, packageCode: "package",
+  });
+  for (const [category, size, kind, ...box] of [["men-sneakers", "10", "sneakers", 14, 10, 6, 2.5], ["women-shoes", "8", "shoes", 14, 10, 6, 3],
+    ["men-apparel", "M", "apparel", 14, 12, 4, 1.5], ["women-bags", "", "bags", 14, 12, 6, 3], ["other", "", "other", 12, 9, 4, 1]]) {
+    shop = setup([item("a", { category, size })], { ship: "prepaid" });
+    assert.equal((await shop.bulk.postItem("ann", id("a"))).ok, true);
+    const [length, width, height, weight] = box.map(String);
+    assert.deepEqual(shop.listing("a").shipping, {
+      carrierCode: "ups_walleted", serviceCode: "ups_ground", service_name: "UPS Ground", estimateRate: 8.78,
+      parcel: { length, width, height, weight, category: kind },
+    });
+    // "other" asks for a box too: that is the label that gets bought
+    assert.deepEqual(shop.quotes, [ask(...box)]);
+  }
+  shop = setup([item("a", { ship: "prepaid" })]);
+  await shop.bulk.postItem("ann", id("a"));
+  assert.equal(shop.listing("a").shipping.carrierCode, "ups_walleted", "one prepaid item in a ship-it-yourself batch");
+  shop = setup([item("a")]);
+  await shop.bulk.postItem("ann", id("a"));
+  assert.equal(shop.quotes.length, 0, "no price is asked for when the seller ships");
+
+  // ShipStation allows few price checks a minute, so the same box from the same place is asked once, for 10 minutes
+  shop = setup(["a", "b", "c", "d", "e"].map((name) => item(name, name === "c" ? { category: "women-bags", size: "" } : {})), { ship: "prepaid" });
+  await Promise.all(["a", "b", "c"].map((name) => shop.bulk.postItem("ann", id(name))));
+  assert.equal(shop.quotes.length, 2);
+  shop.clock.now += 11 * 60 * 1000;
+  await shop.bulk.postItem("ann", id("d"));
+  assert.equal(shop.quotes.length, 3);
+  shop.db.store.set("userProfiles/ann", { ...phone, shipping: { ...phone.shipping, zipCode: "10001" } });
+  await shop.bulk.postItem("ann", id("e"));
+  assert.deepEqual([shop.quotes.length, shop.quotes[3].fromPostalCode, shop.listings().length], [4, "10001", 5]);
+
+  // No price: the item stays, and trying again asks again
+  const free = { carrierCode: "x", serviceCode: "x", serviceName: "X", shipmentCost: 0, otherCost: 0 };
+  for (const quote of [async () => { throw new Error("ShipStation is down"); }, async () => [], async () => [free, { ...free, shipmentCost: undefined }]]) {
+    shop = setup([item("a")], { ship: "prepaid" });
+    const [before, stored] = [structuredClone(shop.desk()), shop.files.size];
+    shop.hooks.quote = quote;
+    result = await shop.bulk.postItem("ann", id("a"));
+    assert.deepEqual([result.ok, result.status, result.code, result.desk.items.length, shop.listings().length, shop.files.size, shop.desk()], [false, 409, "rates", 1, 0, stored, before]);
+    shop.hooks.quote = null;
+    assert.equal((await shop.bulk.postItem("ann", id("a"))).ok, true);
+  }
 
   // A photo is gone
   shop = setup([item("a")]);

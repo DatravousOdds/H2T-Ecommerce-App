@@ -32,14 +32,18 @@ function toJpeg(body) {
   return jpeg;
 }
 
+// ShipStation allows about 10 quotes a minute for the whole site, and a batch often shares one box
+const QUOTE_TTL_MS = 10 * 60 * 1000;
+
 const EMPTY = { rev: 0, ship: "prepaid", unsorted: [], items: [] };
 // Firestore's own kind of id. It also ends up in file paths, so nothing else gets through.
 const isId = (value) => typeof value === "string" && /^[A-Za-z0-9]{20}$/.test(value);
 
 /**
- * @param {{db:Object, bucket:Object, now?:()=>number}} deps  bucket is the one listing photos live in
+ * @param {{db:Object, bucket:Object, quoteRates:(details:Object, options:Object)=>Promise<Object[]>, now?:()=>number}} deps
+ *   bucket is the one listing photos live in; quoteRates is the one in services/shipstation.js
  */
-function createBulkUpload({ db, bucket, now = Date.now }) {
+function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
   const deskRef = (uid) => db.collection("bulkDesks").doc(uid);
 
   // The photo's id is also its link's key: 20 random characters, so a link can't be guessed
@@ -117,6 +121,38 @@ function createBulkUpload({ db, bucket, now = Date.now }) {
     return { ok: true, photo: photoView(uid, id) };
   }
 
+  const quotes = new Map(); // question -> { rate, askedAt }
+  function cheapestRate(details) {
+    for (const [key, { askedAt }] of quotes) if (now() - askedAt >= QUOTE_TTL_MS) quotes.delete(key);
+    const key = JSON.stringify(details);
+    if (!quotes.has(key)) {
+      const rate = quoteRates(details, { everyCarrier: true }).then((rates) => {
+        const found = rates.find(({ shipmentCost, otherCost }) => shipmentCost + otherCost > 0);
+        if (!found) throw new Error("no rates for this package");
+        return found;
+      });
+      const quote = { rate, askedAt: now() };
+      quotes.set(key, quote);
+      // Only prices are remembered, so trying again asks again
+      rate.catch(() => { if (quotes.get(key) === quote) quotes.delete(key); });
+    }
+    return quotes.get(key).rate;
+  }
+
+  // The cheapest label for the category's usual box, in the shape the one-item form saves
+  async function prepaidShipping(category, zipCode) {
+    const { CATEGORY_DEFAULTS, rateRequest } = await import("../../public/js/core/listingShape.js");
+    const kind = category.split("-")[1] ?? "other";
+    const { length, width, height, weight } = CATEGORY_DEFAULTS[kind];
+    const parcel = { length: String(length), width: String(width), height: String(height), weight: String(weight), category: kind };
+    // Always a box, even for "other": it's what the label is bought for, and nobody is there to spot an envelope's price
+    const rate = await cheapestRate({ ...rateRequest(parcel, zipCode), packageCode: "package" });
+    return {
+      carrierCode: rate.carrierCode, serviceCode: rate.serviceCode, service_name: rate.serviceName,
+      estimateRate: Number((rate.shipmentCost + rate.otherCost).toFixed(2)), parcel,
+    };
+  }
+
   // The item isn't on the desk. Either an earlier request posted it, or it never was this seller's.
   async function postedOrGone(uid, itemId) {
     const [listing, desk] = await Promise.all([db.collection("listings").doc(itemId).get(), open(uid)]);
@@ -147,7 +183,18 @@ function createBulkUpload({ db, bucket, now = Date.now }) {
     const missing = needs(item);
     if (missing.length) return refuse("not_ready", `This item still needs: ${missing.join(", ")}.`, desk);
     if (!hasContact(profile.data())) return refuse("contact", "Add your name and a 10-digit phone number first.", desk);
-    if (ship === "prepaid") return refuse("prepaid", "Prepaid labels aren't ready for bulk upload yet.", desk);
+    let shipping = "";
+    if (ship === "prepaid") {
+      const { isCompleteShipFrom } = await import("../../public/js/core/listingShape.js");
+      const from = profile.data().shipping;
+      if (!isCompleteShipFrom(from)) return refuse("address", "Add the address you ship from first.", desk);
+      try {
+        shipping = await prepaidShipping(item.category, from.zipCode);
+      } catch (error) {
+        console.error("Bulk upload couldn't get a shipping price:", error.message);
+        return refuse("rates", "We couldn't get a shipping price. Try again, or ship this item yourself.", desk);
+      }
+    }
 
     // A copy keeps the photo's link key. The names never change, so two requests at once write the same files.
     const images = item.photoIds.map((id, index) => {
@@ -173,7 +220,7 @@ function createBulkUpload({ db, bucket, now = Date.now }) {
       tx.create(db.collection("listings").doc(itemId), {
         ...listingFields(item),
         ...(kindOf(item) === "found" && { styleCode: item.match.sku }),
-        listingId: itemId, userId: uid, images, shipping: "", listingType: "standard", status: "active", createdAt: new Date(now()),
+        listingId: itemId, userId: uid, images, shipping, listingType: "standard", status: "active", createdAt: new Date(now()),
       });
       tx.set(deskRef(uid), { ...latest.desk, items: latest.desk.items.filter(({ id }) => id !== itemId), rev: latest.desk.rev + 1, updatedAt: now() });
       return null;

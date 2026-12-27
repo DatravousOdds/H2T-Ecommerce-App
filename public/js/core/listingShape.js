@@ -33,6 +33,23 @@ export const CATEGORY_DEFAULTS = {
     'other':       { length: 12, width: 9,  height: 4,  weight: 1.0 },
 };
 
+// What a carrier needs to know about where a prepaid package leaves from
+export const isCompleteShipFrom = (shipping) => ['address', 'city', 'state', 'zipCode', 'country'].every(field => shipping?.[field]);
+
+// The question sent to ShipStation for a price. The buyer isn't known yet, so it is
+// priced to Kansas City, the middle of the US.
+export function rateRequest({ length, width, height, weight, category }, fromPostalCode) {
+    return {
+        fromPostalCode, toState: 'MO', toCountry: 'US', toPostalCode: '64101',
+        weight: { value: parseFloat(weight), units: 'pounds' },
+        dimensions: { units: 'inches', length: parseFloat(length), width: parseFloat(width), height: parseFloat(height) },
+        // "other" is too ambiguous a category to commit to a package type --
+        // every other category ships in a box, so declaring it gets a more
+        // accurate rate instead of ShipStation guessing from dimensions alone.
+        ...(category !== 'other' && { packageCode: 'package' }),
+    };
+}
+
 function createSneakerFields(sizeRange) {
     return [
         { type: "dropdown", name: "size", options: [...sizeRange]},
