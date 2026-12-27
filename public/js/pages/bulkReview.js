@@ -4,7 +4,6 @@ import { escapeHtml } from '../core/escapeHtml.js';
 import { CATEGORY_FIELDS, sizeOptions } from '../core/listingShape.js';
 import { initPhotoDrag } from './bulkDrag.js';
 import { countPhotos, holdOrDrag, itemName, NEW, newItem } from './bulkGroup.js';
-import { createBatchSide } from './bulkSide.js';
 
 const LOOSE = 'loose'; // Where photos that aren't in an item are
 
@@ -14,7 +13,8 @@ const LEFT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke
 const SCREEN = `
     <div class="bulk-main">
     <div class="bulk-one-top"><button type="button" class="bulk-back" data-do="close">${LEFT}All items</button><span></span></div>
-    <h2 tabindex="-1"></h2>
+    <div class="bulk-done" hidden></div>
+    <h2 class="bulk-count" tabindex="-1"></h2>
     <p>Your work saves as you go. Open an item to check it.</p>
     <div class="bulk-list"></div>
     <section class="bulk-loose" data-drop="${LOOSE}" data-name="photos that aren't in an item" hidden>
@@ -24,6 +24,7 @@ const SCREEN = `
     </section>
     <div class="bulk-one-next"><button type="button" class="btn btn-primary" data-do="next"></button></div>
     </div>
+    <div class="bulk-look" hidden></div>
     <aside class="bulk-side" aria-label="Totals and shipping"></aside>`;
 
 const phone = matchMedia('(max-width: 640px)');
@@ -54,7 +55,7 @@ function form({ id, category }, optionalOpen) {
             <summary><b>Optional</b><span>Color, shipping</span></summary>
             <div class="bulk-fields">
                 ${field(id, 'color', 'Color', select('color', choices('color')))}
-                ${field(id, 'ship', 'Shipping', select('ship', '<option value="">Same as the batch</option><option value="prepaid">Hexxo prepaid label</option><option value="own">Ship it myself</option>'))}
+                ${field(id, 'ship', 'Shipping', select('ship', '<option value="">Same as the batch</option><option value="prepaid">Hexxo prepaid label</option><option value="own">Ship it yourself</option>'))}
             </div>
         </details>
         <label class="bulk-check"><input type="checkbox" id="bulk-checked-${id}" data-field="checked"> I checked these details and they match my item</label>`;
@@ -64,16 +65,14 @@ function form({ id, category }, optionalOpen) {
  * @param {HTMLElement} root
  * @param {{unsorted:()=>string[], looseCount:()=>number, items:()=>Object[], urlOf:(id:string)=>string, newId:()=>string, swap:(change:()=>void)=>void,
  *   arrange:(unsorted:string[], items:Object[], deleted?:string[])=>void, edited:()=>void, redraw:(focus:()=>void)=>void, toast:(text:string, undo?:()=>void)=>void,
- *   ship:()=>string, setShip:(ship:string)=>void, request:(path:string)=>Promise<Object>}} desk
+ *   drawSide:()=>void, posted:()=>boolean}} desk
  *   edited: something in an item changed. redraw: draw whichever screen is showing, then focus
- * @returns {{enter:()=>void, draw:()=>void, refresh:()=>void, sync:()=>void}}
+ * @returns {{enter:(id?:string)=>void, draw:()=>void, refresh:()=>void, sync:()=>void, settle:()=>void, bring:(id:string)=>void}}
  */
-export function createReviewScreen(root, desk) {
-    const { unsorted, looseCount, items, urlOf, newId, swap, arrange, edited, redraw, toast } = desk;
+export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, newId, swap, arrange, edited, redraw, toast, drawSide, posted }) {
     root.innerHTML = SCREEN;
     const find = (selector) => root.querySelector(selector);
     const list = find('.bulk-list');
-    const side = createBatchSide(find('.bulk-side'), desk);
     const cardOf = (id) => list.querySelector(`[data-item="${id}"]`);
     let open = ''; // the open item's id
     let optionalOpen = false;
@@ -177,7 +176,8 @@ export function createReviewScreen(root, desk) {
     function refresh() {
         const all = items();
         drawLoose();
-        find('h2').textContent = `${all.length} item${all.length === 1 ? '' : 's'} from your photos`;
+        find('.bulk-count').textContent = posted() ? `${all.length} left to finish` : `${all.length} item${all.length === 1 ? '' : 's'} from your photos`;
+        find('.bulk-main').classList.toggle('bulk-none', !all.length); // Everything is posted
         find('.bulk-one-top span').textContent = `${all.findIndex(({ id }) => id === open) + 1} of ${all.length}`;
         all.forEach((item) => {
             const box = cardOf(item.id), missing = needs(item);
@@ -189,7 +189,7 @@ export function createReviewScreen(root, desk) {
             pill.classList.toggle('bulk-ready', !missing.length);
         });
         root.querySelectorAll('[data-do="next"]').forEach((button) => { button.textContent = nextAfter(open) ? 'Next item' : 'Done'; });
-        side.draw();
+        drawSide();
     }
 
     // The next one that still needs something, going round to the top
@@ -218,11 +218,14 @@ export function createReviewScreen(root, desk) {
         settle();
         swap(() => {
             draw();
-            const box = cardOf(id || was);
-            if (!box) return find('h2').focus();
-            box.scrollIntoView({ block: id ? 'start' : 'nearest' });
-            box.querySelector('.bulk-row').focus({ preventScroll: true });
+            bring(id || was, id ? 'start' : 'nearest');
         });
+    }
+    function bring(id, block = 'start') {
+        const box = cardOf(id);
+        if (!box) return find('.bulk-count').focus();
+        box.scrollIntoView({ block });
+        box.querySelector('.bulk-row').focus({ preventScroll: true });
     }
 
     // On a phone an open item fills the screen, so it gets its own step for the Back button
@@ -245,9 +248,11 @@ export function createReviewScreen(root, desk) {
         if (phone.matches && open && !root.hidden && !history.state?.item) history.pushState({ bulk: true, item: open }, '');
     });
 
-    function enter() {
+    // id: the item to open
+    function enter(id) {
         optionalOpen = false;
-        open = history.state?.item ?? (phone.matches ? '' : nextAfter('') ?? '');
+        if (id && phone.matches) history.pushState({ bulk: true, item: id }, '');
+        open = id ?? history.state?.item ?? (phone.matches ? '' : nextAfter('') ?? '');
         draw();
     }
 
@@ -272,7 +277,7 @@ export function createReviewScreen(root, desk) {
         swap(() => {
             draw();
             // The button pressed is gone, so the keyboard would start over at the top of the page
-            if (document.activeElement === document.body) (cardOf(open)?.querySelector('.bulk-row') ?? find('h2')).focus({ preventScroll: true });
+            if (document.activeElement === document.body) (cardOf(open)?.querySelector('.bulk-row') ?? find('.bulk-count')).focus({ preventScroll: true });
         });
     }
 
@@ -371,5 +376,5 @@ export function createReviewScreen(root, desk) {
     });
     root.addEventListener('toggle', (event) => { if (event.target.matches('.bulk-optional')) optionalOpen = event.target.open; }, true);
 
-    return { enter, draw, refresh, sync };
+    return { enter, draw, refresh, sync, settle, bring };
 }

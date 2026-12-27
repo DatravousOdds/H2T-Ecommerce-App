@@ -1,16 +1,18 @@
 // Bulk upload on the listing page: the card that opens it, adding photos, and saving.
-// Putting photos into items is in bulkGroup.js, and filling in their details in bulkReview.js.
+// Putting photos into items is in bulkGroup.js, filling in their details in bulkReview.js, and posting them in bulkPost.js.
 // seller.js loads this last, so nothing here can stop the one-item form.
 import { auth, collection, db, doc } from '../api/firebase-client.js';
-import { LIMITS } from '../core/bulkItem.js';
+import { LIMITS, needs } from '../core/bulkItem.js';
 import { photoProblem, shrinkPhoto } from '../core/photoFiles.js';
 import { createGroupScreen } from './bulkGroup.js';
+import { createPostScreen } from './bulkPost.js';
 import { createReviewScreen } from './bulkReview.js';
+import { createBatchSide } from './bulkSide.js';
 
 const SAVE_DELAY = 800;
 const UPLOADS_AT_ONCE = 4; // the server refuses a 9th
 const UPLOAD_TRIES = 3;
-const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review' }; // Each screen's address
+const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review', post: '#bulk-post' }; // Each screen's address
 const TOAST_MS = 6000;
 
 const PICTURES = ['dunk.jpg', 'blackTee.jpg', 'jordan.jpg', 'tag.svg', 'kaws.jpg'];
@@ -74,13 +76,16 @@ async function request(path, options = {}) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function initBulkUpload() {
+/** @param {(again?:boolean)=>Promise<boolean>} ensureContact  saves the name and phone in #seller-contact, or says what is missing */
+export async function initBulkUpload(ensureContact) {
     const first = await request('/api/bulk');
     if (!first.ok || !first.desk) return; // Bulk upload is switched off
 
     const form = document.querySelector('.listing-layout');
     const promo = document.getElementById('zeroFeePromo');
     const promoHome = document.createComment('promo');
+    const contact = document.getElementById('seller-contact');
+    const contactHome = document.createComment('contact');
 
     const card = document.createElement('button');
     card.type = 'button';
@@ -106,7 +111,9 @@ export async function initBulkUpload() {
     read(first.desk);
     let changed = false; // something the server hasn't been sent
     let pending = null; // sent, not answered
-    let sending = false;
+    let sending = null; // the save on its way
+    let posting = false; // The server changes the desk then, so nothing is saved or edited here
+    let results = null; // What the last posting did, until the seller leaves
     let refused = false; // the last save was turned down, so what's on screen isn't saved
     let failures = 0;
     let timer = null;
@@ -115,13 +122,27 @@ export async function initBulkUpload() {
         changed = true;
         // An unanswered save picks this up when it's done. A timer already running isn't restarted:
         // photos that keep finishing would put the save off until the last one.
-        if (pending || timer) return;
+        if (pending || timer || posting) return;
         timer = setTimeout(save, SAVE_DELAY);
     }
 
-    async function save() {
+    function save() {
         timer = null;
-        if (sending || !(pending || changed)) return;
+        if (!sending && (pending || changed)) sending = sendDesk().finally(() => { sending = null; });
+        return sending;
+    }
+    // True once the server has everything on screen. False when it couldn't be saved, or another tab changed it.
+    async function saveAll() {
+        const before = adopted;
+        while (changed || pending) {
+            clearTimeout(timer);
+            await save();
+            if (failures || refused) return false;
+        }
+        return !refused && adopted === before;
+    }
+
+    async function sendDesk() {
         if (!pending) {
             const unsorted = photos.filter(({ state }) => state === 'done').map(({ id }) => id);
             // Only what a seller may change
@@ -129,9 +150,7 @@ export async function initBulkUpload() {
             pending = { ids: new Set([...unsorted, ...items.flatMap(({ photoIds }) => photoIds)]), body: JSON.stringify({ rev, ship, unsorted, items: plain }) };
             changed = false;
         }
-        sending = true;
         const answer = await request('/api/bulk', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: pending.body }).catch(() => null);
-        sending = false;
 
         if (answer?.ok || answer?.status === 400 || answer?.status === 409) {
             if (failures) say('');
@@ -143,8 +162,9 @@ export async function initBulkUpload() {
                 rev = answer.desk.rev;
                 all.forEach((photo) => { if (ids.has(photo.id)) photo.kept = true; });
             } else {
+                const isPosted = results?.failed.some(({ id, isUnsure }) => isUnsure && !answer.desk?.items.some((item) => item.id === id));
                 if (answer.desk) adopt(answer.desk);
-                say(answer.message);
+                say(answer.status === 409 && isPosted ? 'Some of your items were already posted. Check My listings.' : answer.message);
             }
             if (changed) saveSoon();
         } else {
@@ -173,8 +193,10 @@ export async function initBulkUpload() {
         });
     }
 
-    // Another tab got there first: show its desk, plus photos added here that it doesn't have
-    function adopt(desk) {
+    // The server's desk, plus photos added here that it doesn't have
+    let adopted = 0;
+    function take(desk) {
+        adopted++;
         const mine = [...all.values()].filter((photo) => !photo.kept && !photo.deleted);
         const there = new Set([...desk.unsorted, ...desk.items.flatMap((item) => item.photos)].map(({ id }) => id));
         read(desk);
@@ -182,12 +204,17 @@ export async function initBulkUpload() {
         all.forEach((photo) => { if (!there.has(photo.id) && !mine.includes(photo)) forget(photo); });
         changed = photos.some(({ state, kept }) => state === 'done' && !kept);
         hideToast(); // Undo would bring back what was here before
+    }
+    // Another tab got there first
+    function adopt(desk) {
+        take(desk);
         if (viewNow() !== view) return showScreen();
         redraw();
     }
     function redraw() {
         if (view === 'group') groupScreen.draw();
         if (view === 'review') reviewScreen.draw();
+        if (view === 'post') side.draw();
     }
 
     // ---- Photos ----
@@ -323,7 +350,7 @@ export async function initBulkUpload() {
         find('.bulk-bar [data-bulk="group"]').disabled = done < photos.length;
         find('.bulk-waiting').hidden = !items.length;
         find('.bulk-waiting span').textContent = `You have ${items.length} item${items.length === 1 ? '' : 's'} waiting.`;
-        if (view === 'group' || view === 'review') return;
+        if (view === 'group' || view === 'review' || view === 'post') return;
         if (added.hidden === !photos.length) return;
         const show = () => {
             start.hidden = photos.length > 0;
@@ -385,15 +412,51 @@ export async function initBulkUpload() {
             saveSoon();
         },
         request,
+        drawSide: () => side.draw(),
+        sideDrawn: () => { if (view === 'post') postScreen.draw(); },
+        bar: () => (view === 'post' ? 'post' : results && !items.length ? 'done' : 'review'),
+        posted: () => !!results?.live.length,
+        labelCents: (item) => side.labelCents(item),
+        ensureContact,
+        edit(id) {
+            opens = id;
+            leavePost();
+        },
+        // Nothing may change on this page until finishPosting
+        async startPosting(isLeft) {
+            changed = true; // Even with nothing to save: the server then says if another tab changed what's shown here
+            if (!await saveAll() || isLeft()) return false;
+            posting = true;
+            return true;
+        },
+        // desk: the server's newest, if it sent one
+        finishPosting(live, failed, desk) {
+            posting = false;
+            results = { live: [...(results?.live ?? []), ...live], failed };
+            if (desk) take(desk);
+            if (changed) saveSoon(); // A photo that finished uploading meanwhile
+            if (view === 'post') leavePost();
+        },
     };
     const groupScreen = createGroupScreen(group, desk);
     const reviewScreen = createReviewScreen(review, desk);
+    const side = createBatchSide(find('.bulk-side'), desk);
+    const postScreen = createPostScreen(review, desk); // After side, which has its button
+    let opens; // The item to open on the review screen
+
+    function leavePost() {
+        if (asked() !== 'post') return showScreen(); // Back was pressed a moment ago
+        if (history.state?.bulk) return history.back();
+        history.replaceState(null, '', HASHES.review);
+        showScreen();
+    }
 
     // Which screen the address asks for, or the one before it when there is nothing to show there
     const asked = () => Object.keys(HASHES).find((name) => HASHES[name] === location.hash) ?? 'form';
     const viewNow = () => {
         let next = asked();
-        if (next === 'review' && !items.length) next = 'group';
+        if (next === 'post' && !items.some((item) => !needs(item).length)) next = 'review';
+        if (next === 'review' && !items.length && !results) next = 'group';
         if (next === 'group' && !items.length && !photos.some(({ state }) => state === 'done')) next = 'add';
         return next;
     };
@@ -402,12 +465,14 @@ export async function initBulkUpload() {
     const focusTop = () => [...root.querySelectorAll(':scope > :not([hidden]) :is(h2, .bulk-open-item .bulk-row)')]
         .find((one) => one.offsetParent)?.focus({ preventScroll: true });
     function showScreen() {
+        if (posting) return asked() === 'post' || history.forward(); // Back was pressed: stay until it's done
         const next = viewNow();
         // Leave an address with nothing to show, or the link back would seem dead
         if (next !== asked()) history.state?.bulk ? history.back() : history.replaceState(null, '', HASHES[next]);
         if (next === view) return next === 'review' && reviewScreen.sync();
-        const before = view;
         view = next;
+        postScreen.cancel();
+        if (view !== 'review' && view !== 'post') results = null;
         hideToast();
         if (!failures && !refused) say('');
         swap(() => {
@@ -415,24 +480,45 @@ export async function initBulkUpload() {
             root.hidden = !open;
             card.hidden = form.hidden = open;
             document.body.classList.toggle('bulk-open', open);
+            history.scrollRestoration = open ? 'manual' : 'auto'; // Else Back scrolls past what just happened
             group.hidden = view !== 'group';
-            review.hidden = view !== 'review';
-            start.hidden = view === 'group' || view === 'review' || photos.length > 0;
-            added.hidden = view === 'group' || view === 'review' || !photos.length;
-            find('.bulk-back span').textContent = { group: 'Add more photos', review: 'Back to grouping' }[view] ?? 'List one item instead';
+            const isItems = view === 'review' || view === 'post';
+            review.hidden = !isItems;
+            find('.bulk-main').hidden = view === 'post';
+            find('.bulk-look').hidden = view !== 'post';
+            start.hidden = view === 'group' || isItems || photos.length > 0;
+            added.hidden = view === 'group' || isItems || !photos.length;
+            find('.bulk-back span').textContent = { group: 'Add more photos', review: items.length ? 'Back to grouping' : 'Add more photos', post: 'Back to your items' }[view] ?? 'List one item instead';
             // There is one promo banner, and seller.js fills it in wherever it is
-            if (open && before === 'form') promo.replaceWith(promoHome);
-            if (open) find(view === 'review' ? '.bulk-side-promo' : '.bulk-promo').append(promo);
+            if (open && !promoHome.isConnected) promo.replaceWith(promoHome);
+            if (open) find(isItems ? '.bulk-side-promo' : '.bulk-promo').append(promo);
             else promoHome.replaceWith(promo);
+            document.dispatchEvent(new Event('change')); // The banner's words depend on where it is
+            // So is the box for the seller's name and phone
+            if (view === 'post' && !contactHome.isConnected) contact.replaceWith(contactHome);
+            if (view === 'post') find('.bulk-look-contact').append(contact);
+            else contactHome.replaceWith(contact);
             if (view === 'group') groupScreen.draw();
-            if (view === 'review') reviewScreen.enter();
+            if (view === 'review') {
+                postScreen.drawResults(results);
+                reviewScreen.enter(opens);
+            }
+            if (view === 'post') {
+                review.classList.remove('bulk-one');
+                reviewScreen.settle(); // The post button is where the last one was, so a double tap would post
+                side.askAgain();
+                side.draw();
+            }
             scrollTo(0, 0);
             open ? focusTop() : card.focus({ preventScroll: true });
+            if (opens) reviewScreen.bring(opens);
+            opens = undefined;
         });
     }
 
     // Each screen has its own address, so the phone's Back button goes back one and a refresh stays put
     function go(hash) {
+        if (location.hash === hash) return; // A double tap
         history.pushState({ bulk: true }, '', hash);
         showScreen();
     }
@@ -440,7 +526,7 @@ export async function initBulkUpload() {
     find('.bulk-back').addEventListener('click', () => {
         if (history.state?.bulk) return history.go(history.state.item ? -2 : -1); // An open item is a step of its own
         // Opened by its address, so the screen before it isn't in the history
-        history.replaceState(null, '', { group: HASHES.add, review: HASHES.group }[view] ?? location.pathname + location.search);
+        history.replaceState(null, '', { group: HASHES.add, review: HASHES.group, post: HASHES.review }[view] ?? location.pathname + location.search);
         showScreen();
     });
     addEventListener('popstate', showScreen);
@@ -450,6 +536,9 @@ export async function initBulkUpload() {
         if (action === 'add') input.click();
         if (action === 'group') go(HASHES.group);
         if (action === 'review') go(HASHES.review);
+        if (action === 'post') go(HASHES.post);
+        if (action === 'back') leavePost();
+        if (action === 'add-screen') go(HASHES.add);
         if (action === 'clear' && confirm(photos.length === 1 ? 'Remove this photo?' : `Remove all ${photos.length} photos?`)) {
             photos.forEach(forget);
             photos = [];
@@ -486,7 +575,7 @@ export async function initBulkUpload() {
         save();
     });
     addEventListener('beforeunload', (event) => {
-        if (changed || pending || refused || photos.some(({ state }) => state === 'waiting' || state === 'sending')) event.preventDefault();
+        if (changed || pending || refused || posting || photos.some(({ state }) => state === 'waiting' || state === 'sending')) event.preventDefault();
     });
 
     draw();

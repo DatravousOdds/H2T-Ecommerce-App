@@ -199,6 +199,14 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   await shop.bulk.postItem("ann", id("e"));
   assert.deepEqual([shop.quotes.length, shop.quotes[3].fromPostalCode, shop.listings().length], [4, "10001", 5]);
 
+  // A label dearer than the seller agreed to isn't used; the same or cheaper is
+  for (const [seen, code] of [[8.77, "label_price"], [0, "label_price"], [8.78, undefined], [12, undefined]]) {
+    shop = setup([item("a")], { ship: "prepaid" });
+    result = await shop.bulk.postItem("ann", id("a"), seen);
+    assert.deepEqual([result.code, shop.listings().length], [code, code ? 0 : 1], String(seen));
+    if (code) assert.match(result.message, /\$8\.78/);
+  }
+
   // Label prices before posting: once per kind, and posting then uses the same price
   shop = setup([item("a")], { ship: "prepaid" });
   assert.deepEqual(await shop.bulk.labelPrices("ann", ["sneakers", "bags", "sneakers"]), { ok: true, prices: { sneakers: 8.78, bags: 8.78 } });

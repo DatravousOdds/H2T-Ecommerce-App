@@ -51,8 +51,6 @@ function renderPromotion(promo, priceText, estimate) {
     setText('promoStamp', partial ? 'PARTIAL' : 'FEES');
     setText('promoSavings', !active ? 'List by Dec 31 to qualify on your first $10,000 in 2027 sales.' :
         estimate ? 'You save ' + formatCents(savings) + ' on this sale.' : 'Applied automatically at checkout.');
-    // Bulk upload shows this banner too, and hides what is about the one-item form's price
-    document.getElementById('promoSavings').classList.toggle('promo-one-sale', active && !!estimate);
     if (codeWaiver) {
         setText('promoSummary', 'How the waiver works');
         setText('promoTerms', 'Your promo code covers the seller fee on your next eligible sale.');
@@ -93,7 +91,8 @@ export function initListingSummary(readDraft, photoGrid, idToken) {
         setText('summaryTakeHome', net);
         setText('breakdownPrice', formatCents(estimate?.priceCents ?? 0));
         setText('breakdownTakeHome', net);
-        if (promotion) renderPromotion(promotion, draft.priceText, estimate);
+        // Bulk upload shows this banner too, where this form's price means nothing
+        if (promotion) document.body.classList.contains('bulk-open') ? renderPromotion(promotion) : renderPromotion(promotion, draft.priceText, estimate);
         takeHome.classList.toggle('empty', !estimate);
         labelNote.hidden = !draft.prepaid;
 

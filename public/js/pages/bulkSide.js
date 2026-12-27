@@ -1,8 +1,9 @@
-// Bulk upload's side column: what the ready items add up to, how the batch ships, and what the labels cost
+// Bulk upload's side column: what the ready items add up to, how the batch ships, what the labels cost, and the post buttons
 import { needs } from '../core/bulkItem.js';
 import { packageKind } from '../core/listingShape.js';
 import { estimateTakeHome, promotionReady } from './sellerSummary.js';
 
+// The shipping cards are the one-item form's, in the same words
 const SCREEN = `
     <div class="bulk-side-promo"></div>
     <div>
@@ -21,14 +22,31 @@ const SCREEN = `
     </div>
     <fieldset class="bulk-ship">
         <legend>Shipping for this batch</legend>
-        <label><input type="radio" name="bulk-ship" value="prepaid"><span><b>Hexxo prepaid label</b> We use the usual package size for each item and the cheapest rate. The cost comes out of your payout.</span></label>
-        <label><input type="radio" name="bulk-ship" value="own"><span><b>Ship it myself</b> Use any carrier and add tracking. You cover the cost.</span></label>
-    </fieldset>`;
+        <div class="shipping-btn-container">
+            <div class="container-header"><label for="bulk-ship-prepaid">Hexxo prepaid label</label><input type="radio" name="bulk-ship" id="bulk-ship-prepaid" value="prepaid"></div>
+            <span class="shipping-pill">Easiest</span>
+            <p class="shipping-note">We buy your label once it sells. Download it from your Selling dashboard, pack it, and drop it off.</p>
+            <p class="shipping-note">For a batch, we use the usual package size and the cheapest rate.</p>
+            <p class="shipping-cost">Label cost comes out of your payout.</p>
+        </div>
+        <div class="shipping-btn-container">
+            <div class="container-header"><label for="bulk-ship-own">Ship it yourself</label><input type="radio" name="bulk-ship" id="bulk-ship-own" value="own"></div>
+            <p class="shipping-note">Use any carrier you like and add tracking.</p>
+            <p class="shipping-cost">You cover the shipping cost.</p>
+        </div>
+    </fieldset>
+    <div class="bulk-post-bar">
+        <button type="button" class="btn btn-primary" data-bar="review" data-bulk="post"></button>
+        <button type="button" class="btn btn-secondary" data-bar="post" data-bulk="back">Back</button>
+        <button type="button" class="btn btn-primary" data-bar="post" data-bulk="confirm"></button>
+        <a class="btn btn-secondary" data-bar="done" href="/profile?tab=selling">My listings</a>
+        <button type="button" class="btn btn-primary" data-bar="done" data-bulk="add-screen">List more items</button>
+    </div>`;
 
 const PROBLEMS = {
     address: `<b>Add your shipping address</b> Carriers price a label from where you ship. Your items stay here while you add it.
         <div><a class="btn btn-secondary" href="/profile?tab=profile" target="_blank">Add address</a><button type="button" class="bulk-quiet">I've added it</button></div>`,
-    rates: `<b>We couldn't get label prices</b> Try again, or pick Ship it myself.
+    rates: `<b>We couldn't get label prices</b> Try again, or pick Ship it yourself.
         <div><button type="button" class="btn btn-secondary">Try again</button></div>`,
 };
 
@@ -38,6 +56,8 @@ const dollars = (cents) => money.format(cents / 100);
 /**
  * The fees if every item sells. The $10,000 allowance is used up as they sell, and a promo
  * code is only sure to cover one sale, so it goes on the cheapest.
+ * shortcut: a seller with both sees 7% on the rest, as the server leaves the allowance out while
+ * a code is active. Send both if that ever happens.
  * @param {number[]} prices in dollars
  * @returns {{sumCents:number, regularCents:number, feeCents:number}}
  */
@@ -54,10 +74,11 @@ export function batchFees(prices, { codeWaiver, remainingCents = 0 } = {}) {
 
 /**
  * @param {HTMLElement} root
- * @param {{items:()=>Object[], ship:()=>string, setShip:(ship:string)=>void, request:(path:string)=>Promise<Object>}} desk
- * @returns {{draw:()=>void}}
+ * @param {{items:()=>Object[], ship:()=>string, setShip:(ship:string)=>void, request:(path:string)=>Promise<Object>,
+ *   bar:()=>string, sideDrawn:()=>void}} desk  bar: which buttons to show
+ * @returns {{draw:()=>void, askAgain:()=>void, labelCents:(item:Object)=>number|undefined}}  labelCents: 0 when the seller ships
  */
-export function createBatchSide(root, { items, ship, setShip, request }) {
+export function createBatchSide(root, { items, ship, setShip, request, bar, sideDrawn }) {
     root.innerHTML = SCREEN;
     const find = (selector) => root.querySelector(selector);
     const set = (name, text) => { find(`[data-total="${name}"]`).textContent = text; };
@@ -66,26 +87,36 @@ export function createBatchSide(root, { items, ship, setShip, request }) {
     const prices = new Map(); // A label's price in cents, by kind of item
     let asking = false;
     let problem = ''; // Why some prices are missing
-    let failedFor = ''; // The kinds that problem was about. Others are worth asking for.
+    let tried = false; // The seller pressed the notice's button
+    const failed = new Set(); // Kinds not worth asking for again until the seller says so
 
     async function ask(kinds) {
-        const wanted = kinds.join();
-        if (asking || !wanted || wanted === failedFor) return;
+        const wanted = kinds.filter((kind) => !failed.has(kind));
+        if (asking || !wanted.length) return;
         asking = true;
         const answer = await request(`/api/bulk/labels?kinds=${wanted}`).catch(() => null);
         asking = false;
         Object.entries(answer?.prices ?? {}).forEach(([kind, price]) => { if (price !== null) prices.set(kind, Math.round(price * 100)); });
-        const left = kinds.filter((kind) => !prices.has(kind));
-        failedFor = left.join();
-        problem = !left.length ? '' : answer?.code === 'address' ? 'address' : 'rates';
+        const left = wanted.filter((kind) => !prices.has(kind));
+        left.forEach((kind) => failed.add(kind));
+        if (left.length) problem = answer?.code === 'address' ? 'address' : 'rates';
         const had = notice.contains(document.activeElement);
         draw();
         if (had && notice.hidden) find('.bulk-ship :checked').focus(); // The button pressed is gone
     }
 
+    const isPrepaid = (item) => (item.ship || ship()) === 'prepaid';
+    const labelCents = (item) => (isPrepaid(item) ? prices.get(packageKind(item.category)) : 0);
+
+    // Prices may have changed since: another address, or an hour gone by. The server remembers recent ones.
+    function askAgain() {
+        prices.clear();
+        failed.clear();
+    }
+
     function draw() {
         const all = items(), ready = all.filter((item) => !needs(item).length);
-        const kinds = ready.filter((item) => (item.ship || ship()) === 'prepaid').map(({ category }) => packageKind(category));
+        const kinds = ready.filter(isPrepaid).map(({ category }) => packageKind(category));
         const missing = [...new Set(kinds)].filter((kind) => !prices.has(kind)).sort();
         ask(missing);
 
@@ -93,21 +124,38 @@ export function createBatchSide(root, { items, ship, setShip, request }) {
         find('.bulk-meter div').style.width = `${all.length ? ready.length / all.length * 100 : 0}%`;
         const { sumCents, regularCents, feeCents } = batchFees(ready.map(({ price }) => price), promotion);
         const { codeWaiver, remainingCents } = promotion ?? {};
-        const labelCents = kinds.reduce((sum, kind) => sum + (prices.get(kind) ?? 0), 0);
+        const labelsCents = kinds.reduce((sum, kind) => sum + (prices.get(kind) ?? 0), 0);
         set('sum', dollars(sumCents));
         set('feeLabel', `Seller fee (${codeWaiver ? (ready.length > 1 ? '0% on one sale' : '0%') : !remainingCents ? '7%' : feeCents ? `7% above ${dollars(remainingCents)}` : '0%'})`);
         set('regular', promotion && feeCents < regularCents ? dollars(regularCents) : '');
         set('fee', promotion ? dollars(-feeCents || 0) : '—');
         set('labelsLabel', `Est. label cost${kinds.length ? ` (${kinds.length})` : ''}`);
-        set('labels', !missing.length ? dollars(-labelCents || 0) : asking ? 'Checking…' : '—');
-        set('net', promotion && !missing.length ? dollars(sumCents - feeCents - labelCents) : '—');
-        set('note', codeWaiver || remainingCents ? 'Payment processing fees still apply.' : '');
-        root.querySelectorAll('[name="bulk-ship"]').forEach((one) => { one.checked = one.value === ship(); });
+        set('labels', !missing.length ? dollars(-labelsCents || 0) : asking ? 'Checking…' : '—');
+        set('net', promotion && !missing.length ? dollars(sumCents - feeCents - labelsCents) : '—');
+        set('note', codeWaiver || remainingCents ? 'Payment processing fees still apply.'
+            : promotion && !('enrollmentOpen' in promotion) ? 'Showing standard fees. Any eligible waiver will apply at checkout.' : '');
+        root.querySelectorAll('[name="bulk-ship"]').forEach((one) => {
+            one.checked = one.value === ship();
+            one.closest('.shipping-btn-container').classList.toggle('selected', one.checked);
+        });
 
         const shown = missing.length ? problem : '';
-        if (shown && notice.dataset.problem !== shown) notice.innerHTML = PROBLEMS[shown];
+        if (shown && notice.dataset.problem !== shown) notice.innerHTML = PROBLEMS[shown] + '<p></p>';
         notice.dataset.problem = shown;
         notice.hidden = !shown;
+        // So pressing "Try again" is seen and heard to do something
+        if (shown) notice.lastChild.textContent = asking ? 'Checking prices…' : tried ? 'Still no luck.' : '';
+
+        find('[data-bulk="post"]').textContent = ready.length ? `Post all ready (${ready.length})` : `0 of ${all.length} ready`;
+        find('[data-bulk="post"]').disabled = !ready.length;
+        const confirm = find('[data-bulk="confirm"]');
+        if (!confirm.ariaDisabled) { // Else bulkPost.js is posting, and says how far it is
+            confirm.textContent = `Post ${ready.length} listing${ready.length === 1 ? '' : 's'}`;
+            confirm.disabled = missing.length > 0; // Nobody posts without seeing what the labels cost
+        }
+        root.querySelectorAll('[data-bar]').forEach((one) => { one.hidden = one.dataset.bar !== bar(); });
+        root.classList.toggle('bulk-side-done', bar() === 'done');
+        sideDrawn();
     }
 
     promotionReady.then((answer) => {
@@ -121,9 +169,10 @@ export function createBatchSide(root, { items, ship, setShip, request }) {
     });
     notice.addEventListener('click', (event) => {
         if (!event.target.closest('button')) return;
-        failedFor = '';
+        failed.clear();
+        tried = true;
         draw();
     });
 
-    return { draw };
+    return { draw, askAgain, labelCents };
 }

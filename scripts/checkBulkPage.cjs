@@ -11,7 +11,7 @@ const { createBulkUpload, registerBulkRoutes } = require('../services/bulkUpload
 const part = process.env.PART;
 if (!part) {
     const { spawn } = require('node:child_process');
-    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'review', 'totals', 'photos', 'phone'].forEach(name => {
+    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'review', 'totals', 'posting', 'results', 'photos', 'phone'].forEach(name => {
         spawn(process.execPath, [__filename], { env: { ...process.env, PART: name }, stdio: 'inherit' })
             .on('close', code => { if (code) { console.log(`FAIL ${name}`); process.exitCode = 1; } });
     });
@@ -22,7 +22,7 @@ const root = path.join(__dirname, '../public');
 // The page's own script and styles are kept; CDN scripts and analytics are dropped.
 const html = fs.readFileSync(path.join(root, 'seller/seller.html'), 'utf8')
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, tag => tag.includes('pages/seller.js') ? tag : '');
-const USER = { userId: 'seller1', idToken: 'old', firstName: 'Jordan', lastName: 'Lee', shipping: { phoneNumber: '5555550123' } };
+let USER = { userId: 'seller1', idToken: 'old', firstName: 'Jordan', lastName: 'Lee', shipping: { phoneNumber: '5555550123' } };
 const FIREBASE = `
     let ids = 0;
     export const app = {}, db = {}, Timestamp = {}, getStorage = () => ({});
@@ -31,7 +31,7 @@ const FIREBASE = `
     export const collection = (_, name) => name;
     export const doc = () => ({ id: 'p' + String(Date.now()) + String(++ids).padStart(6, '0') });
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => ({ userId: 'seller1', productName: 'Old', category: 'other', categoryMeta: 'other', images: [], shipping: '' }) });
-    export const ref = () => {}, uploadString = ref, getDownloadURL = ref, serverTimestamp = ref, setDoc = ref, updateDoc = ref, deleteDoc = ref;`;
+    export const ref = () => {}, uploadString = ref, getDownloadURL = ref, serverTimestamp = ref, setDoc = ref, updateDoc = ref, deleteDoc = ref;`.replace('updateDoc = ref', "updateDoc = async (_, data) => { const answer = await fetch('/test/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); if (!answer.ok) throw new Error('down'); }");
 const PICTURE = fs.readFileSync(path.join(root, 'images/bulk/dunk.jpg'));
 const photo = name => ({ name, mimeType: 'image/jpeg', buffer: PICTURE });
 const item = { id: 'item'.padEnd(20, '0'), photoIds: ['itemphoto'.padEnd(20, '0')], title: 'Waiting', brand: '', category: '', color: '', size: '', condition: '', price: null, description: '', ship: '', answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: '' };
@@ -41,9 +41,9 @@ const store = new Map(), files = new Map();
 const record = key => ({ key, get: async () => ({ exists: store.has(key), data: () => structuredClone(store.get(key)) }) });
 const db = {
     collection: name => ({ doc: id => record(`${name}/${id}`) }),
-    runTransaction: body => body({ get: ref => ref.get(), set: (ref, data) => store.set(ref.key, structuredClone(data)) }),
+    runTransaction: body => body({ get: ref => ref.get(), set: (ref, data) => store.set(ref.key, structuredClone(data)), create: (ref, data) => store.set(ref.key, structuredClone(data)) }),
 };
-const bucket = { name: 'photos', file: name => ({ save: async bytes => files.set(name, bytes) }) };
+const bucket = { name: 'photos', file: name => ({ name, save: async bytes => files.set(name, bytes), copy: async () => {}, delete: async () => {} }) };
 const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', unsorted: [], items: [] };
 
 (async () => {
@@ -64,11 +64,11 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
         next();
     });
     const quotes = [];
-    let quoting = async () => {}, promotion = { enrollmentOpen: true, remainingCents: 0 };
+    let dearer = 0, quoting = async () => {}, promotion = { enrollmentOpen: true, remainingCents: 0 };
     const quoteRates = async details => {
         quotes.push(details.weight.value);
         await quoting(details);
-        return [{ carrierCode: 'ups', serviceCode: 'ground', serviceName: 'Ground', shipmentCost: details.weight.value * 2, otherCost: 0.5 }];
+        return [{ carrierCode: 'ups', serviceCode: 'ground', serviceName: 'Ground', shipmentCost: details.weight.value * 2 + dearer, otherCost: 0.5 }];
     };
     const bulk = createBulkUpload({ db, bucket, quoteRates });
     registerBulkRoutes(app, bulk, (req, res, next) => {
@@ -80,6 +80,11 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
     app.get('/js/api/firebase-client.js', (req, res) => res.type('js').send(FIREBASE));
     app.get('/js/auth/auth.js', (req, res) => res.type('js').send(`export const checkUserStatus = async () => (${JSON.stringify(USER)}), updateCachedUser = () => {};`));
     app.get('/seller/promotion', (req, res) => promotion ? res.json(promotion) : res.status(503).json({}));
+    app.post('/test/profile', (req, res) => {
+        const { firstName, lastName, phoneNumber } = req.body, before = store.get('userProfiles/seller1') ?? {};
+        store.set('userProfiles/seller1', { ...before, firstName, lastName, phoneNumber, shipping: { ...before.shipping, phoneNumber } });
+        res.json({});
+    });
     app.use(express.static(root));
     const server = app.listen(0);
     const home = `http://127.0.0.1:${server.address().port}/seller/`;
@@ -816,7 +821,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 const later = fresh(saved, '#bulk-review');
                 store.set('userProfiles/seller1', profile); // fresh() empties the store first
                 await later;
-                await page.locator('.bulk-side').waitFor();
+                await page.locator('.bulk-post-bar').waitFor();
             };
             const total = name => page.locator(`[data-total="${name}"]`).textContent();
             const labels = text => page.waitForFunction(text => document.querySelector('[data-total="labels"]')?.textContent === text, text);
@@ -835,6 +840,19 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await labels('-$15.50');
             assert.deepEqual([await total('sum'), await total('net'), quotes.length], ['$350.00', '$310.00', 3]);
             console.log('PASS totals: ready items, the fee, and what their labels cost');
+
+            // The same shipping cards as on the one-item form, plus one line about the batch
+            const cards = where => page.locator(`${where} .shipping-btn-container`).evaluateAll(all => all.map(one => [...one.querySelectorAll('label, .shipping-pill, .shipping-note, .shipping-cost')].map(part => part.textContent).filter(text => !text.startsWith('For a batch'))));
+            assert.deepEqual(await cards('.bulk-ship'), await cards('#shipping-info'));
+            assert.equal((await cards('.bulk-ship')).length, 2);
+            const looks = where => page.locator(`${where} .shipping-btn-container`).evaluateAll(all => all.map(one => { const { borderColor, backgroundColor, borderRadius } = getComputedStyle(one); return [borderColor, backgroundColor, borderRadius, getComputedStyle(one.querySelector('label')).color]; }));
+            await page.waitForTimeout(250); // Its colors fade in
+            const [on, off] = await looks('.bulk-ship');
+            assert.deepEqual([on[0], on[3], off[3]], ['rgb(220, 38, 38)', 'rgb(220, 38, 38)', 'rgb(26, 26, 26)']);
+            await page.locator('.bulk-ship .shipping-note').last().click({ force: true }); // Anywhere on the card
+            await labels('$0.00');
+            await page.locator('.bulk-ship .shipping-pill').click({ force: true });
+            await labels('-$15.50');
 
             // One item its own way, then the whole batch
             await page.locator('.bulk-optional summary').click();
@@ -877,9 +895,13 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await problem("We couldn't get label prices");
             assert.deepEqual([await total('labels'), await total('net')], ['—', '—']);
             const asked = quotes.length;
+            for (const price of ['', '90', '', '80', '200']) { await page.locator('[data-field="price"]').fill(price); await page.waitForTimeout(60); }
+            await page.getByRole('button', { name: 'Try again' }).click();
+            await problem('Still no luck.');
+            assert.equal(quotes.length, asked + 1);
             await page.locator('[data-field="title"]').fill('Typing on');
-            await page.waitForTimeout(100);
-            assert.equal(quotes.length, asked, 'typing must not ask again and again');
+            await page.waitForTimeout(60);
+            assert.equal(quotes.length, asked + 1, 'typing must not ask again and again');
             quoting = async () => {};
             await page.getByRole('button', { name: 'Try again' }).click();
             await net('$310.00');
@@ -887,7 +909,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
 
             // Fee offers
             const fees = async (offer, items = batch().slice(0, 2)) => {
-                promotion = offer;
+                promotion = offer && { enrollmentOpen: false, ...offer };
                 await open(seed(items, 'own'));
                 await page.waitForFunction(() => document.querySelector('[data-total="fee"]').textContent !== '—');
                 return [await total('feeLabel'), await total('regular'), await total('fee'), await total('net'), await total('note')];
@@ -896,9 +918,9 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             assert.deepEqual(await fees({ remainingCents: 1000000 }), ['Seller fee (0%)', '$10.50', '$0.00', '$150.00', note]);
             assert.deepEqual(await fees({ remainingCents: 10000 }), ['Seller fee (7% above $100.00)', '$10.50', '-$3.50', '$146.50', note]);
             assert.deepEqual(await fees({ codeWaiver: true, remainingCents: 0 }), ['Seller fee (0% on one sale)', '$10.50', '-$7.00', '$143.00', note]);
-            assert.deepEqual(await fees(null), ['Seller fee (7%)', '', '-$10.50', '$139.50', '']);
-            // The banner's savings are about the one-item form's price, so not here
-            promotion = { remainingCents: 1000000 };
+            assert.deepEqual(await fees(null), ['Seller fee (7%)', '', '-$10.50', '$139.50', 'Showing standard fees. Any eligible waiver will apply at checkout.']);
+            // The one-item form's price says nothing about this batch
+            promotion = { enrollmentOpen: false, remainingCents: 1000000 };
             store.set('bulkDesks/seller1', seed(batch(), 'own'));
             await go();
             await page.locator('.bulk-card').waitFor();
@@ -906,9 +928,17 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.locator('#promoSavings').filter({ hasText: 'You save $7.00 on this sale.' }).waitFor();
             await page.evaluate(() => { location.hash = '#bulk-review'; });
             await page.locator('.bulk-side #promoHeadline').waitFor();
-            assert.equal(await page.locator('#promoSavings').isVisible(), false);
+            await page.locator('.bulk-side #promoSavings').filter({ hasText: 'Applied automatically at checkout.' }).waitFor();
             await page.evaluate(() => { location.hash = ''; });
-            await page.locator('#pricing-info #promoSavings').waitFor();
+            await page.locator('#pricing-info #promoSavings').filter({ hasText: 'You save $7.00 on this sale.' }).waitFor();
+            // Back and Forward faster than the screens can change
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+            await page.click('.bulk-card');
+            await page.locator('.bulk-side, .bulk-start').first().waitFor();
+            await page.evaluate(() => new Promise(done => { addEventListener('popstate', () => { history.forward(); setTimeout(done, 5000); }, { once: true }); history.back(); }));
+            await page.goBack();
+            await page.locator('#pricing-info #zeroFeePromo').waitFor();
+            await page.emulateMedia({ reducedMotion: 'reduce' });
             console.log('PASS fee offers, and the banner goes back to the form');
 
             // Nothing is asked of the carriers until the seller is on this screen
@@ -922,18 +952,425 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 await page.setViewportSize({ width, height: 844 });
                 await open(seed(batch()));
                 const [main, column] = await Promise.all(['.bulk-main', '.bulk-side'].map(one => page.locator(one).boundingBox()));
-                assert.deepEqual([column.x > main.x + main.width, column.y >= main.y + main.height, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)], [side, !side, true], String(width));
+                if (width > 390) assert.deepEqual([column.x > main.x + main.width, column.y >= main.y + main.height, await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)], [side, !side, true], String(width));
                 if (width === 390) {
-                    await labels('-$9.00');
-                    await page.locator('.bulk-side').scrollIntoViewIfNeeded();
-                    await page.evaluate(() => scrollTo(0, 1e6));
-                    if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'phone-totals.png') });
+                    assert.deepEqual([await page.locator('.bulk-totals').isVisible(), await page.locator('[data-bulk="post"]').isVisible()], [false, true], 'they wait for the last look');
                     await pause(page); await page.locator('.bulk-row').first().click();
                     await page.locator('.bulk-body').waitFor();
                     assert.equal(await page.locator('.bulk-side').isVisible(), false, 'an open item has the screen to itself');
                 }
             }
             console.log('PASS no early price checks, and it fits every width');
+        }
+
+        if (part === 'posting' || part === 'results') {
+            const id = name => name.padEnd(20, '0');
+            const ready = (n, category, price, extra) => ({ ...item, title: n, brand: 'Nike', id: id(`i${n}`), photoIds: [id(`p${n}`)], category, size: { sneakers: '10', apparel: 'M' }[category.split('-')[1]] ?? '', condition: 'like new', price, description: 'Worn twice', checked: true, ...extra });
+            const batch = () => [ready('A', 'men-sneakers', 100), ready('B', 'men-apparel', 50, { ship: 'own' }), ready('C', 'women-bags', 200, { price: null })];
+            let zip = 20000;
+            const address = () => ({ address: '1 Main St', city: 'Austin', state: 'TX', zipCode: String(zip++), country: 'US', phoneNumber: '5555550123' });
+            const open = async (items, { ship = 'prepaid', profile = { firstName: 'Jordan', lastName: 'Lee', shipping: address() }, at = '#bulk-review', unsorted = [], on = page } = {}) => {
+                hook = null;
+                quoting = async () => {};
+                dearer = 0;
+                posts.length = 0;
+                await on.goto('about:blank');
+                store.clear();
+                store.set('userProfiles/seller1', profile);
+                store.set('bulkDesks/seller1', { rev: 1, ship, unsorted, items, updatedAt: 1 });
+                await on.goto(home + at);
+                await on.locator(at === '#bulk-review' ? '.bulk-count' : '.bulk h2:visible').first().waitFor();
+                await pause(on);
+            };
+            const posts = [];
+            // answer: what to do with the nth ask for this item
+            const onPost = answer => { hook = async one => {
+                const which = one.req.path.match(/^\/items\/i(\w+?)0+\/post$/)?.[1];
+                if (!which) return false;
+                posts.push(which);
+                return answer?.(which, posts.filter(name => name === which).length, one);
+            }; };
+            const bar = name => page.locator(`[data-bulk="${name}"]:visible`);
+            const press = async name => { await pause(page); await bar(name).click(); };
+            const look = async (on = page) => { await pause(on); await on.locator('.bulk-post-bar [data-bulk="post"]').click(); await on.locator('.bulk-look').waitFor(); await on.waitForFunction(() => !document.querySelector('[data-bulk="confirm"]').disabled); await pause(on); };
+            const done = async (text, on = page) => {
+                await on.locator('.bulk-done h2').filter({ hasText: text }).waitFor();
+                await on.waitForTimeout(100); // A browser scrolls back a moment later
+                assert.ok((await on.locator('.bulk-done h2').boundingBox()).y >= 0, 'in view');
+            };
+            const listed = () => [...store.keys()].filter(key => key.startsWith('listings/')).map(key => key.slice(9).replace(/0+$/, '')).sort();
+            const rows = where => page.locator(`${where} .bulk-line-item`).evaluateAll(all => all.map(one => [...one.querySelectorAll('b, small, strong')].map(part => part.textContent).join(' | ')));
+            const hash = () => new URL(page.url()).hash;
+
+            if (part === 'posting') {
+                // The last look: what goes live, for how much, and what its label costs
+                await open(batch());
+                assert.equal(await bar('post').textContent(), 'Post all ready (2)');
+                await look();
+                onPost();
+                assert.deepEqual([await page.locator('.bulk-look h2').textContent(), await page.locator('.bulk-look > p').first().textContent(), await rows('.bulk-look'), await bar('confirm').textContent(), await page.locator('.bulk-main').isVisible(), hash()],
+                    ['Post 2 listings?', 'Buyers will see them right away. Your other item stays here to finish.', ['A | Size 10 · Like new · Prepaid label $5.50 | $100.00', 'B | Size M · Like new · Ship it yourself | $50.00'], 'Post 2 listings', false, '#bulk-post']);
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Post 2 listings?');
+                await shot(page, 'look');
+                await page.locator('[name="bulk-ship"][value="own"]').click();
+                assert.match((await rows('.bulk-look'))[0], /Ship it yourself/);
+                await page.locator('[name="bulk-ship"][value="prepaid"]').click();
+                await press('confirm');
+                await done('2 listings are live');
+                assert.deepEqual([listed(), desk().items.map(({ title }) => title), await rows('.bulk-done'), await page.locator('.bulk-count').textContent(), hash(), await page.locator('.bulk-message').textContent()],
+                    [['iA', 'iB'], ['C'], ['A | Size 10 · Like new · Prepaid label $5.50 | $100.00', 'B | Size M · Like new · Ship it yourself | $50.00'], '1 left to finish', '#bulk-review', '']);
+                assert.deepEqual([store.get(`listings/${id('iA')}`).shipping.estimateRate, store.get(`listings/${id('iB')}`).shipping], [5.5, '']);
+                assert.equal(await page.evaluate(() => document.activeElement.textContent), '2 listings are live');
+                assert.equal(await page.locator('.bulk-done a').first().getAttribute('href'), `/shop/product.html?id=${id('iA')}`);
+                await shot(page, 'live');
+                // The last one, and saving still works after the server changed the desk
+                await page.locator('[data-field="price"]').fill('200');
+                await saved();
+                assert.equal(desk().items[0].price, 200);
+                await look();
+                await press('confirm');
+                await done('3 listings are live');
+                assert.deepEqual([desk().items, await page.locator('.bulk-count').isVisible(), await page.locator('.bulk-totals').isVisible(), await page.getByRole('link', { name: 'My listings' }).getAttribute('href')], [[], false, false, '/profile?tab=selling']);
+                await shot(page, 'all-live');
+                assert.equal(await page.locator('.bulk-back span').textContent(), 'Add more photos');
+                await press('add-screen');
+                await page.locator('.bulk-drop').waitFor();
+                await page.evaluate(() => { location.hash = '#bulk-review'; });
+                await page.waitForFunction(() => location.hash !== '#bulk-review');
+                console.log('PASS the last look, posting, and what is left');
+
+                // Edit, Back, and an address with nothing to post
+                await open(batch());
+                await look();
+                await page.getByRole('button', { name: 'Edit B' }).click();
+                await page.locator('.bulk-open-item').filter({ hasText: 'B' }).waitFor();
+                assert.equal(hash(), '#bulk-review');
+                await look();
+                await press('back');
+                await page.locator('.bulk-count').waitFor();
+                await page.goto('about:blank');
+                await page.goto(home + '#bulk-post');
+                await page.locator('.bulk-look').waitFor();
+                await pause(page); await page.click('.bulk-back');
+                await page.locator('.bulk-count').waitFor();
+                await open([batch()[2]], { at: '#bulk-post' });
+                await page.locator('.bulk-count').waitFor();
+                assert.deepEqual([hash(), await bar('post').textContent(), await bar('post').isDisabled()], ['#bulk-review', '0 of 1 ready', true]);
+                console.log('PASS edit, back, and nothing ready');
+
+                // With a long list: Edit brings the item into view, and the results are in view after scrolling down
+                const many = 'ABCDEFGHJK'.split('').map(name => ready(name, 'men-apparel', 10));
+                await open(many, { ship: 'own' });
+                await page.evaluate(() => scrollTo(0, 1e6));
+                await look();
+                await page.getByRole('button', { name: 'Edit K' }).click();
+                await page.locator('.bulk-open-item').waitFor();
+                await page.waitForTimeout(100);
+                assert.ok((await page.locator('.bulk-open-item').boundingBox()).y < 300);
+                assert.equal(await page.evaluate(() => document.activeElement.id), `bulk-row-${id('iK')}`);
+                await page.evaluate(() => scrollTo(0, 1e6));
+                await look();
+                onPost(which => { if (which !== 'A') return new Promise(slow => setTimeout(slow, 20, false)); });
+                await press('confirm');
+                await page.locator('.bulk-progress').filter({ hasText: /^Posting \d+ of 10… Keep this page open\.$/ }).waitFor();
+                await done('10 listings are live');
+                assert.equal((await rows('.bulk-done')).map(row => row[0]).join(''), 'ABCDEFGHJK', 'in the order they were in');
+
+                // A double click on "Post all ready" must not post
+                await page.setViewportSize({ width: 1280, height: 1200 }); // Both buttons in the same place
+                for (const reducedMotion of ['reduce', 'no-preference']) {
+                    await page.emulateMedia({ reducedMotion });
+                    await open([batch()[0]], { ship: 'own' });
+                    onPost();
+                    const first = await bar('post').boundingBox();
+                    await bar('post').dblclick();
+                    await page.locator('.bulk-look').waitFor();
+                    await page.waitForTimeout(300);
+                    assert.ok(Math.abs((await bar('confirm').boundingBox()).y - first.y) < 10);
+                    assert.deepEqual([posts, listed()], [[], []], reducedMotion);
+                }
+                await page.emulateMedia({ reducedMotion: 'reduce' });
+                await page.setViewportSize({ width: 1280, height: 900 });
+                await pause(page);
+                await bar('confirm').dblclick();
+                await done('1 listing is live');
+                assert.deepEqual(posts, ['A'], 'and one on "Post" posts once');
+                console.log('PASS double clicks');
+
+                // Typed a moment ago, and Undo still showing: saved first, and Undo can't bring a posted item back
+                await open([ready('A', 'men-sneakers', 100), ready('B', 'men-apparel', 50), batch()[2]], { ship: 'own' });
+                await page.locator('.bulk-row').first().click(); await pause(page);
+                await page.click('[data-do="remove"]');
+                await page.locator('.bulk-toast button').waitFor();
+                await pause(page); await page.locator('.bulk-row').first().click(); await pause(page);
+                hook = async ({ req, isPhoto }) => { if (req.method === 'PUT' && !isPhoto) await new Promise(slow => setTimeout(slow, 400)); };
+                await page.locator('[data-field="price"]').fill('77');
+                await page.evaluate(() => document.querySelector('.bulk-post-bar [data-bulk="post"]').click());
+                await page.locator('.bulk-look').waitFor(); await press('confirm');
+                await done('1 listing is live');
+                assert.deepEqual([store.get(`listings/${id('iB')}`).listingPrice, await page.locator('.bulk-toast button').isVisible()], [77, false]);
+                console.log('PASS the newest details are posted, and Undo is gone');
+
+                // Contact details: asked for once, on this screen, and back on the form afterwards
+                USER = { ...USER, lastName: '', shipping: {} };
+                await open([batch()[0]], { ship: 'own', profile: {} });
+                await look();
+                onPost();
+                await page.locator('.bulk-look #seller-contact').waitFor();
+                await shot(page, 'contact');
+                assert.deepEqual(await page.locator('.bulk-look input').evaluateAll(all => all.filter(one => one.offsetWidth !== one.parentElement.offsetWidth).length), 0);
+                await press('confirm');
+                await page.locator('#seller-contact-error').filter({ hasText: 'Enter your last name.' }).waitFor();
+                assert.deepEqual([posts, await bar('confirm').textContent()], [[], 'Post 1 listing']);
+                await page.locator('#seller-last').fill('Lee');
+                await page.locator('#seller-phone').fill('(555) 555-0123');
+                await press('back');
+                await page.evaluate(() => { location.hash = ''; });
+                await page.locator('#shipping-info #seller-contact').waitFor();
+                await page.evaluate(() => { location.hash = '#bulk-post'; });
+                await page.locator('.bulk-look #seller-contact').waitFor();
+                await press('confirm');
+                await done('1 listing is live');
+                assert.equal(store.get('userProfiles/seller1').shipping.phoneNumber, '5555550123');
+                // The page thinks it has them, the server doesn't
+                USER = { ...USER, lastName: 'Lee', shipping: { phoneNumber: '5555550123' } };
+                await open([batch()[0], ready('B', 'men-apparel', 50)], { ship: 'own', profile: {} });
+                await look();
+                assert.equal(await page.locator('#seller-contact').isVisible(), false);
+                await press('confirm');
+                await done('2 listings are live');
+                console.log('PASS contact details');
+            }
+
+            if (part === 'results') {
+                // One fails, one's label got dearer: the others are live, and those two can be tried again
+                await open([ready('A', 'men-sneakers', 100), ready('B', 'men-apparel', 50), ready('D', 'men-hats', 20, { size: 'M' })]);
+                await look();
+                const down = ({ res }) => { res.status(500).json({ message: 'raw' }); return true; };
+                onPost((which, nth, one) => {
+                    if (which === 'B') return down(one);
+                    if (which === 'D') one.req.body.labelCost = 0.5;
+                });
+                await press('confirm');
+                await done('1 listing is live');
+                assert.deepEqual([await page.locator('.bulk-done > div p').allTextContents(), posts.filter(which => which === 'B').length, desk().items.map(({ title }) => title)],
+                    [["B didn't post. Something went wrong on our side. Nothing is lost.", "D didn't post. The label now costs $1.50. Check it and post again."], 3, ['B', 'D']]);
+                await shot(page, 'failed-post');
+                onPost();
+                await pause(page); await page.locator('.bulk-done [data-bulk="post"]').click();
+                await page.locator('.bulk-look').waitFor();
+                await page.waitForFunction(() => !document.querySelector('[data-bulk="confirm"]').disabled);
+                await press('confirm');
+                await done('3 listings are live');
+                assert.deepEqual([listed(), await page.locator('.bulk-done > div').count()], [['iA', 'iB', 'iD'], 0]);
+                console.log('PASS a failed one says so, and can be tried again');
+
+                // Labels got dearer since the page was opened: the last look shows it. Once more after that: refused.
+                await open([batch()[0]]);
+                await page.waitForFunction(() => document.querySelector('[data-total="labels"]').textContent === '-$5.50');
+                const moreExpensive = () => { dearer++; store.set('userProfiles/seller1', { firstName: 'Jordan', lastName: 'Lee', shipping: address() }); };
+                moreExpensive();
+                await look();
+                assert.match((await rows('.bulk-look'))[0], /Prepaid label \$6\.50/);
+                moreExpensive();
+                await press('confirm');
+                await done("Your listings didn't post");
+                assert.deepEqual([await page.locator('.bulk-done > div p').allTextContents(), listed()], [["A didn't post. The label now costs $7.50. Check it and post again."], []]);
+                await pause(page); await page.locator('.bulk-done [data-bulk="post"]').click();
+                await page.locator('.bulk-look .bulk-line-item').filter({ hasText: '$7.50' }).waitFor();
+                await press('confirm');
+                await done('1 listing is live');
+                console.log('PASS a label that got dearer is shown before it is used');
+
+                // Posted, but the answer got lost: asked again, one listing, no error
+                await open([batch()[0]], { ship: 'own' });
+                await look();
+                onPost((which, nth, { req, res }) => { if (nth === 1) { const { json } = res; res.json = () => { res.json = json; res.destroy(); }; } });
+                await press('confirm');
+                await done('1 listing is live');
+                assert.ok(posts.length > 1);
+                assert.deepEqual(listed(), ['iA']);
+                // Every answer lost: the page asks what is left, and never says "didn't post" about a live one
+                for (const offline of [false, true]) {
+                    await open([batch()[0], ready('B', 'men-apparel', 50)].slice(0, offline ? 2 : 1), { ship: 'own' });
+                    await look();
+                    let lost = true; // Not a count: the browser itself also asks again
+                    onPost((which, nth, { res }) => { if (lost) res.json = () => res.destroy(); });
+                    const normal = hook;
+                    hook = async one => (offline && lost && one.req.method === 'GET' && one.req.path === '/' ? (one.res.destroy(), true) : normal(one));
+                    await press('confirm');
+                    await done('Check your listings');
+                    assert.deepEqual([await page.locator('.bulk-done p').first().textContent(), await page.locator('.bulk-done button').count()], ['A may be live already. Check My listings.', offline ? 1 : 0]);
+                    lost = false;
+                    if (!offline) continue;
+                    await pause(page); await page.locator('.bulk-done [data-bulk="post"]').click();
+                    await page.locator('.bulk-look').waitFor(); await press('confirm');
+                    await page.locator('.bulk-count, .bulk-done h2').first().waitFor();
+                    await page.waitForFunction(() => location.hash === '#bulk-review');
+                    assert.deepEqual([listed(), desk().items.length], [['iA', 'iB'], 0]);
+                }
+                console.log('PASS lost answers');
+
+                // Back while posting stays until it is done; a photo that finishes meanwhile is saved after
+                await open([batch()[0], batch()[2]], { ship: 'own' });
+                await look();
+                let release;
+                onPost(which => new Promise(resolve => { release = () => resolve(false); }));
+                await press('confirm');
+                await page.waitForFunction(() => document.querySelector('[data-bulk="confirm"]').textContent === 'Posting 1 of 1…');
+                assert.equal(await asks(), true);
+                await page.evaluate(() => history.back());
+                await page.waitForTimeout(150);
+                assert.deepEqual([await page.locator('.bulk-look').isVisible(), hash()], [true, '#bulk-post']);
+                await page.getByRole('button', { name: 'Edit A' }).click();
+                await page.locator('[name="bulk-ship"][value="prepaid"]').click({ force: true });
+                assert.deepEqual([await page.locator('.bulk-look').isVisible(), await page.locator('[name="bulk-ship"]:checked').inputValue()], [true, 'own']);
+                release();
+                await done('1 listing is live');
+                await open([batch()[0], batch()[2]], { ship: 'own', at: '#bulk' });
+                let arrive;
+                // Posted already, with the answer still on its way
+                onPost((which, nth, { res }) => { const { json } = res; res.json = body => { release = () => json.call(res, body); }; });
+                release = null;
+                const posting = hook;
+                hook = async one => (one.isPhoto ? new Promise(resolve => { arrive = () => resolve(false); }) : posting(one));
+                await choose(['late.jpg']);
+                while (!arrive) await page.waitForTimeout(20);
+                await page.evaluate(() => { location.hash = '#bulk-post'; });
+                await page.locator('.bulk-look').waitFor(); await press('confirm');
+                while (!release) await page.waitForTimeout(20);
+                const sent = saves.length;
+                arrive();
+                await page.waitForTimeout(200);
+                assert.equal(saves.length, sent, 'no save until posting is done');
+                release();
+                await done('1 listing is live');
+                await saved();
+                assert.deepEqual([desk().unsorted.length, desk().items.length, await page.locator('.bulk-message').textContent()], [1, 1, '']);
+                console.log('PASS nothing changes while posting');
+
+                // Every answer about one is lost, but it's off the desk: it is live, and shown so
+                await open([batch()[0], ready('B', 'men-apparel', 50)], { ship: 'own' });
+                await look();
+                let gone = true;
+                onPost(async (which, nth, { res }) => {
+                    if (which === 'A' && gone) res.json = () => res.destroy();
+                    if (which === 'B') { while (!listed().includes('iA')) await page.waitForTimeout(10); await page.waitForTimeout(600); gone = false; }
+                });
+                await press('confirm');
+                await done('2 listings are live');
+                // Deleted in another tab while posting: it says so, with nothing to try again
+                await open([batch()[0]], { ship: 'own' });
+                await look();
+                onPost(() => { store.set('bulkDesks/seller1', { ...desk(), items: [], rev: desk().rev + 1 }); });
+                await press('confirm');
+                await done("Your listings didn't post");
+                assert.deepEqual([await page.locator('.bulk-done p').textContent(), await page.locator('.bulk-done button').count()], ["A didn't post. That item isn't here anymore.", 0]);
+                console.log('PASS live or gone, it says which');
+
+                // Left while it was getting ready: the list works at once, and nothing is posted
+                for (const leave of [() => bar('back').click(), () => page.click('.bulk-back')]) {
+                    await open(batch(), { ship: 'own' });
+                    await look();
+                    onPost();
+                    const quick = hook;
+                    hook = async one => { if (one.req.method === 'PUT') await new Promise(slow => setTimeout(slow, 500)); return quick(one); };
+                    await bar('confirm').click();
+                    await page.waitForFunction(() => document.querySelector('[data-bulk="confirm"]').textContent === 'Getting ready…');
+                    await leave();
+                    await page.locator('.bulk-count').waitFor(); await pause(page);
+                    await page.locator('.bulk-row').nth(1).click();
+                    await page.locator('.bulk-open-item').filter({ hasText: 'B' }).waitFor({ timeout: 300 });
+                    await page.goForward();
+                    await page.locator('.bulk-look').waitFor();
+                    await page.waitForTimeout(700);
+                    assert.deepEqual([posts, await bar('confirm').textContent()], [[], 'Post 2 listings']);
+                }
+                console.log('PASS leaving while it gets ready');
+
+                // Another tab changed it, and nothing was changed here
+                await open([batch()[0]], { ship: 'own' });
+                await look();
+                await bulk.save('seller1', { ...desk(), items: desk().items.map(one => ({ ...one, price: 5 })) });
+                onPost();
+                await press('confirm');
+                await message('You changed this in another tab.');
+                await page.waitForTimeout(100);
+                assert.deepEqual([posts, (await rows('.bulk-look'))[0].split(' | ')[2]], [[], '$5.00']);
+                await press('confirm');
+                await done('1 listing is live');
+                // Another tab changed it since: nothing is posted before the seller has seen that
+                await open([batch()[0], ready('B', 'men-apparel', 50)], { ship: 'own' });
+                await look();
+                await bulk.save('seller1', { ...desk(), items: desk().items.map(one => ({ ...one, price: 5 })) });
+                onPost();
+                const watch = hook;
+                hook = async one => { if (one.req.method === 'PUT') await new Promise(slow => setTimeout(slow, 300)); return watch(one); };
+                await page.locator('[name="bulk-ship"][value="prepaid"]').click();
+                await page.waitForFunction(() => !document.querySelector('[data-bulk="confirm"]').disabled);
+                await bar('confirm').click();
+                await page.waitForFunction(() => document.querySelector('[data-bulk="confirm"]').textContent === 'Getting ready…');
+                await message('You changed this in another tab.');
+                await page.waitForTimeout(150);
+                assert.deepEqual([posts, (await rows('.bulk-look')).map(row => row.split(' | ')[2])], [[], ['$5.00', '$5.00']]);
+                // Can't save: says so, posts nothing
+                await open([batch()[0]], { ship: 'prepaid' });
+                await look();
+                onPost();
+                const only = hook;
+                hook = async one => (one.req.method === 'PUT' ? (one.res.destroy(), true) : only(one));
+                await page.locator('[name="bulk-ship"][value="own"]').click();
+                await press('confirm');
+                await message("We can't save right now");
+                await bar('confirm').filter({ hasText: 'Post 1 listing' }).waitFor();
+                assert.deepEqual(posts, []);
+                // No address: the last look says so and won't post
+                await open([batch()[0]], { profile: { firstName: 'Jordan', lastName: 'Lee', shipping: { phoneNumber: '5555550123' } } });
+                await pause(page); await bar('post').click();
+                await page.locator('.bulk-look').waitFor();
+                await page.locator('.bulk-side-problem').filter({ hasText: 'Add your shipping address' }).waitFor();
+                assert.equal(await bar('confirm').isDisabled(), true);
+                await pause(page); await page.locator('[name="bulk-ship"][value="own"]').click();
+                assert.equal(await bar('confirm').isDisabled(), false);
+                console.log('PASS another tab, no connection, no address');
+
+                // On a phone
+                await saved();
+                await page.goto('about:blank'); // Its late save would land on the phone's desk
+                const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+                await open(batch(), { on: phone });
+                const picture = async name => { if (process.env.SHOTS) await phone.screenshot({ path: path.join(process.env.SHOTS, `phone-${name}.png`) }); };
+                await picture('post-list');
+                await look(phone);
+                await picture('look');
+                const order = await Promise.all(['.bulk-ship', '.bulk-totals', '.bulk-side-promo'].map(async one => (await phone.locator(one).boundingBox()).y));
+                assert.deepEqual(order, order.slice().sort((a, b) => a - b), 'shipping, totals, then the promo');
+                const { y, height } = await phone.locator('[data-bulk="confirm"]').boundingBox();
+                assert.deepEqual([y + height <= 844, await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)], [true, true]);
+                await phone.evaluate(() => scrollTo(0, 1e6));
+                await picture('look-end');
+                assert.ok((await phone.locator('.bulk-side-promo').boundingBox()).y + (await phone.locator('.bulk-side-promo').boundingBox()).height <= (await phone.locator('.bulk-post-bar').boundingBox()).y, 'the bar covers nothing at the end');
+                await pause(phone); await phone.getByRole('button', { name: 'Edit B' }).tap();
+                await phone.locator('.bulk-one .bulk-open-item').waitFor();
+                await phone.goBack();
+                await phone.locator('.bulk-count').waitFor();
+                await look(phone);
+                await phone.locator('[data-bulk="confirm"]').tap();
+                await done('2 listings are live', phone);
+                await picture('live');
+                await pause(phone); await phone.locator('.bulk-row').first().tap();
+                await phone.locator('.bulk-one').waitFor();
+                assert.equal(await phone.locator('.bulk-done').isVisible(), false);
+                // A short laptop: the post button is always in reach
+                await phone.goto('about:blank');
+                await page.setViewportSize({ width: 1280, height: 600 });
+                await open(batch());
+                await page.mouse.wheel(0, 200); await page.waitForTimeout(150); // Past the header, as on the one-item form
+                const button = await bar('post').boundingBox();
+                assert.ok(button.y + button.height <= 600, 'with items still below');
+                assert.deepEqual(errors, []);
+                console.log('PASS on a phone and a short laptop');
+            }
         }
 
         if (part === 'photos') {
@@ -1246,11 +1683,11 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await phone.goto('about:blank');
             await phone.goto(home + '#bulk-group');
             await pause(phone); await phone.getByRole('button', { name: 'Add details' }).tap();
-            await phone.locator('.bulk-review h2').waitFor();
+            await phone.locator('.bulk-count').waitFor();
             assert.equal(await phone.locator('.bulk-open-item').count(), 0);
             await fits('review-list');
             const top = () => phone.locator('.bulk-one-top span').textContent();
-            const list = () => phone.locator('.bulk-review:not(.bulk-one) h2').waitFor();
+            const list = () => phone.locator('.bulk-review:not(.bulk-one) .bulk-count').waitFor();
             await pause(phone); await phone.locator('.bulk-row').first().tap();
             await phone.locator('.bulk-open-item').waitFor();
             assert.deepEqual(await phone.locator('.bulk-check').evaluate(one => [one.firstElementChild.offsetWidth, one.scrollWidth <= one.offsetWidth, one.offsetHeight < 80]), [20, true, true]);

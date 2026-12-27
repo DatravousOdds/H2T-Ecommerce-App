@@ -187,9 +187,10 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
   /**
    * The only way an item gets from the desk into the shop. One item a call, so a
    * failure is that item's alone. Safe to repeat after a lost answer.
+   * labelCost: the label price the seller agreed to, in dollars. A dearer one isn't used.
    * @returns {Promise<{ok:true, desk:Object, listing:{id:string, coverUrl:string}} | {ok:false, status:number, code:string, message:string, desk?:Object}>}
    */
-  async function postItem(uid, itemId) {
+  async function postItem(uid, itemId, labelCost) {
     if (!isId(itemId)) return { ok: false, status: 404, code: "gone", message: "That item isn't here anymore." };
     const { kindOf, needs } = await import("../../public/js/core/bulkItem.js");
     const refuse = (code, message, desk) => ({ ok: false, status: 409, code, message, desk: view(uid, desk) });
@@ -216,6 +217,7 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
         console.error("Bulk upload couldn't get a shipping price:", error.message);
         return refuse("rates", "We couldn't get a shipping price. Try again, or ship this item yourself.", desk);
       }
+      if (shipping.estimateRate > labelCost) return refuse("label_price", `The label now costs $${shipping.estimateRate.toFixed(2)}. Check it and post again.`, desk);
     }
 
     // A copy keeps the photo's link key. The names never change, so two requests at once write the same files.
@@ -358,7 +360,7 @@ function registerBulkRoutes(app, bulk, verifyAuth) {
     send(res, await bulk.savePhoto(req.token.uid, req.params.id, req.body));
   }));
   app.get("/api/bulk/labels", verifyAuth, route(async (req, res) => send(res, await bulk.labelPrices(req.token.uid, String(req.query.kinds ?? "").split(",")))));
-  app.post("/api/bulk/items/:id/post", verifyAuth, route(async (req, res) => send(res, await bulk.postItem(req.token.uid, req.params.id))));
+  app.post("/api/bulk/items/:id/post", verifyAuth, route(async (req, res) => send(res, await bulk.postItem(req.token.uid, req.params.id, req.body?.labelCost))));
 }
 
 module.exports = { createBulkUpload, registerBulkRoutes };

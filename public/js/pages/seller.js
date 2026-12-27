@@ -123,8 +123,10 @@ function contactError(message, field) {
     return false;
 }
 
-async function ensureSellerContact() {
-    if (contactSaved) return true;
+// again: bulk upload's server says the profile doesn't have them after all
+async function ensureSellerContact(again) {
+    if (contactSaved && !again) return true;
+    contactSaved = false;
     const contact = readSellerContact();
     if (!contactFirst.value.trim()) return contactError('Enter your first name.', contactFirst);
     if (!contactLast.value.trim()) return contactError('Enter your last name.', contactLast);
@@ -479,7 +481,7 @@ initListingSummary(readListingDraft, imageGridContainer, currentUser?.idToken);
 
 // Loaded without waiting, so trouble with bulk upload never holds up the form
 if (currentUser && !isEditing && !authRequestId) {
-    import('./bulkUpload.js').then(({ initBulkUpload }) => initBulkUpload())
+    import('./bulkUpload.js').then(({ initBulkUpload }) => initBulkUpload(ensureSellerContact))
         .catch(error => console.error('Bulk upload is unavailable:', error));
 }
 
