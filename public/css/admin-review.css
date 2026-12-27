@@ -918,46 +918,9 @@
   border-color: #bfdbfe;
 }
 
-/* ---- Brand review (/admin/brand-review) ---- */
-/* Applicant-written, so keep their line breaks */
-.brand-review-description {
-  margin: 0 0 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.55;
-}
-
-.brand-review-notes-label {
-  display: block;
-  font-size: 0.8rem;
-  color: #6b7280;
-}
-
-.brand-review-ein {
-  font-variant-numeric: tabular-nums;
-}
-
-.brand-review-link-btn {
-  margin-left: 8px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: #2563eb;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: underline;
-}
-
 .review-actions button:disabled,
 .review-panel .run-match-btn:disabled,
-.brand-review-link-btn:disabled {
+.brand-ein-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-/* First click on Approve arms it; make the "confirm" state unmistakable */
-.review-actions .approve-btn.is-armed {
-  background: #047857;
-  color: #fff;
-  border-color: #047857;
 }
