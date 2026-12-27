@@ -99,6 +99,7 @@ export async function initBulkUpload() {
     // ---- The desk: what the server keeps for this seller ----
 
     // Every photo here, by id. state: waiting, sending, done or failed. kept: the server has it on the desk.
+    // deleted: by the seller, and only here for Undo.
     const all = new Map();
     let rev, ship, items; // An item holds only its photos' ids
     let photos; // Those not in an item
@@ -174,7 +175,7 @@ export async function initBulkUpload() {
 
     // Another tab got there first: show its desk, plus photos added here that it doesn't have
     function adopt(desk) {
-        const mine = [...all.values()].filter((photo) => !photo.kept);
+        const mine = [...all.values()].filter((photo) => !photo.kept && !photo.deleted);
         const there = new Set([...desk.unsorted, ...desk.items.flatMap((item) => item.photos)].map(({ id }) => id));
         read(desk);
         photos.push(...mine.filter((photo) => !there.has(photo.id)));
@@ -182,6 +183,9 @@ export async function initBulkUpload() {
         changed = photos.some(({ state, kept }) => state === 'done' && !kept);
         hideToast(); // Undo would bring back what was here before
         if (viewNow() !== view) return showScreen();
+        redraw();
+    }
+    function redraw() {
         if (view === 'group') groupScreen.draw();
         if (view === 'review') reviewScreen.draw();
     }
@@ -330,14 +334,18 @@ export async function initBulkUpload() {
     }
 
     let toastTimer;
+    let offer = null; // The Undo that can still be pressed
     function hideToast() {
         clearTimeout(toastTimer);
+        offer = null;
         toast.className = 'bulk-toast';
         toast.firstChild.textContent = '';
         toast.lastChild.hidden = true;
     }
     function showToast(text, undo) {
         clearTimeout(toastTimer);
+        if (undo) offer = { text, undo };
+        const waiting = undo ? null : offer; // A message that changed nothing comes and goes, then Undo is back
         toast.classList.add('bulk-shown');
         toast.firstChild.textContent = text;
         toast.lastChild.hidden = !undo;
@@ -345,7 +353,7 @@ export async function initBulkUpload() {
             hideToast();
             undo();
         };
-        toastTimer = setTimeout(hideToast, TOAST_MS);
+        toastTimer = setTimeout(() => (waiting ? showToast(waiting.text, waiting.undo) : hideToast()), waiting ? TOAST_MS / 2 : TOAST_MS);
     }
 
     const desk = {
@@ -356,16 +364,20 @@ export async function initBulkUpload() {
         urlOf: (id) => all.get(id)?.url,
         newId,
         swap,
-        arrange(unsorted, nextItems) {
+        arrange(unsorted, nextItems, deleted = []) {
             const inItems = new Set(nextItems.flatMap(({ photoIds }) => photoIds));
             // Undo's list is from earlier: a photo that finished uploading since then isn't on it, and stays
-            photos = [...new Set([...unsorted.map((id) => all.get(id)), ...photos])].filter(({ id }) => !inItems.has(id));
+            photos = [...new Set([...unsorted.map((id) => all.get(id)), ...photos])].filter(({ id }) => !inItems.has(id) && !deleted.includes(id));
+            // Another tab's change must not bring a deleted photo back, nor drop one that was undone
+            [...unsorted, ...inItems].forEach((id) => { all.get(id).deleted = false; });
+            deleted.forEach((id) => { all.get(id).deleted = true; });
             items = nextItems;
             saveSoon();
             draw();
             if (viewNow() !== view) showScreen(); // The last item was removed
         },
         edited: saveSoon,
+        redraw: (focus) => swap(() => { redraw(); focusTop(); focus(); }),
         toast: showToast,
     };
     const groupScreen = createGroupScreen(group, desk);
@@ -380,6 +392,9 @@ export async function initBulkUpload() {
         return next;
     };
     let view = 'form';
+    // On a phone an open item hides the heading
+    const focusTop = () => [...root.querySelectorAll(':scope > :not([hidden]) :is(h2, .bulk-open-item .bulk-row)')]
+        .find((one) => one.offsetParent)?.focus({ preventScroll: true });
     function showScreen() {
         const next = viewNow();
         // Leave an address with nothing to show, or the link back would seem dead
@@ -409,9 +424,7 @@ export async function initBulkUpload() {
             if (view === 'group') groupScreen.draw();
             if (view === 'review') reviewScreen.enter();
             scrollTo(0, 0);
-            // On a phone an open item hides the heading
-            const top = [...root.querySelectorAll(':scope > :not([hidden]) :is(h2, .bulk-open-item .bulk-row)')].find((one) => one.offsetParent);
-            (open ? top : card).focus({ preventScroll: true });
+            open ? focusTop() : card.focus({ preventScroll: true });
         });
     }
 
@@ -432,8 +445,7 @@ export async function initBulkUpload() {
     root.addEventListener('click', (event) => {
         const action = event.target.closest('[data-bulk]')?.dataset.bulk;
         if (action === 'add') input.click();
-        if (action === 'group' && view === 'review') find('.bulk-back').click();
-        else if (action === 'group') go(HASHES.group);
+        if (action === 'group') go(HASHES.group);
         if (action === 'review') go(HASHES.review);
         if (action === 'clear' && confirm(photos.length === 1 ? 'Remove this photo?' : `Remove all ${photos.length} photos?`)) {
             photos.forEach(forget);

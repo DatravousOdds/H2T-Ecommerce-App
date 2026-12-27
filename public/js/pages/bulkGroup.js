@@ -2,8 +2,8 @@
 import { LIMITS } from '../core/bulkItem.js';
 import { initPhotoDrag } from './bulkDrag.js';
 
-const NEW = '+';
-const holdOrDrag = matchMedia('(pointer: coarse)').matches ? 'Hold and drag a photo' : 'Drag a photo';
+export const NEW = '+';
+export const holdOrDrag = matchMedia('(pointer: coarse)').matches ? 'Hold and drag a photo' : 'Drag a photo';
 
 const SCREEN = `
     <h2 tabindex="-1">Which photos go together?</h2>
@@ -21,7 +21,7 @@ export const countPhotos = (count) => `${count} photo${count === 1 ? '' : 's'}`;
 export const itemName = (item, items) => item.title.trim() || `Item ${items.indexOf(item) + 1}`;
 
 // Nothing about it is known yet, so it needs the seller's review before posting
-const newItem = (id, photoIds) => ({
+export const newItem = (id, photoIds) => ({
     id, photoIds, title: '', brand: '', category: '', color: '', size: '', condition: '', price: null, description: '',
     ship: '', answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: '',
 });

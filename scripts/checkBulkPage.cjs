@@ -11,7 +11,7 @@ const { createBulkUpload, registerBulkRoutes } = require('../services/bulkUpload
 const part = process.env.PART;
 if (!part) {
     const { spawn } = require('node:child_process');
-    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'review', 'phone'].forEach(name => {
+    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'review', 'photos', 'phone'].forEach(name => {
         spawn(process.execPath, [__filename], { env: { ...process.env, PART: name }, stdio: 'inherit' })
             .on('close', code => { if (code) { console.log(`FAIL ${name}`); process.exitCode = 1; } });
     });
@@ -720,14 +720,14 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.locator('.bulk-toast').filter({ hasText: 'Item removed' }).waitFor();
             await saved();
             assert.deepEqual([desk().items.length, desk().unsorted.length], [2, 4]);
-            assert.equal(await page.locator('.bulk-loose span').textContent(), "4 photos aren't in an item yet.");
+            assert.equal(await page.locator('.bulk-loose h3').textContent(), "4 photos aren't in an item yet");
             await pause(page); await box(0).locator('.bulk-row').click();
             await set('title', 'Typed since');
             await pause(page); await page.click('.bulk-toast button');
             await saved();
             assert.equal(await page.evaluate(() => document.activeElement.id), 'bulk-row-' + waiting(1).id);
             assert.deepEqual([desk().items.map(({ id }) => id), desk().items[0].title, desk().unsorted.length], [seed().items.map(({ id }) => id), 'Typed since', 3]);
-            await pause(page); await page.click('.bulk-loose button');
+            await pause(page); await page.click('.bulk-back');
             await page.locator('.bulk-group h2').waitFor();
             // The last one takes the seller back to their photos
             await fresh({ ...seed(), items: [waiting(0)] }, '#bulk-review');
@@ -795,6 +795,267 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await saved();
             assert.equal(desk().items[0].title, 'Last words');
             console.log('PASS what was typed is saved when the page is left');
+        }
+
+        if (part === 'photos') {
+            const id = name => name.padEnd(20, '0');
+            const pile = (n, names, extra) => ({ ...item, title: n, id: id(`i${n}`), photoIds: names.map(id), ...extra });
+            const seed = { rev: 1, ship: 'own', unsorted: ['x1', 'x2'].map(id), items: [pile('A', ['a1', 'a2', 'a3', 'a4']), pile('B', ['b1']), pile('C', ['c1', 'c2'])], updatedAt: 1 };
+            const short = ids => ids.map(one => one.replace(/0+$/, '')).join(' ');
+            const now = async () => { await saved(); return [short(desk().unsorted), ...desk().items.map(({ title, photoIds }) => `${title}: ${short(photoIds)}`)]; };
+            const start = ['x1 x2', 'A: a1 a2 a3 a4', 'B: b1', 'C: c1 c2'];
+            const at = name => `[data-pick="${id(name)}"]`;
+            const tap = async (...names) => { for (const name of names) { await pause(page); await page.click(at(name)); } };
+            const press = async name => { await pause(page); await page.locator('.bulk-picking').getByRole('button', { name, exact: true }).click(); };
+            const toast = text => page.locator('.bulk-toast').filter({ hasText: text }).waitFor();
+            const undo = async () => { await pause(page); await page.click('.bulk-toast button'); };
+            const again = async () => { await fresh(seed, '#bulk-review'); await page.locator('.bulk-strip[data-sort]').waitFor(); };
+            const drag = async (from, to, before) => {
+                await pause(page);
+                await page.locator(at(from)).evaluate(one => one.scrollIntoView({ block: 'center' }));
+                await page.mouse.move(...await middle(at(from)));
+                await page.mouse.down();
+                await page.mouse.move(...(await middle(at(from))).map(one => one + 9));
+                await page.locator('.bulk-dock').waitFor();
+                await page.mouse.move(...await middle(to), { steps: 6 });
+                await before?.();
+                await page.mouse.up();
+            };
+
+            // By tapping
+            await again();
+            await tap('a3');
+            await shot(page, 'photos-picked');
+            await press('Make cover');
+            await toast('Cover changed.');
+            assert.deepEqual(await now(), ['x1 x2', 'A: a3 a1 a2 a4', 'B: b1', 'C: c1 c2']);
+            assert.deepEqual([await page.locator('.bulk-first').getAttribute('data-pick'), await page.evaluate(() => document.activeElement.dataset.do), await page.locator('.bulk-open-item .bulk-row img').getAttribute('src')], [id('a3'), 'toggle', (await bulk.open('seller1')).items[0].photos[0].url]);
+            await page.locator('[data-field="title"]').fill('Typed since');
+            await undo();
+            assert.deepEqual(await now(), ['x1 x2', 'Typed since: a1 a2 a3 a4', 'B: b1', 'C: c1 c2'], 'the photos go back, the typing stays');
+            await again();
+            await tap('a2', 'a4');
+            assert.equal(await page.locator('.bulk-picking [data-do="cover"]').count(), 0, 'one cover only');
+            await press('Take out');
+            await toast('2 photos taken out.');
+            assert.deepEqual(await now(), ['x1 x2 a2 a4', 'A: a1 a3', 'B: b1', 'C: c1 c2']);
+            await tap('x1', 'a2');
+            await press('B');
+            await toast('Added to B.');
+            assert.deepEqual(await now(), ['x2 a4', 'A: a1 a3', 'B: b1 x1 a2', 'C: c1 c2']);
+            assert.equal(await page.locator('.bulk-open-item strong').textContent(), 'B', 'it opens the item they went to');
+            await tap('x1');
+            await tap('x2');
+            assert.equal(await page.locator('[aria-pressed="true"]').count(), 1, 'only from one place at a time');
+            await press('New item');
+            await toast('New item made.');
+            assert.deepEqual(await now(), ['a4', 'A: a1 a3', 'B: b1 x1 a2', 'C: c1 c2', ': x2']);
+            await undo();
+            assert.deepEqual((await now()).length, 4);
+            console.log('PASS tap a photo to make it the cover, take it out or move it; undo keeps what was typed');
+
+            // Delete, also a photo that was never saved, and an item's last photo
+            await again();
+            await tap('a1', 'a2');
+            await press('Delete');
+            await toast('2 photos deleted.');
+            assert.deepEqual(await now(), ['x1 x2', 'A: a3 a4', 'B: b1', 'C: c1 c2']);
+            await undo();
+            assert.deepEqual([await now(), await page.locator('[data-sort] .bulk-photo').count()], [start, 4], 'on the screen too');
+            await tap('x1');
+            await press('Delete');
+            assert.deepEqual([(await now())[0], await page.locator('.bulk-loose .bulk-photo').count()], ['x2', 1]);
+            await undo();
+            assert.deepEqual(await now(), start);
+            await pause(page); await page.locator('.bulk-row').nth(1).click();
+            await tap('b1');
+            assert.equal(await page.locator('.bulk-picking').getByRole('button', { name: 'New item' }).count(), 0, 'it already is one');
+            await press('Delete');
+            assert.deepEqual(await now(), ['x1 x2', 'A: a1 a2 a3 a4', 'C: c1 c2'], 'an item without photos is gone');
+            await undo();
+            assert.deepEqual(await now(), start, 'and back where it was');
+            // The very last one: undo works from the screen before, too
+            await fresh({ ...seed, unsorted: [], items: [pile('B', ['b1'], { price: 5 })] }, '#bulk-review');
+            await tap('b1');
+            await press('Delete');
+            await page.locator('.bulk-start').waitFor();
+            await undo();
+            await page.locator('.bulk-waiting').waitFor();
+            assert.deepEqual([await now(), desk().items[0].price], [['', 'B: b1'], 5]);
+            console.log('PASS delete photos and undo it, down to the last one');
+
+            // Combining keeps the open item's details
+            await again();
+            await page.click('[data-do="combining"]');
+            await page.locator('.bulk-combine button', { hasText: 'C' }).click();
+            await toast('Items combined.');
+            assert.deepEqual(await now(), ['x1 x2', 'A: a1 a2 a3 a4 c1 c2', 'B: b1']);
+            await undo();
+            assert.deepEqual(await now(), start);
+            // Limits
+            await fresh({ ...seed, items: [pile('A', ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']), pile('C', ['c1', 'c2'])] }, '#bulk-review');
+            await page.click('[data-do="combining"]');
+            await page.locator('.bulk-combine button').click();
+            await toast('up to 8 photos');
+            await tap('x1', 'x2');
+            await press('A');
+            await toast('up to 8 photos');
+            assert.equal(await page.locator('[aria-pressed="true"]').count(), 2, 'still selected');
+            await fresh({ ...seed, unsorted: Array.from({ length: 40 }, (_, i) => id(`l${i}x`)) }, '#bulk-review');
+            await tap('a1');
+            await press('Take out');
+            await toast('up to 40 photos');
+            await fresh({ ...seed, items: [seed.items[0], ...Array.from({ length: 19 }, (_, i) => pile(`F${i}x`, [`f${i}x`]))] }, '#bulk-review');
+            await tap('a1');
+            await press('New item');
+            await toast('up to 20 items');
+            console.log('PASS combine items, and the limits');
+
+            // By dragging: order, cover, another item, out again
+            await again();
+            await drag('a1', at('a3'), async () => {
+                assert.equal(await page.locator('.bulk-first').getAttribute('data-pick'), id('a2'), 'the others make room');
+                await shot(page, 'photos-drag');
+            });
+            await toast('Cover changed.');
+            assert.deepEqual(await now(), ['x1 x2', 'A: a2 a3 a1 a4', 'B: b1', 'C: c1 c2']);
+            await drag('a4', at('a3'));
+            await toast('Order changed.');
+            assert.deepEqual((await now())[1], 'A: a2 a4 a3 a1');
+            await tap('a3', 'a1');
+            await drag('a1', at('a2'), async () => assert.equal(await page.locator('.bulk-ghost-first').count(), 1));
+            assert.deepEqual((await now())[1], 'A: a3 a1 a2 a4', 'two at once');
+            await drag('a2', '.bulk-dock [data-name="C"]', async () => assert.equal(await page.locator('.bulk-dock [data-name="A"]').count(), 0, 'not its own item'));
+            await toast('Added to C.');
+            assert.deepEqual(await now(), ['x1 x2', 'A: a3 a1 a4', 'B: b1', 'C: c1 c2 a2']);
+            assert.equal(await page.locator('.bulk-open-item strong').textContent(), 'A', 'dragging stays here');
+            await drag('x1', '.bulk-dock [data-name="B"]');
+            assert.deepEqual((await now())[2], 'B: b1 x1');
+            await drag('x2', '.bulk-loose h3');
+            await drag('a4', '.bulk-check');
+            await drag('a4', at('a3'), async () => page.mouse.move(...await middle('.bulk-check'), { steps: 4 })); // Out again
+            const same = await now();
+            await page.locator(at('a3')).evaluate(one => one.scrollIntoView({ block: 'center' }));
+            await drag('a3', at('a4'), () => page.keyboard.press('Escape'));
+            assert.deepEqual([await now(), await page.locator('.bulk-first').getAttribute('data-pick'), await page.locator('.bulk-sorting, .bulk-lifted').count()], [same, id('a3'), 0], 'let go elsewhere, nothing changes');
+            console.log('PASS drag to change the order, the cover, or the item');
+
+            // Another tab's change while a photo is held
+            await again();
+            await bulk.save('seller1', { ...desk(), items: desk().items.slice(1) });
+            let release;
+            hook = ({ req, isPhoto }) => !isPhoto && req.method === 'PUT' && !release && new Promise(done => { release = () => done(false); });
+            await page.locator('[data-field="title"]').fill('Late');
+            while (!release) await page.waitForTimeout(20);
+            await drag('a2', at('a1'), () => { release(); return message('You changed this in another tab.'); });
+            assert.deepEqual(await now(), ['x1 x2', 'B: b1', 'C: c1 c2']);
+            // A photo deleted before its first save doesn't come back with another tab's change
+            await fresh({ ...seed, unsorted: [] }, '#bulk');
+            release = null;
+            hook = ({ req, isPhoto }) => !isPhoto && req.method === 'PUT' && !release && new Promise(done => { release = () => done(false); });
+            await choose(['new.jpg']);
+            while (!release) await page.waitForTimeout(20);
+            await bulk.save('seller1', { ...desk(), ship: 'prepaid' });
+            await page.evaluate(() => { location.hash = '#bulk-review'; });
+            await page.locator('.bulk-loose .bulk-photo').click();
+            await press('Delete');
+            release();
+            await message('You changed this in another tab.');
+            assert.deepEqual((await now())[0], '');
+            assert.equal(await page.locator('.bulk-loose').isVisible(), false);
+            // Nor does one that was undone disappear
+            const held = () => { release = null; hook = ({ req, isPhoto }) => !isPhoto && req.method === 'PUT' && !release && new Promise(done => { release = () => done(false); }); };
+            await fresh({ ...seed, unsorted: [] }, '#bulk');
+            held();
+            await choose(['new.jpg']);
+            while (!release) await page.waitForTimeout(20);
+            await bulk.save('seller1', { ...desk(), ship: 'prepaid' });
+            await page.evaluate(() => { location.hash = '#bulk-review'; });
+            await page.locator('.bulk-loose .bulk-photo').click();
+            await press('Delete');
+            await undo();
+            release();
+            await message('You changed this in another tab.');
+            assert.notEqual((await now())[0], '');
+            assert.equal(await page.locator('.bulk-loose .bulk-photo').count(), 1);
+            // Photos tapped, then deleted or moved by another tab, are no longer tapped
+            for (const theirs of [{ unsorted: [id('x2')] }, { unsorted: [id('x2')], items: [pile('A', ['a1', 'a2', 'a3', 'a4', 'x1']), ...seed.items.slice(1)] }]) {
+                await again();
+                held();
+                await tap('x1', 'x2');
+                await page.locator('[data-field="title"]').fill('Late');
+                while (!release) await page.waitForTimeout(20);
+                await bulk.save('seller1', { ...desk(), ...theirs });
+                release();
+                await message('You changed this in another tab.');
+                assert.equal(await page.locator('[aria-pressed="true"]').count(), 1);
+                await saved();
+                const total = () => desk().unsorted.length + desk().items.flatMap(({ photoIds }) => photoIds).length;
+                const before = total();
+                await press('Delete');
+                await toast('1 photo deleted.');
+                await saved();
+                assert.equal(total(), before - 1);
+            }
+            hook = null;
+            console.log("PASS another tab's change while photos are moved");
+
+            // A message that changed nothing doesn't take Undo away
+            await fresh({ ...seed, items: [pile('A', ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8']), pile('C', ['c1', 'c2'])] }, '#bulk-review');
+            await tap('x1');
+            await press('Delete');
+            await tap('x2');
+            await press('A');
+            await toast('up to 8 photos');
+            await toast('1 photo deleted.');
+            await undo();
+            assert.deepEqual((await now())[0], 'x1 x2');
+            // With animations on, Undo still ends on the item
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+            await tap('a3');
+            await press('Make cover');
+            await toast('Cover changed.');
+            await undo();
+            await page.waitForFunction(() => document.activeElement.matches('.bulk-open-item .bulk-row') && document.querySelector('.bulk-first').dataset.pick.startsWith('a10'));
+            await page.waitForTimeout(400);
+            assert.equal(await page.evaluate(() => document.activeElement.className), 'bulk-row');
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            // The keyboard stays on a loose photo while another arrives
+            await fresh(seed, '#bulk');
+            let arrive;
+            hook = ({ isPhoto }) => isPhoto && new Promise(done => { arrive = () => done(false); });
+            await choose(['late.jpg']);
+            while (!arrive) await page.waitForTimeout(20);
+            await page.evaluate(() => { location.hash = '#bulk-review'; });
+            await page.locator(at('x2')).focus();
+            arrive();
+            await page.waitForFunction(() => document.querySelectorAll('.bulk-loose .bulk-photo').length === 3);
+            assert.equal(await page.evaluate(() => document.activeElement.dataset.pick), id('x2'));
+            hook = null;
+            console.log('PASS undo and the keyboard keep their place');
+
+            // The panel covers photos: letting go between its items changes nothing
+            await fresh({ ...seed, items: [pile('A', ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8']), ...Array.from({ length: 19 }, (_, i) => pile(`F${i}x`, [`f${i}x`]))] }, '#bulk-review');
+            await page.setViewportSize({ width: 700, height: 500 });
+            await page.locator('.bulk-strip[data-sort]').evaluate(one => { one.style.gridTemplateColumns = 'repeat(4, 84px)'; scrollBy(0, one.getBoundingClientRect().top - 200); });
+            await page.mouse.move(...await middle(at('a7')));
+            await page.mouse.down();
+            await page.mouse.move(...(await middle(at('a7'))).map(one => one + 9));
+            const spot = await page.evaluate(() => {
+                const dock = document.querySelector('.bulk-dock');
+                for (const one of document.querySelectorAll('[data-sort] .bulk-photo')) {
+                    const { x, y, width, height } = one.getBoundingClientRect();
+                    for (let i = 2; i < width; i += 2) for (let j = 2; j < height; j += 2) {
+                        const over = document.elementFromPoint(x + i, y + j);
+                        if (dock.contains(over) && !over.closest('[data-drop]') && !one.dataset.pick.startsWith('a7')) return [x + i, y + j];
+                    }
+                }
+            });
+            assert.ok(spot, 'the panel covers a photo here');
+            await page.mouse.move(...spot, { steps: 5 });
+            await page.mouse.up();
+            assert.equal((await now())[1], 'A: a1 a2 a3 a4 a5 a6 a7 a8');
+            console.log('PASS letting go on the panel itself changes nothing');
         }
 
         if (part === 'phone') {
@@ -865,6 +1126,24 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await fits('review-item', false);
             assert.deepEqual([await top(), await phone.locator('.bulk-item:visible').count(), await phone.locator('[data-do="next"]:visible').count()], ['1 of 2', 1, 1]);
             assert.ok(await phone.locator('.bulk-fields :is(input, select, textarea)').evaluateAll(all => all.every(one => parseFloat(getComputedStyle(one).fontSize) >= 16)), 'smaller text makes an iPhone zoom in');
+            // The third photo, dragged to the cover spot with a finger
+            await phone.locator('.bulk-strip[data-sort]').evaluate(one => scrollBy(0, one.getBoundingClientRect().top - 70)); // Where the panel would open
+            const [fromX, fromY] = await middle('[data-sort] .bulk-photo >> nth=2', phone), [firstX, firstY] = await middle('[data-sort] .bulk-photo >> nth=0', phone);
+            await finger('touchStart', fromX, fromY);
+            await phone.locator('.bulk-ghost').waitFor();
+            await finger('touchMove', (fromX + firstX) / 2, fromY);
+            await finger('touchMove', firstX, firstY);
+            await phone.locator('.bulk-ghost-first').waitFor();
+            const [dock, strip] = await Promise.all(['.bulk-dock', '.bulk-strip[data-sort]'].map(one => phone.locator(one).boundingBox()));
+            assert.ok(dock.y > strip.y + strip.height || dock.y + dock.height < strip.y, 'the panel leaves the photos in view');
+            await phone.screenshot({ path: path.join(process.env.SHOTS ?? require('node:os').tmpdir(), 'phone-cover-drag.png') });
+            await finger('touchEnd');
+            await phone.locator('.bulk-toast').filter({ hasText: 'Cover changed.' }).waitFor();
+            assert.equal(await phone.locator('.bulk-first').getAttribute('data-pick'), two[0].photoIds[2]);
+            await pause(phone); await phone.locator('[data-sort] .bulk-photo').nth(1).tap();
+            await phone.locator('.bulk-picking').waitFor();
+            await fits('photo-picked', false);
+            await phone.screenshot({ path: path.join(process.env.SHOTS ?? require('node:os').tmpdir(), 'phone-photo-picked.png') });
             await pause(phone); await phone.locator('.bulk-one-next button').tap();
             await phone.waitForFunction(() => document.querySelector('.bulk-one-top span').textContent === '2 of 2');
             await phone.reload();

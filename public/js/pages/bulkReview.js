@@ -1,8 +1,11 @@
-// Bulk upload: the seller opens each item, fills in what's missing and ticks that it's right
+// Bulk upload: the seller opens each item, fixes its photos, fills in what's missing and ticks that it's right
 import { LIMITS, needs } from '../core/bulkItem.js';
 import { escapeHtml } from '../core/escapeHtml.js';
 import { CATEGORY_FIELDS, sizeOptions } from '../core/listingShape.js';
-import { countPhotos, itemName } from './bulkGroup.js';
+import { initPhotoDrag } from './bulkDrag.js';
+import { countPhotos, holdOrDrag, itemName, NEW, newItem } from './bulkGroup.js';
+
+const LOOSE = 'loose'; // Where photos that aren't in an item are
 
 const WARNING = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 21h20zM12 10v5M12 18v.5"/></svg>';
 const LEFT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>';
@@ -11,8 +14,12 @@ const SCREEN = `
     <div class="bulk-one-top"><button type="button" class="bulk-back" data-do="close">${LEFT}All items</button><span></span></div>
     <h2 tabindex="-1"></h2>
     <p>Your work saves as you go. Open an item to check it.</p>
-    <p class="bulk-loose" hidden><span></span> <button type="button" class="btn btn-secondary" data-bulk="group">Group them</button></p>
     <div class="bulk-list"></div>
+    <section class="bulk-loose" data-drop="${LOOSE}" data-name="photos that aren't in an item" hidden>
+        <h3></h3>
+        <div class="bulk-strip" data-strip="${LOOSE}"></div>
+        <div class="bulk-picked"><p role="status"></p><div></div></div>
+    </section>
     <div class="bulk-one-next"><button type="button" class="btn" data-do="next"></button></div>`;
 
 const phone = matchMedia('(max-width: 640px)');
@@ -48,19 +55,62 @@ function form({ id, category }, optionalOpen) {
 
 /**
  * @param {HTMLElement} root
- * @param {{unsorted:()=>string[], looseCount:()=>number, items:()=>Object[], urlOf:(id:string)=>string, swap:(change:()=>void)=>void,
- *   arrange:(unsorted:string[], items:Object[])=>void, edited:()=>void, toast:(text:string, undo?:()=>void)=>void}} desk
- *   edited: something in an item changed
+ * @param {{unsorted:()=>string[], looseCount:()=>number, items:()=>Object[], urlOf:(id:string)=>string, newId:()=>string, swap:(change:()=>void)=>void,
+ *   arrange:(unsorted:string[], items:Object[], deleted?:string[])=>void, edited:()=>void, redraw:(focus:()=>void)=>void, toast:(text:string, undo?:()=>void)=>void}} desk
+ *   edited: something in an item changed. redraw: draw whichever screen is showing, then focus
  * @returns {{enter:()=>void, draw:()=>void, refresh:()=>void, sync:()=>void}}
  */
-export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, swap, arrange, edited, toast }) {
+export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, newId, swap, arrange, edited, redraw, toast }) {
     root.innerHTML = SCREEN;
     const find = (selector) => root.querySelector(selector);
     const list = find('.bulk-list');
     const cardOf = (id) => list.querySelector(`[data-item="${id}"]`);
     let open = ''; // the open item's id
     let optionalOpen = false;
+    let selected = []; // Photos tapped, all in the same place
+    let combining = false;
     let justMoved; // A timer, running for a moment after the page moves
+
+    const photos = (ids, hasCover) => ids.map((id, i) => `<button type="button" class="bulk-photo${hasCover && !i ? ' bulk-first' : ''}" id="bulk-pick-${id}" data-pick="${id}" aria-label="Photo ${i + 1}${hasCover && !i ? ', cover' : ''}"><img src="${escapeHtml(urlOf(id))}" alt=""></button>`).join('');
+    // The other items, as small buttons
+    const others = (own, name) => items().filter(({ id }) => id !== own)
+        .map((item) => `<button type="button" data-${name}="${item.id}"><img src="${escapeHtml(urlOf(item.photoIds[0]))}" alt=""><span>${escapeHtml(itemName(item, items()))}</span></button>`).join('');
+
+    // What can be done with the photos tapped
+    function drawPicked() {
+        root.querySelectorAll('[data-strip]').forEach((strip) => {
+            const own = strip.dataset.strip, isItem = own !== LOOSE;
+            const ids = [...strip.children].map((one) => one.dataset.pick);
+            const count = selected.filter((id) => ids.includes(id)).length;
+            [...strip.children].forEach((one) => one.setAttribute('aria-pressed', selected.includes(one.dataset.pick)));
+            const [text, actions] = strip.nextElementSibling.children;
+            strip.nextElementSibling.classList.toggle('bulk-picking', !!count);
+            text.textContent = count ? `${countPhotos(count)} selected`
+                : !isItem ? `${holdOrDrag} onto an item, or tap the ones that go together.`
+                : `${ids.length > 1 ? `${holdOrDrag} to change the order. The first one is your cover. ` : ''}Wrong photo? Tap it.`;
+            const button = (attribute, label) => `<button type="button" class="btn btn-secondary" ${attribute}>${label}</button>`;
+            const rest = others(own, 'move');
+            const html = !count ? '' : `
+                ${isItem ? button(`data-move="${LOOSE}"`, 'Take out') : ''}
+                ${isItem && count === 1 && selected[0] !== ids[0] ? button('data-do="cover"', 'Make cover') : ''}
+                ${isItem && count === ids.length ? '' : button(`data-move="${NEW}"`, 'New item')}
+                ${button('data-do="delete"', 'Delete')}
+                ${rest ? `<div class="bulk-others"><span>Or add to:</span>${rest}</div>` : ''}`;
+            if (actions.drawn !== html) actions.innerHTML = actions.drawn = html; // Else the keyboard would lose its place
+        });
+    }
+
+    function drawLoose() {
+        const ids = unsorted(), strip = find('.bulk-loose .bulk-strip');
+        if (ids.join() === [...strip.children].map((one) => one.dataset.pick).join()) return;
+        drag.cancel(); // What was held may be gone
+        find('.bulk-loose').hidden = !ids.length;
+        find('.bulk-loose h3').textContent = `${countPhotos(ids.length)} ${ids.length === 1 ? "isn't" : "aren't"} in an item yet`;
+        const focused = strip.contains(document.activeElement) && document.activeElement.id;
+        strip.innerHTML = photos(ids);
+        drawPicked();
+        if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    }
 
     function card(item) {
         const isOpen = item.id === open;
@@ -68,15 +118,21 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, s
         box.className = 'bulk-item';
         box.dataset.item = item.id;
         box.classList.toggle('bulk-open-item', isOpen);
+        if (!isOpen) {
+            box.dataset.drop = item.id;
+            box.dataset.name = itemName(item, items());
+        }
         box.innerHTML = `
             <button type="button" class="bulk-row" id="bulk-row-${item.id}" data-do="toggle" aria-expanded="${isOpen}">
                 <img alt=""><span><strong></strong><span class="bulk-need"></span></span><span class="bulk-pill"></span><span class="bulk-chevron"></span>
             </button>
             ${isOpen ? `<div class="bulk-body">
                 <div class="bulk-note-review">${WARNING}<div><b>You made this item yourself</b> We haven't looked it up, so fill in the details below before you post.</div></div>
-                <div class="bulk-strip">${item.photoIds.map((id, i) => `<span><img src="${escapeHtml(urlOf(id))}" alt="Photo ${i + 1}">${i ? '' : '<b>Cover</b>'}</span>`).join('')}</div>
+                <div class="bulk-strip" data-strip="${item.id}" data-sort>${photos(item.photoIds, true)}</div>
+                <div class="bulk-picked"><p role="status"></p><div></div></div>
                 ${form(item, optionalOpen)}
-                <div class="bulk-foot"><button type="button" class="btn btn-secondary" data-do="remove">Remove item</button><button type="button" class="btn" data-do="next"></button></div>
+                <div class="bulk-foot"><button type="button" class="btn btn-secondary" id="bulk-combine-${item.id}" data-do="combining" aria-expanded="${combining}"${items().length > 1 ? '' : ' hidden'}>Combine items</button><button type="button" class="btn btn-secondary" data-do="remove">Remove item</button><button type="button" class="btn" data-do="next"></button></div>
+                ${combining && items().length > 1 ? `<div class="bulk-combine"><b>Which item belongs with this one?</b><div class="bulk-others">${others(item.id, 'combine')}</div></div>` : ''}
             </div>` : ''}`;
         const cover = box.querySelector('.bulk-row img');
         cover.src = urlOf(item.photoIds[0]);
@@ -90,22 +146,28 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, s
 
     function draw() {
         const focused = document.activeElement.id;
+        drag.cancel();
         if (open && !items().some(({ id }) => id === open)) {
             open = '';
             if (history.state?.item) history.back(); // Its own step in the history is over too
         }
         root.classList.toggle('bulk-one', !!open);
         list.replaceChildren(...items().map(card));
+        drawLoose();
+        // Another tab may have deleted some, or moved them apart
+        const stripOf = (id) => find(`[data-pick="${id}"]`)?.parentElement;
+        selected = selected.filter(stripOf);
+        selected = selected.filter((id, i, all) => stripOf(id) === stripOf(all[0]));
         refresh();
+        drawPicked();
         if (focused && list.contains(document.getElementById(focused))) document.getElementById(focused).focus({ preventScroll: true });
     }
 
     // Only the words around the form, so what the seller is typing in stays put
     function refresh() {
-        const all = items(), loose = unsorted().length;
+        const all = items();
+        drawLoose();
         find('h2').textContent = `${all.length} item${all.length === 1 ? '' : 's'} from your photos`;
-        find('.bulk-loose').hidden = !loose;
-        find('.bulk-loose span').textContent = `${countPhotos(loose)} ${loose === 1 ? "isn't" : "aren't"} in an item yet.`;
         find('.bulk-one-top span').textContent = `${all.findIndex(({ id }) => id === open) + 1} of ${all.length}`;
         all.forEach((item) => {
             const box = cardOf(item.id), missing = needs(item);
@@ -146,6 +208,8 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, s
     function show(id) {
         const was = open;
         open = id;
+        selected = [];
+        combining = false;
         settle();
         swap(() => {
             draw();
@@ -182,31 +246,106 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, s
         draw();
     }
 
-    function remove(item) {
-        if (looseCount() + item.photoIds.length > LIMITS.unsorted) return toast(`You can have up to ${LIMITS.unsorted} photos that aren't in an item.`);
-        const at = items().indexOf(item);
-        const rest = items().filter((one) => one !== item);
-        arrange([...unsorted(), ...item.photoIds], rest);
-        if (!rest.length) return toast('Item removed. Its photos are kept.');
-        go('');
-        toast('Item removed. Its photos are kept.', () => {
-            const now = items();
-            arrange(unsorted().filter((id) => !item.photoIds.includes(id)), [...now.slice(0, at), item, ...now.slice(at)]);
-            swap(() => {
-                draw();
-                cardOf(item.id).querySelector('.bulk-row').focus({ preventScroll: true });
-            });
+    // Every photo move goes through here. Items are changed in place, so Undo puts the
+    // photos back and keeps whatever was typed since.
+    const place = (loose, piles, deleted) => arrange(loose, piles.map(([item, photoIds]) => Object.assign(item, { photoIds })), deleted);
+    const pilesNow = () => items().map((item) => [item, item.photoIds]);
+    function rearrange(loose, piles, text, { opens = open, deleted } = {}) {
+        const before = [unsorted(), pilesNow()], was = open;
+        const left = piles.filter(([, photoIds]) => photoIds.length); // An item with no photos is gone
+        selected = [];
+        combining = false;
+        settle();
+        place(loose, left, deleted);
+        toast(text, () => {
+            place(...before);
+            redraw(() => cardOf(was)?.querySelector('.bulk-row').focus({ preventScroll: true }));
+        });
+        if (!left.length) return; // arrange went back to grouping
+        const next = left.some(([{ id }]) => id === opens) ? opens : '';
+        if (next !== open) return go(next);
+        swap(() => {
+            draw();
+            // The button pressed is gone, so the keyboard would start over at the top of the page
+            if (document.activeElement === document.body) (cardOf(open)?.querySelector('.bulk-row') ?? find('h2')).focus({ preventScroll: true });
         });
     }
 
+    // opens: go to the item they went to, or stay here
+    function move(chosen, target, opens) {
+        const all = items(), loose = unsorted();
+        const from = all.find(({ photoIds }) => photoIds.includes(chosen[0]));
+        const ids = chosen.filter((id) => (from ? from.photoIds : loose).includes(id));
+        const to = all.find(({ id }) => id === target);
+        if (!ids.length || (!to && target !== NEW && target !== LOOSE)) return;
+        if (target === LOOSE && looseCount() + ids.length > LIMITS.unsorted) return toast(`You can have up to ${LIMITS.unsorted} photos that aren't in an item.`);
+        if (target !== LOOSE && (to?.photoIds.length ?? 0) + ids.length > LIMITS.photosPerItem) return toast(`An item can have up to ${LIMITS.photosPerItem} photos.`);
+        if (target === NEW && all.length >= LIMITS.items) return toast(`You can have up to ${LIMITS.items} items waiting. Post or remove some first.`);
+        if (target === NEW && from?.photoIds.length === ids.length) return toast('These are already an item of their own.');
+        const without = (list) => list.filter((id) => !ids.includes(id));
+        const piles = all.map((item) => [item, item === to ? [...item.photoIds, ...ids] : without(item.photoIds)]);
+        if (target === LOOSE) return rearrange([...loose, ...ids], piles, `${countPhotos(ids.length)} taken out.`);
+        const made = to ?? newItem(newId(), ids);
+        if (!to) piles.push([made, ids]);
+        rearrange(without(loose), piles, to ? `Added to ${itemName(to, all)}.` : 'New item made.', { opens: opens ? made.id : open });
+    }
+
+    function order(item, photoIds) {
+        const text = photoIds[0] === item.photoIds[0] ? 'Order changed.' : 'Cover changed.';
+        rearrange(unsorted(), pilesNow().map((pile) => (pile[0] === item ? [item, photoIds] : pile)), text);
+    }
+
+    function deletePhotos(ids) {
+        const without = (list) => list.filter((id) => !ids.includes(id));
+        rearrange(without(unsorted()), pilesNow().map(([item, photoIds]) => [item, without(photoIds)]), `${countPhotos(ids.length)} deleted.`, { deleted: ids });
+    }
+
+    // The other one's photos join this one, which keeps its details
+    function combine(item, other) {
+        if (item.photoIds.length + other.photoIds.length > LIMITS.photosPerItem) return toast(`An item can have up to ${LIMITS.photosPerItem} photos.`);
+        const piles = pilesNow().filter(([one]) => one !== other).map((pile) => (pile[0] === item ? [item, [...item.photoIds, ...other.photoIds]] : pile));
+        rearrange(unsorted(), piles, 'Items combined.');
+    }
+
+    function remove(item) {
+        if (looseCount() + item.photoIds.length > LIMITS.unsorted) return toast(`You can have up to ${LIMITS.unsorted} photos that aren't in an item.`);
+        rearrange([...unsorted(), ...item.photoIds], pilesNow().filter(([one]) => one !== item), 'Item removed. Its photos are kept.', { opens: '' });
+    }
+
+    const drag = initPhotoDrag(root, {
+        urlOf,
+        picked: (id) => (selected.includes(id) ? [...selected] : [id]),
+        targets: (id) => [
+            ...items().filter(({ photoIds }) => !photoIds.includes(id)).map((item) => ({ id: item.id, name: itemName(item, items()), url: urlOf(item.photoIds[0]) })),
+            { id: NEW, name: 'New item' },
+        ],
+        onDrop: (ids, target) => move(ids, target, false),
+        onSort: (photoIds) => order(items().find(({ id }) => id === open), photoIds),
+    });
+
     root.addEventListener('click', (event) => {
-        const action = event.target.closest('[data-do]')?.dataset.do;
-        if (!action) return;
-        const id = event.target.closest('[data-item]')?.dataset.item ?? open;
+        const button = event.target.closest('button');
+        if (!button) return;
+        const { pick, move: target, combine: other, do: action } = button.dataset;
+        const id = button.closest('[data-item]')?.dataset.item ?? open;
+        const item = items().find((one) => one.id === id);
+        if (pick) {
+            const here = [...button.parentElement.children].map((one) => one.dataset.pick);
+            selected = selected.includes(pick) ? selected.filter((one) => one !== pick) : [...selected.filter((one) => here.includes(one)), pick];
+            drawPicked();
+        }
+        if (target) move(selected, target, true);
+        if (other) combine(item, items().find((one) => one.id === other));
+        if (action === 'cover') order(item, [selected[0], ...item.photoIds.filter((one) => one !== selected[0])]);
+        if (action === 'delete') deletePhotos(selected);
+        if (action === 'combining') {
+            combining = !combining;
+            draw();
+        }
         if (action === 'toggle') go(id === open ? '' : id);
         if (action === 'close') go('');
         if (action === 'next') go(nextAfter(open) ?? '');
-        if (action === 'remove') remove(items().find((item) => item.id === id));
+        if (action === 'remove') remove(item);
     });
 
     root.addEventListener('input', ({ target }) => {
