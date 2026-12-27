@@ -20,3 +20,9 @@ filterPanel.addEventListener("change", showFirstResults);
 filterPanel.addEventListener("click", (event) => {
   if (event.target.closest(".color")) showFirstResults();
 });
+
+// Left open, the panel covers most of a small phone, so swiping the products closes it.
+// Listens for the swipe, not the scroll, because showFirstResults scrolls the page too.
+document.addEventListener("touchmove", (event) => {
+  if (!desktop.matches && !filterPanel.contains(event.target)) filterPanel.open = false;
+}, { passive: true });

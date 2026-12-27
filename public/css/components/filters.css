@@ -139,11 +139,12 @@
   grid-area: filter-section;
   min-width: 0;
   position: sticky;
-  top: 80px; /* .navbar height in style2.css */
+  top: var(--header-height);
 }
 
 .product-page:has(.shop-filters) {
-  scroll-margin-top: 80px;
+  --header-height: 80px; /* .navbar height in style2.css */
+  scroll-margin-top: var(--header-height);
 }
 
 .shop-filters summary {
@@ -195,12 +196,8 @@
 }
 
 @media (max-width: 768px) {
-  .shop-filters {
-    top: 64px; /* phone .navbar height in style2.css */
-  }
-
   .product-page:has(.shop-filters) {
-    scroll-margin-top: 64px;
+    --header-height: 64px; /* phone .navbar height in style2.css */
   }
 }
 
@@ -209,8 +206,8 @@
 @media (min-width: 992px) {
   /* Open filters can be taller than the screen, so they scroll inside the panel. */
   .shop-filters {
-    top: 96px;
-    max-height: calc(100vh - 112px);
+    top: calc(var(--header-height) + 16px);
+    max-height: calc(100vh - var(--header-height) - 32px);
     overflow: hidden auto;
     scrollbar-width: thin;
   }
