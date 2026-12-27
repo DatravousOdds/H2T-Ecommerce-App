@@ -229,7 +229,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         await page.evaluate(() => {
             window.shrunk = [];
             window.imageCompression = async (file, options) => {
-                window.shrunk.push([file.name, options]);
+                window.shrunk.push([file.name, file.type, options]);
                 if (file.name === 'fails.png') throw new Error('cannot shrink');
                 return new Blob(['small'], { type: 'image/jpeg' });
             };
@@ -240,7 +240,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         const small = 'data:image/jpeg;base64,' + Buffer.from('small').toString('base64');
         assert.deepEqual(await added.evaluateAll(images => images.map(image => image.getAttribute('src'))), [small, 'data:image/png;base64,AAAA', small]);
         const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true };
-        assert.deepEqual(await page.evaluate(() => window.shrunk), [['just-fits.jpg', options], ['fails.png', options], ['no-type.webp', options]]);
+        assert.deepEqual(await page.evaluate(() => window.shrunk), [['just-fits.jpg', 'image/jpeg', options], ['fails.png', 'image/png', options], ['no-type.webp', 'image/webp', options]]);
         console.log('PASS photos refused, shrunk, or kept as they are when shrinking fails');
 
         // Chromium can't open HEIC, so this goes through the (stand-in) converter.

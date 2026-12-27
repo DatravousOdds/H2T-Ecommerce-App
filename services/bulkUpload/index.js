@@ -5,21 +5,48 @@
 // nothing on it is in `listings`, so an unreviewed item can't be switched on.
 
 const { isDeepStrictEqual } = require("node:util");
+const express = require("express");
+const sharp = require("sharp");
+
+// Sellers choose what a file holds, whatever type it claims to be. A tiny SVG can
+// keep the server busy for half a minute, so only photos are opened.
+sharp.block({ operation: ["VipsForeignLoad"] });
+sharp.unblock({ operation: ["VipsForeignLoadJpeg", "VipsForeignLoadPng", "VipsForeignLoadWebp"] });
+
+// Remembered pictures would add up to hundreds of megabytes
+sharp.cache(false);
+
+const UPLOADS_AT_ONCE = 8; // per seller; the page sends 4
+const MAX_SIDE = 1920; // as the listing form saves them
+// A small file can unpack into a picture that fills the server's memory. Phones take up to 24.5 million by default.
+const MAX_PIXELS = 25_000_000;
+
+// One picture at a time: a file of a few hundred KB can take 300 MB while it is open,
+// and running out of memory would take the whole site down.
+let lastPhoto = Promise.resolve();
+function toJpeg(body) {
+  // Re-saving also drops hidden details, such as where the photo was taken
+  const jpeg = lastPhoto.then(() => sharp(body, { limitInputPixels: MAX_PIXELS, failOn: "none" }).rotate()
+    .resize(MAX_SIDE, MAX_SIDE, { fit: "inside", withoutEnlargement: true }).flatten({ background: "#fff" }).jpeg({ quality: 85 }).toBuffer());
+  lastPhoto = jpeg.catch(() => {});
+  return jpeg;
+}
 
 const EMPTY = { rev: 0, ship: "prepaid", unsorted: [], items: [] };
 // Firestore's own kind of id. It also ends up in file paths, so nothing else gets through.
 const isId = (value) => typeof value === "string" && /^[A-Za-z0-9]{20}$/.test(value);
 
 /**
- * @param {{db:Object, bucket:{name:string}, now?:()=>number}} deps  bucket is the one listing photos live in
+ * @param {{db:Object, bucket:Object, now?:()=>number}} deps  bucket is the one listing photos live in
  */
 function createBulkUpload({ db, bucket, now = Date.now }) {
   const deskRef = (uid) => db.collection("bulkDesks").doc(uid);
 
   // The photo's id is also its link's key: 20 random characters, so a link can't be guessed
+  const photoPath = (uid, id) => `bulkUploads/${uid}/${id}.jpg`;
   const photoView = (uid, id) => ({
     id,
-    url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(`bulkUploads/${uid}/${id}.jpg`)}?alt=media&token=${id}`,
+    url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(photoPath(uid, id))}?alt=media&token=${id}`,
   });
   const view = (uid, { rev, ship, unsorted, items }) => ({
     rev,
@@ -64,7 +91,35 @@ function createBulkUpload({ db, bucket, now = Date.now }) {
     });
   }
 
-  return { open, save };
+  /**
+   * Stores one photo. The desk isn't touched, so 40 uploads don't fight over one
+   * record: the page adds the id with save().
+   * @returns {Promise<{ok:true, photo:{id:string, url:string}} | {ok:false, status:number, code:string, message:string}>}
+   */
+  async function savePhoto(uid, id, body) {
+    if (!isId(id) || !Buffer.isBuffer(body)) return { ok: false, status: 400, code: "invalid", message: "We couldn't read that photo. Try adding it again." };
+    let jpeg;
+    try {
+      jpeg = await toJpeg(body);
+    } catch (error) {
+      const message = /pixel limit/.test(error.message) ? "That photo is too large. Try a smaller one." : "We couldn't open that photo. Try a different one.";
+      return { ok: false, status: 400, code: "invalid", message };
+    }
+    try {
+      await bucket.file(photoPath(uid, id)).save(jpeg, {
+        resumable: false,
+        metadata: { contentType: "image/jpeg", metadata: { firebaseStorageDownloadTokens: id } },
+        // Never replaced, so a tag photo can't be swapped after it was matched
+        preconditionOpts: { ifGenerationMatch: 0 },
+      });
+    } catch (error) {
+      // Already there: the page is trying again after a lost answer
+      if (error.code !== 412) throw error;
+    }
+    return { ok: true, photo: photoView(uid, id) };
+  }
+
+  return { open, save, savePhoto };
 }
 
 // What only the server may say about an item. An item it has never seen starts with nothing.
@@ -111,7 +166,7 @@ async function clean(edits) {
   return { cleaned: { rev: edits.rev, ship: edits.ship, unsorted: edits.unsorted, items } };
 }
 
-/** Every answer carries the whole desk, so the page has one way to redraw. */
+/** Every answer but a photo's carries the whole desk, so the page has one way to redraw. */
 function registerBulkRoutes(app, bulk, verifyAuth) {
   // Express 4 doesn't catch these, and one that escapes stops the whole server
   const route = (handler) => async (req, res) => {
@@ -127,6 +182,21 @@ function registerBulkRoutes(app, bulk, verifyAuth) {
 
   app.get("/api/bulk", verifyAuth, route(async (req, res) => send(res, { ok: true, desk: await bulk.open(req.token.uid) })));
   app.put("/api/bulk", verifyAuth, route(async (req, res) => send(res, await bulk.save(req.token.uid, req.body))));
+
+  // Each upload can hold 10 MB while it waits its turn
+  const uploading = new Map();
+  const limitUploads = (req, res, next) => {
+    const { uid } = req.token;
+    const count = uploading.get(uid) ?? 0;
+    if (count >= UPLOADS_AT_ONCE) return res.status(429).json({ code: "busy", message: "Too many photos at once. Please try again." });
+    uploading.set(uid, count + 1);
+    res.once("close", () => (uploading.get(uid) > 1 ? uploading.set(uid, uploading.get(uid) - 1) : uploading.delete(uid)));
+    next();
+  };
+  // Login first, so a stranger's 10 MB is never read. Any type: some phones send none, and what's inside decides.
+  app.put("/api/bulk/photos/:id", verifyAuth, limitUploads, express.raw({ type: () => true, limit: "10mb" }), route(async (req, res) => {
+    send(res, await bulk.savePhoto(req.token.uid, req.params.id, req.body));
+  }));
 }
 
 module.exports = { createBulkUpload, registerBulkRoutes };
