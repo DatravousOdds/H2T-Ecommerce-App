@@ -5799,13 +5799,17 @@ async function handlePaymentIntentSucceeded(paymentData){
       console.error(`Failed to retrieve balance transaction for payment intent ${paymentData.id}:`, err.message);
     }
 
-    // Commit the order transition and allowance together: a failed write leaves
-    // both retriable, and concurrent deliveries can only claim the sale once.
+    const buyerDiscount = paymentData.metadata.promo_discount_applied === 'true';
     const outcome = await db.runTransaction(async (tx) => {
+      // Key by payment even when /orders/init hasn't created an order yet.
+      const receipt = (codeFeeWaived || buyerDiscount)
+        ? db.collection('promoDeductions').doc(paymentData.id) : null;
+      if (receipt && (await tx.get(receipt)).exists) return null;
+
       const existingOrder = await tx.get(db.collection('orders').where('id', '==', paymentData.id).limit(1));
       const orderDoc = existingOrder.docs[0];
       const data = orderDoc ? orderDoc.data() : buildOrderDataFromPaymentIntent(paymentData);
-      if (['processing', 'shipped', 'delivered', 'refunded'].includes(data.fulfillmentStatus)) {
+      if (['processing', 'shipped', 'delivered', 'refunded', 'cancelled'].includes(data.fulfillmentStatus)) {
         return null;
       }
 
@@ -5833,6 +5837,27 @@ async function handlePaymentIntentSucceeded(paymentData){
         // Only the seller fee changes; the buyer's paid total stays unchanged.
         data.item = { ...data.item,
           sellerFee: Math.round((priceCents - allocatedCents) * MARKETPLACE_FEE_RATE) / 100 };
+      }
+      if (receipt) {
+        const uses = [];
+        if (codeFeeWaived) uses.push([data.sellerId, 'sellerFeeWaiversRemaining']);
+        if (buyerDiscount) uses.push([data.buyerId, 'buyerDiscountRemaining']);
+        const profiles = await tx.getAll(...uses.map(([uid]) => {
+          if (!uid) throw new Error('Missing account for promo deduction');
+          return db.collection('userProfiles').doc(uid);
+        }));
+        profiles.forEach((profile, index) => {
+          const field = uses[index][1];
+          const remaining = profile.get(field);
+          if (!Number.isSafeInteger(remaining)) throw new Error('Missing or invalid ' + field);
+          // Two checkouts can already have been charged against the last use.
+          if (remaining > 0) tx.update(profile.ref, { [field]: remaining - 1 });
+        });
+        tx.create(receipt, {
+          sellerFeeWaived: codeFeeWaived,
+          buyerDiscountApplied: buyerDiscount,
+          createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
       }
       const appliedWaiver = codeFeeWaived || allocatedCents > 0;
       const orderRef = orderDoc ? orderDoc.ref : db.collection('orders').doc();
@@ -5864,31 +5889,6 @@ async function handlePaymentIntentSucceeded(paymentData){
     const { data, orderRef } = outcome;
 
     console.log(`order for payment intent ${paymentData.id} now processing`);
-
-    // Spends one of the seller's/buyer's promo uses -- decided once already,
-    // at /tax/calculate (the point that determined what actually got
-    // charged), not re-checked here. This only runs on the same "first time
-    // marking this order processing" path as everything below, so a
-    // redelivered webhook for an already-processed order can't double-spend.
-    if (codeFeeWaived && data.sellerId) {
-      try {
-        await db.collection('userProfiles').doc(data.sellerId).update({
-          sellerFeeWaiversRemaining: admin.firestore.FieldValue.increment(-1)
-        });
-      } catch (err) {
-        console.error(`Failed to decrement seller fee waiver for ${data.sellerId}:`, err.message);
-      }
-    }
-    if (paymentData.metadata.promo_discount_applied === 'true' && data.buyerId) {
-      
-      try {
-        await db.collection('userProfiles').doc(data.buyerId).update({
-          buyerDiscountRemaining: admin.firestore.FieldValue.increment(-1)
-        });
-      } catch (err) {
-        console.error(`Failed to decrement buyer discount for ${data.buyerId}:`, err.message);
-      }
-    }
 
     // Affiliate commission -- separate program from the promo perks above,
     // and not capped like they are: fires on every purchase by a buyer who
