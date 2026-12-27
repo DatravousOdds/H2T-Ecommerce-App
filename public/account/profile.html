@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="css/pages/accountList.css" />
     <link rel="stylesheet" href="css/pages/certificates.css" />
     <link rel="stylesheet" href="css/pages/adminDashboard.css" />
+    <link rel="stylesheet" href="css/pages/salesReport.css" />
     <link rel="stylesheet" href="css/global.css" />
     <link rel="stylesheet" href="css/components/product-card.css" />
     <link rel="stylesheet" href="css/components/newsletter.css" />
@@ -2826,147 +2827,109 @@
 
             <!-- Analytics Section -->
             <section id="analytics" class="content-section">
-              <!-- Analytics Header -->
               <header class="analytics-header content-block">
                 <div class="analytics-header-container">
-                  <div class="analytics-title-group">
+                  <div>
                     <h1 class="analytics-heading">Analytics</h1>
-                    <span class="analytics-tooltip"
-                      >Track your store's performance and growth</span
-                    >
+                    <p class="analytics-dates" id="analytics-dates" aria-live="polite">Loading your sales…</p>
                   </div>
-                  <!-- Filters -->
+                  <div class="analytics-actions">
+                    <button type="button" class="analytics-dates-btn btn btn-secondary" id="analytics-dates-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="analytics-calendar" disabled>
+                      <i class="fa-regular fa-calendar" aria-hidden="true"></i>
+                      <span id="analytics-picked">This month</span>
+                      <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="btn btn-primary" id="analytics-export-btn" disabled>
+                      <i class="fa-solid fa-file-csv" aria-hidden="true"></i>
+                      Export
+                    </button>
 
-                  <div class="analytics-select">
-                    <select title="Analytics Filter" id="analytics-time-filter" disabled>
-                      <option value="all">All Time</option>
-                      <option value="today">Today</option>
-                      <option value="week">This Week</option>
-                      <option value="month">This Month</option>
-                      <option value="year">This Year</option>
-                    </select>
+                    <!-- Filled in by js/pages/profile/selling/salesReport/salesReport.js -->
+                    <div class="analytics-calendar" id="analytics-calendar" role="dialog" aria-label="Choose dates" hidden>
+                      <div class="calendar-quick" id="analytics-quick"></div>
+                      <div class="calendar-month">
+                        <button type="button" id="analytics-prev" aria-label="Earlier month"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+                        <strong id="analytics-month" aria-live="polite"></strong>
+                        <button type="button" id="analytics-next" aria-label="Later month"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+                      </div>
+                      <div class="calendar-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+                      <div class="calendar-days" id="analytics-days"></div>
+                      <div class="calendar-footer">
+                        <span id="analytics-hint" aria-live="polite"></span>
+                        <button type="button" class="btn btn-primary" id="analytics-show">Show dates</button>
+                      </div>
+                    </div>
                   </div>
-
-                  <button
-                    type="button"
-                    aria-label="Export analytics data"
-                    id="analytics-export-btn" disabled
-                    class="export-button"
-                  >
-                    <i class="fa-solid fa-file-csv"></i>
-                    Export
-                  </button>
                 </div>
+                <p class="analytics-export-note" id="analytics-export-note" hidden>Export turns on when there are orders in these dates.</p>
               </header>
               <!-- Analytics Content -->
               <section class="metrics-grid">
-                <!-- Total Revenue -->
                 <div class="stat-card content-block" id="analytics-total-revenue">
                   <h3 class="stat-label">Total Revenue</h3>
                   <p class="stat-value">—</p>
+                  <span class="stat-note">Paid orders only</span>
                 </div>
-                <!-- Total Orders -->
                 <div class="stat-card content-block" id="analytics-total-orders">
                   <h3 class="stat-label">Total Orders</h3>
                   <p class="stat-value">—</p>
+                  <span class="stat-note">Paid orders only</span>
                 </div>
-                <!-- Average Order Value -->
                 <div class="stat-card content-block" id="analytics-average-order-value">
-                  <h3 class="stat-label">Average Order Value</h3>
+                  <h3 class="stat-label">Average Order</h3>
                   <p class="stat-value">—</p>
+                  <span class="stat-note">Revenue ÷ orders</span>
                 </div>
-                <!-- Active Customers   -->
                 <div class="stat-card content-block" id="analytics-active-customers">
-                  <h3 class="stat-label">Active Customers</h3>
+                  <h3 class="stat-label">Customers</h3>
                   <p class="stat-value">—</p>
+                  <span class="stat-note">Different buyers</span>
                 </div>
               </section>
 
-              <!-- Revenue Overview -->
-              <section class="chart-section content-block">
+              <section class="chart-section sales-chart content-block">
                 <header class="chart-header">
                   <div class="chart-title-group">
-                    <h2 class="stat-label">Revenue Overview</h2>
-                    <span class="chart-tooltip"
-                      >Track your store's revenue and growth</span
-                    >
-                  </div>
-                  <div class="chart-filters">
-                    <select title="Analytics Filter">
-                      <option value="all">All Time</option>
-                      <option value="today">Today</option>
-                    </select>
+                    <h2 class="stat-label">Revenue</h2>
+                    <span class="chart-tooltip"></span>
                   </div>
                 </header>
-
-                <!-- Chart goes here -->
                 <div class="chart-container">
-                  <canvas id="revenueChart"></canvas>
+                  <canvas id="revenueChart" role="img" aria-label="Revenue over the chosen dates"></canvas>
+                </div>
+                <div class="chart-empty" hidden>
+                  <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
+                  <strong></strong>
+                  <span></span>
                 </div>
               </section>
-              <!-- Sales by Category -->
+              <section class="chart-section sales-chart content-block">
+                <header class="chart-header">
+                  <div class="chart-title-group">
+                    <h2 class="stat-label">Orders</h2>
+                    <span class="chart-tooltip"></span>
+                  </div>
+                </header>
+                <div class="chart-container">
+                  <canvas id="orderTimelineBarChart" role="img" aria-label="Orders over the chosen dates"></canvas>
+                </div>
+                <div class="chart-empty" hidden>
+                  <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
+                  <strong></strong>
+                  <span></span>
+                </div>
+              </section>
+              <!-- Listings by category: filled in by selling/salesReport/listingCategories.js -->
               <section class="chart-section content-block">
                 <div class="chart-header">
                   <div class="chart-title-group">
-                    <h2 class="stat-label">Sales by Category</h2>
-                    <span class="chart-tooltip"
-                      >Track your store's sales by category</span
-                    >
+                    <h2 class="stat-label">Your listings by category</h2>
+                    <span class="chart-tooltip">What you have for sale now. The dates above don't change this.</span>
                   </div>
                 </div>
-                <!-- Pie Chart goes here -->
-                <div class="chart-container">
-                  <canvas id="categoryChartPie"></canvas>
-                </div>
-                <!-- Legend goes here -->
-                <div class="category-legend">
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">Sneakers</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">T-Shirts</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">Hoodies</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                  <div class="category-item">
-                    <span class="category-color"></span>
-                    <span class="category-name">Accessories</span>
-                    <span class="category-percentage">20%</span>
-                  </div>
-                </div>
-              </section>
-
-              <!-- Order Timeline   -->
-              <section class="chart-section content-block">
-                <!-- Analytics Header -->
-                <div class="chart-header">
-                  <div class="chart-title-group">
-                    <h2 class="stat-label">Order Timeline</h2>
-                    <span class="chart-tooltip"
-                      >Track your store's order timeline</span
-                    >
-                  </div>
-                  <div class="chart-filters">
-                    <select title="Orders Filter">
-                      <option value="all">Daily</option>
-                      <option value="today">Today</option>
-                      <option value="week">This Week</option>
-                      <option value="month">This Month</option>
-                      <option value="year">This Year</option>
-                    </select>
-                  </div>
-                </div>
-                <!-- Chart goes here -->
-                <div class="chart-container">
-                  <canvas id="orderTimelineBarChart"></canvas>
-                </div>
+                <ul class="category-list" id="analytics-categories">
+                  <li class="category-note">Loading your listings…</li>
+                </ul>
               </section>
             </section>
           </div>

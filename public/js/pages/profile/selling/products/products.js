@@ -12,6 +12,8 @@ import {
   where,
 } from "../../../../api/firebase-client.js";
 import { escapeHtml } from "../../../../core/escapeHtml.js";
+import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
+import { renderListingCategories, showListingCategoriesUnavailable } from "../salesReport/listingCategories.js";
 
 const currentUser = await checkUserStatus();
 
@@ -332,11 +334,9 @@ async function fetchTotalSales(userId) {
   const q = query(ordersRef, where("sellerId", "==", userId));
   const snapshot = await getDocs(q);
 
-  // subtotal is stored as a string (toFixed() on the server), not a number --
-  // Number() it explicitly or this silently does string concatenation.
   return snapshot.docs.reduce((total, docSnap) => {
-    const subtotal = Number(docSnap.data().subtotal);
-    return total + (Number.isFinite(subtotal) ? subtotal : 0);
+    const order = docSnap.data();
+    return isPaidOrder(order) ? total + salePrice(order) : total;
   }, 0);
 }
 
@@ -455,6 +455,7 @@ async function pauseListing(listingId) {
   if (listing) Object.assign(listing, changes);
 
   refreshProductTables();
+  renderListingCategories(allListings);
 }
 
 async function deleteListing(listingId) {
@@ -462,6 +463,7 @@ async function deleteListing(listingId) {
 
   allListings = allListings.filter((l) => l.id !== listingId);
   refreshProductTables();
+  renderListingCategories(allListings);
 }
 
 // #trashModal already existed in profile.html as static markup (hardcoded
@@ -568,6 +570,7 @@ function initSearchAndFilterListeners() {
 async function loadProductsTab(userId) {
   if (!userId) {
     console.error("loadProductsTab: no userId provided");
+    showListingCategoriesUnavailable();
     return;
   }
 
@@ -580,14 +583,16 @@ async function loadProductsTab(userId) {
     ]);
 
     allListings = listings;
-    renderProductTables(getFilteredListings());
+    refreshProductTables();
+    renderListingCategories(allListings);
     updateStatCard("total-sales", `$${totalSales.toFixed(2)}`);
   } catch (error) {
     console.error("Error loading products tab:", error);
+    showListingCategoriesUnavailable();
   }
 }
 
 initProductRowListeners();
 initDeleteModalListeners();
 initSearchAndFilterListeners();
-await loadProductsTab(currentUser.userId);
+await loadProductsTab(currentUser?.userId);
