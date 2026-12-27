@@ -446,10 +446,13 @@ function refreshProductTables() {
 // a table for it that doesn't exist yet (see the unwired Status Modal in
 // profile.html for that larger, separate feature).
 async function pauseListing(listingId) {
-  await updateDoc(doc(db, "listings", listingId), { status: "draft" });
-
   const listing = allListings.find((l) => l.id === listingId);
-  if (listing) listing.status = "draft";
+  // A live listing with no shipping is "Ship it yourself". A draft has to say so,
+  // or the listing form asks the seller to choose again (see seller.js).
+  const changes = { status: "draft", ...(listing && !listing.shipping && { shipping: "own-shipping" }) };
+  await updateDoc(doc(db, "listings", listingId), changes);
+
+  if (listing) Object.assign(listing, changes);
 
   refreshProductTables();
 }
