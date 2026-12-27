@@ -19,6 +19,11 @@ const assert = require("assert");
   assert.strictEqual(label("all"), "Dec 26, 2026", "no orders yet");
   assert.strictEqual(label("all", [{ createdAt: { toDate: () => new Date(2026, 1, 3) } }, {}]), "Feb 3 – Dec 26, 2026", "old and undated orders");
 
+  // Ordered Nov 30, charged Dec 2 after passing authentication: a December sale.
+  const authenticated = { ...at(2026, 11, 30), authenticationDecidedAt: { toDate: () => new Date(2026, 11, 2) } };
+  assert.deepStrictEqual(ordersBetween([authenticated], new Date(2026, 10, 1), new Date(2026, 10, 30)), []);
+  assert.deepStrictEqual(ordersBetween([authenticated], ...quickRange("month", [], now)), [authenticated]);
+
   // First and last days are both included, to the minute.
   const edge = [at(2026, 11, 4, 23, 59), at(2026, 11, 5, 0), at(2026, 11, 20, 23, 59), at(2026, 11, 21, 0)];
   assert.deepStrictEqual(ordersBetween(edge, new Date(2026, 10, 5), new Date(2026, 10, 20)), [edge[1], edge[2]]);

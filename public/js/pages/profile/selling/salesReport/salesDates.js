@@ -1,6 +1,7 @@
 // Date math for the Analytics tab. No page code, so node can test it:
 // node scripts/checkSalesDates.js
 // Every date here is midnight, local time.
+import { saleDate } from "../../../../core/paidOrder.js";
 
 export const QUICK_RANGES = {
   today: "Today",
@@ -15,18 +16,11 @@ export const addDays = (date, days = 0) =>
 
 export const format = (date, options) => date.toLocaleDateString("en-US", options);
 
-// createdAt is Stripe's seconds; the oldest orders used a Firestore Timestamp.
-export function orderDate(order) {
-  return typeof order.createdAt === "number"
-    ? new Date(order.createdAt * 1000)
-    : order.createdAt?.toDate?.() ?? new Date(NaN);
-}
-
 // First and last day (both included) of a quick range.
 export function quickRange(key, orders, now = new Date()) {
   const today = addDays(now);
   if (key === "all") {
-    const times = orders.map((order) => orderDate(order).getTime()).filter(Number.isFinite);
+    const times = orders.map((order) => saleDate(order).getTime()).filter(Number.isFinite);
     return [times.length ? addDays(new Date(Math.min(...times))) : today, today];
   }
   const starts = {
@@ -41,7 +35,7 @@ export function quickRange(key, orders, now = new Date()) {
 export function ordersBetween(orders, start, end) {
   const stop = addDays(end, 1);
   return orders.filter((order) => {
-    const date = orderDate(order);
+    const date = saleDate(order);
     return date >= start && date < stop;
   });
 }
@@ -85,7 +79,7 @@ export function chartPoints(start, end) {
 export function groupByPoint(orders, points) {
   return points.map(({ from }, i) =>
     orders.filter((order) => {
-      const date = orderDate(order);
+      const date = saleDate(order);
       return date >= from && (!points[i + 1] || date < points[i + 1].from);
     })
   );

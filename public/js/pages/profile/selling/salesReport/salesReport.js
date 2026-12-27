@@ -2,9 +2,9 @@
 // One calendar decides the dates for the totals, both sales
 // charts and Export. orders.js loads the orders and passes them in, again
 // after every ship/deliver/cancel, so this file never queries Firestore.
-import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
+import { isPaidOrder, saleDate, salePrice } from "../../../../core/paidOrder.js";
 import {
-  QUICK_RANGES, addDays, format, orderDate, quickRange,
+  QUICK_RANGES, addDays, format, quickRange,
   ordersBetween, rangeLabel, chartPoints, groupByPoint,
 } from "./salesDates.js";
 
@@ -183,10 +183,10 @@ document.querySelector('.nav-button[data-tab="analytics"]')?.addEventListener("c
 const csvCell = (value) => `"${String(value).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
 
 function exportToCsv(orders) {
-  const headers = ["Order ID", "Date", "Buyer Email", "Item", "Brand", "Sale Price", "Status"];
+  const headers = ["Order ID", "Sale Date", "Buyer Email", "Item", "Brand", "Sale Price", "Status"];
   const rows = orders.map((o) => [
     o.id || "",
-    orderDate(o).toLocaleDateString("en-US"),
+    saleDate(o).toLocaleDateString("en-US"),
     o.buyerEmail || "",
     o.item?.name || "",
     o.item?.brand || "",

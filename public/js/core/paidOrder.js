@@ -19,3 +19,14 @@ export function salePrice(order) {
     - toCents(item.salesTax) - toCents(item.marketplaceFee) + (item.welcomeCents || 0);
   return Math.max(0, cents) / 100;
 }
+
+// When the money came in. An authenticated order is only charged once it
+// passes review, so it counts from that day, same as services/adminStats.js.
+// createdAt is Stripe's seconds; the oldest orders used a Firestore Timestamp.
+export function saleDate(order) {
+  const charged = order.authenticationDecidedAt?.toDate?.();
+  if (charged) return charged;
+  return typeof order.createdAt === "number"
+    ? new Date(order.createdAt * 1000)
+    : order.createdAt?.toDate?.() ?? new Date(NaN);
+}

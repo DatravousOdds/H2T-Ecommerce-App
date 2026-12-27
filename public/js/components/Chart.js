@@ -1,6 +1,6 @@
 import { checkUserStatus } from "../auth/auth.js";
 import { collection, db, getDocs, query, where } from "../api/firebase-client.js";
-import { isPaidOrder, salePrice } from "../core/paidOrder.js";
+import { isPaidOrder, saleDate, salePrice } from "../core/paidOrder.js";
 
 function lastSixMonthBuckets() {
   const buckets = [];
@@ -33,7 +33,7 @@ function lastSixMonthBuckets() {
   const salesByMonth = buckets.map((bucket) =>
     orders
       .filter((o) => {
-        const d = new Date(o.createdAt * 1000);
+        const d = saleDate(o);
         return d.getFullYear() === bucket.year && d.getMonth() === bucket.month;
       })
       .reduce((sum, o) => sum + salePrice(o), 0)
