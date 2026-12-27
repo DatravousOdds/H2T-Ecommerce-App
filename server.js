@@ -19,6 +19,7 @@ const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDi
 const { getProfileReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
+const { merchantFeed } = require("./services/merchantFeed");
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
 const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
@@ -1873,6 +1874,10 @@ function refreshProductSitemap() {
       .finally(() => { productSitemap.pending = null; });
   }
   return productSitemap.pending;
+}
+
+for (const channel of ["hexxo", "marketplace"]) {
+  app.get(`/feeds/google/${channel}.xml`, merchantFeed(db, channel, MARKETPLACE_FEE_RATE, withTimeout));
 }
 
 app.get("/sitemap-products.xml", async (req, res) => {

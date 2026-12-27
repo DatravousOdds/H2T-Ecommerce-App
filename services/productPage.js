@@ -10,6 +10,13 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => 
 
 const productUrl = (id) => `${SITE_URL}/shop/product.html?id=${encodeURIComponent(id)}`;
 
+function productImages(listing) {
+  return (Array.isArray(listing.images) ? listing.images : [])
+    .filter((image) => typeof image?.url === "string" && /^https:\/\//.test(image?.url))
+    .sort((a, b) => Number(b.isPrimary === true) - Number(a.isPrimary === true))
+    .map((image) => image.url);
+}
+
 function renderProductPage(template, id, listing) {
   const name = String(listing.productName || "Product").trim();
   const description = String(listing.description || "").trim();
@@ -26,10 +33,7 @@ function renderProductPage(template, id, listing) {
     description,
   ].filter(Boolean).join(" ").slice(0, 300);
 
-  const images = (Array.isArray(listing.images) ? listing.images : [])
-    .filter((image) => /^https:\/\//.test(image?.url))
-    .sort((a, b) => Number(b.isPrimary === true) - Number(a.isPrimary === true))
-    .map((image) => image.url);
+  const images = productImages(listing);
 
   const condition = `https://schema.org/${listing.condition === "new" ? "NewCondition" : "UsedCondition"}`;
   // JSON.stringify drops the undefined fields.
@@ -89,4 +93,4 @@ ${urls.join("\n")}
 `;
 }
 
-module.exports = { escapeHtml, renderProductPage, renderProductSitemap };
+module.exports = { productImages, productUrl, escapeHtml, renderProductPage, renderProductSitemap };
