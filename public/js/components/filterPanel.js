@@ -1,4 +1,5 @@
 // The "Filter by" panel shared by the shop, men, women, accessories and collectibles pages.
+// Loaded on its own in the page head, so the filters show without waiting for Firebase.
 const filterPanel = document.querySelector(".shop-filters");
 const desktop = window.matchMedia("(min-width: 992px)");
 const syncFilterPanel = () => {

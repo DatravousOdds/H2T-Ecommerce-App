@@ -4,7 +4,6 @@ import { collection, addDoc, getDocs, where, query, limit, startAfter } from '..
 import { loadProducts, handleFavoriteClick, mensRange, renderProductSkeletons, displayProducts, updateResultsCount, matchesPriceBuckets } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import '../components/filterPanel.js';
 
 initCartDrawer();
 

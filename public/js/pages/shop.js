@@ -3,7 +3,6 @@ import { checkUserStatus } from '../auth/auth.js';
 import { isReleaseLive, loadProducts, kidsRange, womenRange, mensRange, displayProducts, renderProductSkeletons } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import '../components/filterPanel.js';
 import { db, collection, where, query, getDocs, limit, startAfter, orderBy } from '../api/firebase-client.js';
 
 

@@ -4,7 +4,6 @@ import { db, collection, getDocs, where, query } from '../api/firebase-client.js
 import { loadProducts, updateResultsCount, deleteMapEntry, colors, resetFilterUI, displayProducts, renderFilterTags, renderProductSkeletons, matchesPriceBuckets } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import '../components/filterPanel.js';
 
 initCartDrawer();
 
