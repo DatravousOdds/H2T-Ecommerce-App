@@ -4,7 +4,8 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "start": "nodemon server.js"
+    "start": "nodemon server.js",
+    "test:firestore": "firebase emulators:exec --only firestore --project demo-hexxo \"node --test scripts/testFirestoreRules.js\""
   },
   "author": "",
   "license": "ISC",
@@ -32,6 +33,7 @@
     "uuid": "^9.0.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
     "browserify": "^17.0.1",
     "playwright": "^1.61.1"
   }

@@ -54,13 +54,33 @@ service cloud.firestore {
     }
 
     match /userProfiles/{userId} {
+      // Only the backend can assign Stripe identities or grant and consume benefits.
+      function serverFields() {
+        return [
+          'stripeCustomerId', 'stripeConnectAccountId',
+          'connectOnboardingStatus', 'connectPayoutsEnabled',
+          'promoCode', 'promoCodeValid', 'buyerDiscountRemaining', 'sellerFeeWaiversRemaining',
+          'freeAuthCheckAvailable', 'freeAuthCheckUsed'
+        ];
+      }
+
+      function followerChangeOnly() {
+        return request.auth.uid != userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
+          && request.resource.data.stats.diff(resource.data.stats).affectedKeys().hasOnly(['followers'])
+          && (request.resource.data.stats.followers == resource.data.stats.followers + 1
+            || request.resource.data.stats.followers == resource.data.stats.followers - 1);
+      }
+
       allow read: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
-      allow update: if request.auth != null && request.auth.uid == resource.data.userId
-        || request.auth.uid != userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
-        && request.resource.data.stats.diff(resource.data.stats).affectedKeys().hasOnly(['followers'])
-        && (request.resource.data.stats.followers == resource.data.stats.followers + 1
-          || request.resource.data.stats.followers == resource.data.stats.followers - 1);
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && !request.resource.data.keys().hasAny(serverFields());
+      allow update: if request.auth != null
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverFields())
+        && ((request.auth.uid == userId && resource.data.userId == userId
+              && request.resource.data.userId == userId)
+            || followerChangeOnly());
       allow delete: if false;
 
       match /{subcollection}/{document=**} {
