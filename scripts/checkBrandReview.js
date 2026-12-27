@@ -87,6 +87,7 @@ async function open(browser, { viewport = COMPUTER, person = { uid: "boss", user
     const ein = pathname.match(/^\/api\/admin\/brand-applications\/([^/]+)\/ein$/);
     if (ein) {
       server.einAsked.push(decodeURIComponent(ein[1]));
+      await server.einGate;
       return route.fulfill(server.einDown ? { status: 500, json: { message: "EIN store is down" } } : { json: { success: true, ein: "12-3451234" } });
     }
     const decision = pathname.match(/^\/api\/admin\/brand-applications\/([^/]+)\/decision$/);
@@ -375,9 +376,12 @@ const checks = {
       ["https://samplea.example.test/", "_blank", "noopener noreferrer"],
     ]);
     assert.deepStrictEqual(server.einAsked, [], "the full EIN isn't loaded up front");
+    assert.strictEqual(await page.getAttribute("[data-show-ein]", "aria-label"), "Show full EIN");
+    assert.strictEqual(await page.getAttribute(".brand-ein", "aria-live"), "polite", "screen readers hear the number when it appears");
     await page.click("[data-show-ein]");
     await page.waitForFunction(() => document.querySelector(".brand-ein").textContent === "12-3451234");
     assert.strictEqual(await page.textContent("[data-show-ein]"), "Hide");
+    assert.strictEqual(await page.getAttribute("[data-show-ein]", "aria-label"), "Hide full EIN");
     await page.click("[data-show-ein]");
     assert.strictEqual(await page.textContent(".brand-ein"), "••-•••1234");
     assert.deepStrictEqual(server.einAsked, ["samplea"], "asked once, by the brand's uid");
@@ -393,6 +397,32 @@ const checks = {
     await openBrand(page, "sampleb");
     assert.match(await page.textContent(".review-panel-details"), /EINNot provided/);
     assert.strictEqual(await page.$("[data-show-ein]"), null);
+  },
+
+  async "closing the panel hides the full EIN again, even mid-load"(browser) {
+    const { page, server } = await open(browser);
+    const ein = () => page.$eval(".brand-ein", (el) => el.textContent);
+    await loaded(page);
+    await openBrand(page, "samplea");
+    await page.click("[data-show-ein]");
+    await page.waitForFunction(() => document.querySelector(".brand-ein").textContent === "12-3451234");
+    await page.keyboard.press("Escape");
+    await panelClosed(page);
+    // The dialog's close event comes a moment after it closes.
+    await page.waitForFunction(() => document.querySelector(".brand-ein").textContent === "••-•••1234");
+    assert.strictEqual(await page.getAttribute("[data-show-ein]", "aria-label"), "Show full EIN", "not left in the closed panel");
+
+    // The reply lands after the panel is closed.
+    let release;
+    server.einGate = new Promise((done) => { release = done; });
+    await openBrand(page, "samplea");
+    await page.click("[data-show-ein]");
+    await until(page, () => server.einAsked.length === 2);
+    await page.keyboard.press("Escape");
+    await panelClosed(page);
+    release();
+    await page.waitForFunction(() => !document.querySelector("[data-show-ein]").disabled);
+    assert.strictEqual(await ein(), "••-•••1234", "a late reply isn't written into the closed panel");
   },
 
   async "approve asks first, sends once and removes the brand"(browser) {

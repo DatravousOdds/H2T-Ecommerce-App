@@ -141,8 +141,8 @@ function brandDetails(item) {
     ? `<a href="${escapeHtml(item.website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.website)}</a>`
     : escapeHtml(item.website || "None");
   const ein = item.einLast4
-    ? `<span class="brand-ein">••-•••${escapeHtml(item.einLast4)}</span>
-       <button type="button" class="brand-ein-btn" data-show-ein="${escapeHtml(item.uid)}">Show</button>`
+    ? `<span class="brand-ein" aria-live="polite">••-•••${escapeHtml(item.einLast4)}</span>
+       <button type="button" class="brand-ein-btn" data-show-ein="${escapeHtml(item.uid)}" aria-label="Show full EIN">Show</button>`
     : "Not provided";
   const rows = [["Email", escapeHtml(item.contactEmail)], ["Category", escapeHtml(item.category)], ["Instagram", instagram], ["Website", website], ["EIN", ein]];
 
@@ -255,26 +255,33 @@ async function sendAction(item, action, notes) {
   if (emailSent === false) alert(`${item.brandName} was ${ACTIONS[action].done}, but the email to the owner didn't send. Contact them directly.`);
 }
 
-// The full EIN is fetched only when asked; the list never includes it.
-document.getElementById("review-panel").addEventListener("click", async (event) => {
+// The full EIN is fetched only when asked (the list never includes it) and hidden
+// again when the panel closes, so it isn't left in the page off screen.
+const panelEl = document.getElementById("review-panel");
+
+function showEin(button, text, revealed) {
+  button.parentElement.querySelector(".brand-ein").textContent = text;
+  button.textContent = revealed ? "Hide" : "Show";
+  button.setAttribute("aria-label", revealed ? "Hide full EIN" : "Show full EIN");
+  button.dataset.revealed = revealed;
+}
+
+panelEl.addEventListener("close", () => {
+  const button = panelEl.querySelector('[data-show-ein][data-revealed="true"]');
+  if (button) showEin(button, button.dataset.masked, false);
+});
+
+panelEl.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-show-ein]");
   if (!button) return;
-  const einEl = button.parentElement.querySelector(".brand-ein");
-
-  if (button.dataset.revealed === "true") {
-    einEl.textContent = einEl.dataset.masked;
-    button.textContent = "Show";
-    button.dataset.revealed = "false";
-    return;
-  }
+  if (button.dataset.revealed === "true") return showEin(button, button.dataset.masked, false);
 
   button.disabled = true;
   try {
     const { ein } = await adminRequest(`/api/admin/brand-applications/${encodeURIComponent(button.dataset.showEin)}/ein`);
-    einEl.dataset.masked = einEl.textContent;
-    einEl.textContent = ein;
-    button.textContent = "Hide";
-    button.dataset.revealed = "true";
+    if (!panelEl.open) return; // closed while it loaded
+    button.dataset.masked = button.parentElement.querySelector(".brand-ein").textContent;
+    showEin(button, ein, true);
   } catch (error) {
     alert(`Couldn't load the EIN: ${error.message}`);
   } finally {
