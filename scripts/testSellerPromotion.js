@@ -38,6 +38,7 @@ vm.runInNewContext([
   reserveWelcome: async (_db, _stripe, _token, code) => code === "valid",
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },
+  ...require("../services/releaseDates"),
   isAuthenticationEligible: () => false,
   db: { collection: name => ({ doc: id => ({ get: async () => ({
     exists: !!records[name][id], data: () => records[name][id]
