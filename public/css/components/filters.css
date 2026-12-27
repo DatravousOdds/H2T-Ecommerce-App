@@ -194,8 +194,6 @@
   margin-bottom: 2rem !important;
 }
 
-/* The panel stays open beside the grid here, so the summary is a plain
-   heading matching .filter-section h2, not a toggle. */
 @media (max-width: 768px) {
   .shop-filters {
     top: 64px; /* phone .navbar height in style2.css */
@@ -206,6 +204,8 @@
   }
 }
 
+/* The panel stays open beside the grid here, so the summary is a plain
+   heading matching .filter-section h2, not a toggle. */
 @media (min-width: 992px) {
   /* Open filters can be taller than the screen, so they scroll inside the panel. */
   .shop-filters {
