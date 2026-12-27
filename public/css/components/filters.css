@@ -138,6 +138,8 @@
 .shop-filters {
   grid-area: filter-section;
   min-width: 0;
+  position: sticky;
+  top: 80px; /* .navbar height in style2.css */
 }
 
 .shop-filters summary {
@@ -169,6 +171,17 @@
   .shop-filters + .main-content {
     gap: 0.25rem;
   }
+
+  .shop-filters {
+    z-index: 5; /* above product cards, below the site header */
+    background: #fff;
+  }
+
+  .shop-filters .filter-section {
+    position: relative; /* keeps the hidden checkboxes inside the scrolling list */
+    max-height: 55vh;
+    overflow-y: auto;
+  }
 }
 
 .filter-section h2 {
@@ -179,7 +192,21 @@
 
 /* The panel stays open beside the grid here, so the summary is a plain
    heading matching .filter-section h2, not a toggle. */
+@media (max-width: 768px) {
+  .shop-filters {
+    top: 64px; /* phone .navbar height in style2.css */
+  }
+}
+
 @media (min-width: 992px) {
+  /* Open filters can be taller than the screen, so they scroll inside the panel. */
+  .shop-filters {
+    top: 96px;
+    max-height: calc(100vh - 112px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
   .shop-filters[open] summary {
     display: block;
     margin: 0;
