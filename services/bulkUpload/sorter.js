@@ -6,6 +6,7 @@
 
 const { isDeepStrictEqual } = require("node:util");
 const sharp = require("sharp");
+const { printed } = require("../verifiedCheck/catalog");
 
 const MAX_ITEMS = 10;
 const PHOTOS_PER_ITEM = 8;
@@ -50,12 +51,10 @@ const replySchema = (categories, colors) => object({
 
 const text = (value, length) => (typeof value === "string" ? value.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, length).trim() : "");
 
-// Spacing, dashes and O for zero are forgiven, as in Hexxo Verified
-const codeKey = (code) => code.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0");
 // Other things printed on labels: sizes, RN and CA numbers, dates, fabric, "MADE IN 2023"
 const LABEL_TEXT = /^(US|UK|EUR?|CM|SIZE|RN|CA)\b[\s#:.]*[\d.]+$|^\d{1,4}[/.]\d{1,2}[/.]\d{1,4}$|%|\b[A-Z]{2,}\s+[A-Z]{2,}\b/i;
 // 5 to 16 letters and digits, or only digits at 7 to 10, so not a barcode
-const looksLikeCode = (code, key) => !LABEL_TEXT.test(code) && /\d/.test(key) && key.length >= 5 && key.length <= 16 && (!/^\d+$/.test(key) || (key.length >= 7 && key.length <= 10));
+const looksLikeCode = (code, key) => !LABEL_TEXT.test(code) && key.length >= 5 && key.length <= 16 && (!/^\d+$/.test(key) || (key.length >= 7 && key.length <= 10));
 
 // The size every tag agrees on, if it is one we offer. A men's 10 and a women's 10
 // are different shoes, so a shoe size counts only when the tag says whose it is.
@@ -73,7 +72,7 @@ function sizeFrom(tags, category, sizes) {
  * @param {string[]} photoIds  in the order they were sent, so "p1" is the first
  * @param {{CATEGORIES:string[], colors:Array<{value:string}>, sizeOptions:Function}} shape  core/listingShape.js
  * @returns {{groups:Array<{photoIds:string[], title:string, brand:string, productName:string, category:string,
- *   color:string, description:string, size:string, styleCode:string, proof:string|null, mixedCodes:boolean}>, unsorted:string[]}}
+ *   color:string, description:string, size:string, tagSizes:Object[], styleCode:string, proof:string|null, mixedCodes:boolean}>, unsorted:string[]}}
  *   Every photo comes back exactly once. photoIds[0] is the cover. proof is the tag photo styleCode was read from.
  *   Throws when no photo was placed.
  */
@@ -99,7 +98,7 @@ function readReply(reply, photoIds, { CATEGORIES, colors, sizeOptions }) {
     const codes = new Map();
     for (const id of showing("tag")) {
       const styleCode = text(answers.get(id).styleCode, 40);
-      const key = codeKey(styleCode);
+      const key = printed(styleCode);
       if (looksLikeCode(styleCode, key) && !codes.has(key)) codes.set(key, { styleCode, proof: id });
     }
     const code = codes.size === 1 ? [...codes.values()][0] : { styleCode: "", proof: null };
@@ -113,6 +112,7 @@ function readReply(reply, photoIds, { CATEGORIES, colors, sizeOptions }) {
 
     const about = reply.items.find((item) => item?.item === number) ?? {};
     const category = CATEGORIES.includes(about.category) ? about.category : "";
+    const tagSizes = tags.map((id) => answers.get(id)).map(({ mensSize, womensSize, size }) => ({ mensSize, womensSize, size }));
     groups.push({
       photoIds: kept,
       title: text(about.title, 80),
@@ -121,7 +121,8 @@ function readReply(reply, photoIds, { CATEGORIES, colors, sizeOptions }) {
       category,
       color: colors.some(({ value }) => value === about.color) ? about.color : "",
       description: text(about.description, 1000),
-      size: sizeFrom(tags.map((id) => answers.get(id)), category, sizeOptions(category)),
+      size: sizeFrom(tagSizes, category, sizeOptions(category)),
+      tagSizes,
       // Two codes can mean two items were put together, so neither is used
       ...code,
       mixedCodes: codes.size > 1,
@@ -160,4 +161,4 @@ function createSorter({ askGemini }) {
   };
 }
 
-module.exports = { createSorter, readReply };
+module.exports = { createSorter, readReply, sizeFrom };

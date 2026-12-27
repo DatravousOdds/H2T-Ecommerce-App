@@ -15,8 +15,8 @@ const { createGemini } = require("../services/gemini");
   // The normal case: cover first, tag last
   assert.deepEqual(read([photo(1, 1, "tag", "DD1391-100", { mensSize: "10" }), photo(2, 1, "detail"), photo(3, 1), photo(4, 2), photo(5, 0)], [about(2, { title: "Tee", category: "men-apparel" }), about(1)]), {
     groups: [
-      { photoIds: ["id3", "id2", "id1"], title: "Dunk Low", brand: "Nike", productName: "Nike Dunk Low", category: "men-sneakers", color: "black", description: "A pair.", size: "10", styleCode: "DD1391-100", proof: "id1", mixedCodes: false },
-      { photoIds: ["id4"], title: "Tee", brand: "Nike", productName: "Nike Dunk Low", category: "men-apparel", color: "black", description: "A pair.", size: "", styleCode: "", proof: null, mixedCodes: false },
+      { photoIds: ["id3", "id2", "id1"], title: "Dunk Low", brand: "Nike", productName: "Nike Dunk Low", category: "men-sneakers", color: "black", description: "A pair.", size: "10", tagSizes: [{ mensSize: "10", womensSize: "", size: "" }], styleCode: "DD1391-100", proof: "id1", mixedCodes: false },
+      { photoIds: ["id4"], title: "Tee", brand: "Nike", productName: "Nike Dunk Low", category: "men-apparel", color: "black", description: "A pair.", size: "", tagSizes: [], styleCode: "", proof: null, mixedCodes: false },
     ],
     unsorted: ["id5"],
   });
