@@ -11,7 +11,7 @@ const { createBulkUpload, registerBulkRoutes } = require('../services/bulkUpload
 const part = process.env.PART;
 if (!part) {
     const { spawn } = require('node:child_process');
-    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'phone'].forEach(name => {
+    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'review', 'phone'].forEach(name => {
         spawn(process.execPath, [__filename], { env: { ...process.env, PART: name }, stdio: 'inherit' })
             .on('close', code => { if (code) { console.log(`FAIL ${name}`); process.exitCode = 1; } });
     });
@@ -90,7 +90,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 window.imageCompression = async file => file;
                 if (realTime) return;
                 const { setTimeout: real } = window; // Waits are 10 times shorter
-                window.setTimeout = (run, ms, ...rest) => real(run, ms / 10, ...rest);
+                window.setTimeout = (run, ms, ...rest) => real(run, ms === 6000 ? 3000 : ms / 10, ...rest); // Undo stays long enough for a busy computer
             }, realTime);
             await page.route(url => url.hostname !== '127.0.0.1' && !/bootstrap/.test(url.href), route => route.abort());
             // Pictures saved earlier
@@ -122,6 +122,8 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await (await chooser).setFiles(names.map(photo));
         };
         const middle = async (where, on = page) => { const { x, y, width, height } = await on.locator(where).first().boundingBox(); return [x + width / 2, y + height / 2]; };
+        const saved = () => page.waitForFunction(() => dispatchEvent(new Event('beforeunload', { cancelable: true }))); // Nothing left to save
+        const pause = on => on.waitForTimeout(80); // A press right after the page moves is ignored, as a double tap
         const asks = () => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
         if (part === 'opening') {
@@ -366,7 +368,6 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             const choice = text => page.locator('.bulk-choice b').filter({ hasText: text }).waitFor();
             const toast = text => page.locator('.bulk-toast').filter({ hasText: text }).waitFor();
             const groups = () => desk().items.map(({ photoIds }) => photoIds.map(id => ids.indexOf(id)));
-            const saved = () => page.waitForTimeout(250);
             await fresh(seed);
             await page.click('.bulk-bar [data-bulk="group"]');
             await choice('Tap photos of the same item');
@@ -390,6 +391,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             assert.deepEqual([groups()[0].slice(0, 2), groups().map(one => one.length)], [[2, 0], [3, 4]], 'the first photo tapped is the cover');
             assert.deepEqual({ ...desk().items[0], id: '', photoIds: [] }, { ...item, id: '', photoIds: [], title: '' });
             const kept = groups();
+            await pause(page);
             await page.getByRole('button', { name: 'Ungroup Item 2' }).click();
             await toast('Photos put back.');
             await saved();
@@ -530,7 +532,6 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             const many = count => Array.from({ length: count }, (_, i) => ({ ...item, title: `T${i}`, id: `i${i}x`.padEnd(20, '0'), photoIds: [`q${i}x`.padEnd(20, '0')] }));
             const make = page.getByRole('button', { name: 'Make this an item' });
             const tap = number => page.getByRole('button', { name: `Photo ${number}`, exact: true }).click();
-            const saved = () => page.waitForTimeout(250);
             const sizes = () => [desk().unsorted.length, ...desk().items.map(({ photoIds }) => photoIds.length)];
 
             // A photo finishes uploading after an item is made, then that is undone
@@ -629,15 +630,182 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             console.log('PASS one press goes back, even after going forward to nothing');
         }
 
+        if (part === 'review') {
+            const ids = Array.from({ length: 6 }, (_, i) => `r${i}x`.padEnd(20, '0'));
+            const waiting = (n, extra) => ({ ...item, title: '', id: `n${n}x`.padEnd(20, '0'), photoIds: [ids[n]], ...extra });
+            const seed = (...extra) => ({ rev: 1, ship: 'own', unsorted: ids.slice(3), items: [0, 1, 2].map(n => waiting(n, extra[n])), updatedAt: 1 });
+            const box = n => page.locator('.bulk-item').nth(n);
+            const set = (name, value) => page.locator(`[data-field="${name}"]`)[/category|size|condition|color/.test(name) ? 'selectOption' : 'fill'](value);
+            const pill = async n => (await box(n).locator('.bulk-pill').textContent()).replace('⚠ ', '');
+            const need = n => box(n).locator('.bulk-need').textContent();
+            const isOpen = () => page.locator('.bulk-item').evaluateAll(all => all.findIndex(one => one.matches('.bulk-open-item')));
+            const full = { title: 'Nike Dunk', brand: 'Nike', category: 'men-sneakers', size: '10.5', condition: 'like new', price: 110, description: 'Worn twice', checked: true };
+
+            // From grouping, one item is filled in until it is ready
+            await fresh(seed());
+            await page.click('.bulk-bar [data-bulk="group"]');
+            await page.getByRole('button', { name: "I'm done" }).click();
+            await page.getByRole('heading', { name: '3 items from your photos' }).waitFor();
+            assert.deepEqual([await isOpen(), await pill(0)], [0, 'Needs review']);
+            assert.equal(await need(0), 'Still needs: title, brand, category, condition, price, description, your review');
+            await set('title', '<b>"Nike" Dunk</b>');
+            await set('brand', 'Nike');
+            assert.equal(await page.locator('#bulk-size-' + waiting(0).id).isDisabled(), true);
+            await page.locator('[data-field="category"]').focus();
+            await set('category', 'men-sneakers');
+            assert.equal(await page.evaluate(() => document.activeElement.dataset.field ?? ''), 'category', 'the keyboard stays there');
+            await set('size', '10.5');
+            await set('condition', 'like new');
+            await set('price', '-5');
+            assert.match(await need(0), /: price, description, your review/);
+            await saved();
+            assert.equal(await page.locator('.bulk-message').textContent(), '', 'the server would refuse a price below zero');
+            await set('price', '110.5');
+            await set('description', 'Worn twice');
+            await page.locator('.bulk-optional summary').click();
+            await set('color', 'black');
+            assert.equal(await need(0), 'Still needs: your review');
+            await shot(page, 'review');
+            // Other stylesheets shrink inputs and stretch checkboxes
+            const shape = on => on.locator('.bulk-body').evaluate(body => [
+                ...[...body.querySelectorAll('.bulk-fields [data-field]')].filter(one => one.offsetWidth !== one.parentElement.offsetWidth || !parseFloat(getComputedStyle(one).borderWidth)).map(one => one.dataset.field),
+                body.querySelector('.bulk-check input').offsetWidth, body.querySelector('.bulk-check').scrollWidth <= body.offsetWidth]);
+            assert.deepEqual(await shape(page), [20, true]);
+            await page.locator('.bulk-check').click();
+            assert.deepEqual([await pill(0), await need(0), await box(0).locator('.bulk-row strong').textContent()], ['Ready to post', 'Everything is filled in', '<b>"Nike" Dunk</b>']);
+            await saved();
+            const { title, brand, category, size, condition, price, description, color, checked } = desk().items[0];
+            assert.deepEqual([title, brand, category, size, condition, price, description, color, checked], ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', 'like new', 110.5, 'Worn twice', 'black', true]);
+            await go('#bulk-review');
+            await pause(page); await box(0).locator('.bulk-row').click();
+            const shown = await page.locator('[data-field]').evaluateAll(all => all.map(one => one.type === 'checkbox' ? one.checked : one.value));
+            assert.deepEqual(shown, ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', 'like new', '110.5', 'Worn twice', 'black', true], 'all there after a refresh');
+            console.log('PASS fill in an item until it is ready; it is saved, and there after a refresh');
+
+            // A size only stays while its category has it
+            await set('category', 'men-apparel');
+            assert.match(await need(0), /Still needs: size/);
+            await set('category', 'men-sneakers');
+            assert.match(await need(0), /Still needs: size/, 'the server has dropped it too');
+            await set('category', 'unisex-collectibles');
+            assert.equal(await page.locator('label', { hasText: /^Type$/ }).count(), 1);
+            await set('category', 'other');
+            assert.equal(await page.locator('[data-field="size"]').count(), 0);
+            assert.equal(await need(0), 'Everything is filled in');
+            await saved();
+            assert.equal(desk().items[0].size, '');
+            console.log('PASS sizes follow the category');
+
+            // Next goes to what still needs something, then round to the top, then it's done
+            await fresh(seed(undefined, full), '#bulk-review');
+            assert.equal(await isOpen(), 0);
+            const next = page.locator('.bulk-foot [data-do="next"]');
+            assert.equal(await next.evaluate(one => one.matches('.btn-secondary')), true, 'black while something is missing');
+            await pause(page); await next.click();
+            assert.equal(await isOpen(), 2, 'the ready one is skipped');
+            await pause(page); await next.click();
+            assert.equal(await isOpen(), 0);
+            await fresh(seed(full, full, full), '#bulk-review');
+            assert.equal(await isOpen(), -1);
+            await pause(page); await box(1).locator('.bulk-row').click();
+            assert.deepEqual([await next.textContent(), await next.evaluate(one => one.matches('.btn-primary'))], ['Done', true]);
+            await pause(page); await next.click();
+            assert.equal(await isOpen(), -1);
+            console.log('PASS the next button skips what is ready');
+
+            // Remove one, type in another, undo: nothing typed is lost
+            await fresh(seed(full), '#bulk-review');
+            assert.equal(await isOpen(), 1, 'it opens the first unfinished one');
+            await pause(page); await page.click('[data-do="remove"]');
+            await page.locator('.bulk-toast').filter({ hasText: 'Item removed' }).waitFor();
+            await saved();
+            assert.deepEqual([desk().items.length, desk().unsorted.length], [2, 4]);
+            assert.equal(await page.locator('.bulk-loose span').textContent(), "4 photos aren't in an item yet.");
+            await pause(page); await box(0).locator('.bulk-row').click();
+            await set('title', 'Typed since');
+            await pause(page); await page.click('.bulk-toast button');
+            await saved();
+            assert.equal(await page.evaluate(() => document.activeElement.id), 'bulk-row-' + waiting(1).id);
+            assert.deepEqual([desk().items.map(({ id }) => id), desk().items[0].title, desk().unsorted.length], [seed().items.map(({ id }) => id), 'Typed since', 3]);
+            await pause(page); await page.click('.bulk-loose button');
+            await page.locator('.bulk-group h2').waitFor();
+            // The last one takes the seller back to their photos
+            await fresh({ ...seed(), items: [waiting(0)] }, '#bulk-review');
+            await pause(page); await page.click('[data-do="remove"]');
+            await page.locator('.bulk-group h2').waitFor();
+            await saved();
+            assert.deepEqual([desk().items.length, desk().unsorted.length, new URL(page.url()).hash], [0, 4, '#bulk-group']);
+            await pause(page); await page.click('.bulk-back');
+            await page.locator('.bulk-added').waitFor();
+            console.log('PASS remove an item, and undo it');
+
+            // Another tab deletes the open one
+            await fresh(seed(), '#bulk-review');
+            await bulk.save('seller1', { ...desk(), items: desk().items.slice(1) });
+            await set('title', 'Too late');
+            await message('You changed this in another tab.');
+            assert.deepEqual([await page.locator('.bulk-item').count(), await isOpen()], [2, -1]);
+            // A double click on "Make this an item" must not leave the screen
+            await fresh({ ...seed(), items: [] }, '#bulk-group');
+            await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+            await page.setViewportSize({ width: 1280, height: 420 }); // So the bar stays put, as on a phone
+            const make = await page.locator('.bulk-choice .btn-primary').boundingBox();
+            await page.mouse.dblclick(make.x + make.width - 20, make.y + 20);
+            await saved();
+            assert.deepEqual([desk().items.length, new URL(page.url()).hash], [1, '#bulk-group']);
+            console.log("PASS another tab's change, and a double click");
+
+            // Photos still uploading count towards the 40, or every later save would be refused
+            await fresh({ ...seed(), unsorted: Array.from({ length: 38 }, (_, i) => `w${i}x`.padEnd(20, '0')), items: [waiting(0, { photoIds: ids.slice(0, 2) })] });
+            let arrive;
+            hook = ({ isPhoto }) => isPhoto && new Promise(done => { arrive = () => done(false); });
+            await choose(['late.jpg']);
+            while (!arrive) await page.waitForTimeout(20);
+            for (const [address, button] of [['#bulk-group', 'Ungroup Item 1'], ['#bulk-review', 'Remove item']]) {
+                await page.evaluate(to => { location.hash = to; }, address);
+                await page.getByRole('button', { name: button }).click();
+                await page.locator('.bulk-toast').filter({ hasText: 'up to 40 photos' }).waitFor();
+            }
+            // One that arrives while the screen is changing
+            arrive();
+            await fresh(seed());
+            arrive = null;
+            hook = ({ isPhoto }) => isPhoto && new Promise(done => { arrive = () => done(false); });
+            await choose(['late.jpg']);
+            while (!arrive) await page.waitForTimeout(20);
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+            await page.evaluate(() => { const real = document.startViewTransition.bind(document); document.startViewTransition = change => real(async () => { await new Promise(done => setTimeout(done, 3000)); change(); }); location.hash = '#bulk-review'; });
+            arrive();
+            await page.locator('.bulk-item').first().waitFor();
+            await saved();
+            assert.deepEqual([desk().unsorted.length, errors], [4, []]);
+            hook = null;
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            console.log('PASS photos that are still uploading');
+
+            // Leaving the page saves at once
+            await fresh(seed(), '#bulk-review');
+            await page.evaluate(() => {
+                const real = window.setTimeout;
+                window.setTimeout = (run, ms, ...rest) => real(run, ms === 800 ? 60000 : ms, ...rest);
+                Object.defineProperty(document, 'hidden', { get: () => true });
+            });
+            await set('title', 'Last words');
+            await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+            await saved();
+            assert.equal(desk().items[0].title, 'Last words');
+            console.log('PASS what was typed is saved when the page is left');
+        }
+
         if (part === 'phone') {
             // On a phone
             const phone = await newPage({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
             hook = null;
-            const fits = async name => {
+            const fits = async (name, picture = true) => {
                 assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} is wider than the phone`);
                 const small = await phone.locator('.bulk button:visible, .bulk-card:visible').evaluateAll(all => all.filter(one => one.offsetHeight < 44).map(one => one.textContent));
                 assert.deepEqual(small, [], `${name}: buttons too small to tap`);
-                await shot(phone, `phone-${name}`);
+                if (picture) await shot(phone, `phone-${name}`);
             };
             await phone.goto(home);
             await phone.locator('.bulk-card').waitFor();
@@ -672,7 +840,79 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             assert.match(await phone.locator('.bulk-pile-box small').textContent(), /3 photos/);
             console.log('PASS everything fits a phone, and a finger can drag');
 
+            // Checking items: a list, then one at a time, and Back returns to the list
+            const two = Array.from({ length: 2 }, (_, i) => ({ ...item, title: i ? '' : 'First', id: `v${i}x`.padEnd(20, '0'), photoIds: [0, 1, 2].map(k => `v${i}k${k}x`.padEnd(20, '0')) }));
+            store.set('bulkDesks/seller1', { rev: 1, ship: 'own', unsorted: [], items: two, updatedAt: 1 });
+            await phone.goto('about:blank');
+            await phone.goto(home + '#bulk-group');
+            await pause(phone); await phone.getByRole('button', { name: 'Add details' }).tap();
+            await phone.locator('.bulk-review h2').waitFor();
+            assert.equal(await phone.locator('.bulk-open-item').count(), 0);
+            await fits('review-list');
+            const top = () => phone.locator('.bulk-one-top span').textContent();
+            const list = () => phone.locator('.bulk-review:not(.bulk-one) h2').waitFor();
+            await pause(phone); await phone.locator('.bulk-row').first().tap();
+            await phone.locator('.bulk-open-item').waitFor();
+            assert.deepEqual(await phone.locator('.bulk-check').evaluate(one => [one.firstElementChild.offsetWidth, one.scrollWidth <= one.offsetWidth, one.offsetHeight < 80]), [20, true, true]);
+            // The bar stays at the top of the screen, never over the middle of the form. One long picture would show it there.
+            for (const [name, share] of [['opened', null], ['middle', .5], ['end', 1]]) {
+                if (share !== null) await phone.evaluate(share => scrollTo(0, share * (document.documentElement.scrollHeight - innerHeight)), share);
+                const { y, height } = await phone.locator('.bulk-one-top').boundingBox();
+                assert.ok(y >= 0 && y < 1, `${name}: the bar is at ${y}`);
+                if (name === 'opened') { const gap = (await phone.locator('.bulk-open-item').boundingBox()).y - height; assert.ok(gap >= 0 && gap < 16, `the item starts ${gap} px below the bar`); }
+                if (process.env.SHOTS) await phone.screenshot({ path: path.join(process.env.SHOTS, `phone-item-${name}.png`) });
+            }
+            await fits('review-item', false);
+            assert.deepEqual([await top(), await phone.locator('.bulk-item:visible').count(), await phone.locator('[data-do="next"]:visible').count()], ['1 of 2', 1, 1]);
+            assert.ok(await phone.locator('.bulk-fields :is(input, select, textarea)').evaluateAll(all => all.every(one => parseFloat(getComputedStyle(one).fontSize) >= 16)), 'smaller text makes an iPhone zoom in');
+            await pause(phone); await phone.locator('.bulk-one-next button').tap();
+            await phone.waitForFunction(() => document.querySelector('.bulk-one-top span').textContent === '2 of 2');
+            await phone.reload();
+            await phone.locator('.bulk-open-item').waitFor();
+            assert.equal(await top(), '2 of 2', 'still open after a refresh');
+            await phone.waitForFunction(() => document.activeElement.matches('.bulk-row'));
+            await phone.goBack();
+            await list();
+            await phone.goForward();
+            await phone.locator('.bulk-open-item').waitFor();
+            await pause(phone); await phone.locator('[data-do="close"]').tap();
+            await list();
+            await pause(phone); await phone.locator('.bulk-row').first().tap();
+            await pause(phone); await phone.locator('[data-do="remove"]').tap();
+            await list();
+            assert.equal(await phone.locator('.bulk-item').count(), 1);
+            await phone.goForward(); // To the one that was removed
+            await phone.waitForFunction(() => !history.state.item);
+            // Turned sideways with an item open, the link still goes back in one press
+            const wide = { width: 740, height: 375 }, tall = { width: 375, height: 740 };
+            await pause(phone); await phone.locator('.bulk-row').tap();
+            await phone.locator('.bulk-open-item').waitFor();
+            await phone.setViewportSize(wide);
+            await pause(phone); await phone.click('.bulk-back');
+            await phone.locator('.bulk-group h2').waitFor();
+            // Opened sideways and turned upright, Back closes the item first
+            await pause(phone); await phone.getByRole('button', { name: "I'm done" }).tap();
+            await phone.locator('.bulk-open-item').waitFor();
+            await phone.setViewportSize(tall);
+            await phone.waitForFunction(() => history.state.item);
+            await phone.goBack();
+            await list();
+            // A save that fails is in sight wherever the seller is typing
+            hook = ({ req, res }) => req.method === 'PUT' && res.status(500).json({});
+            await pause(phone); await phone.locator('.bulk-row').tap();
+            await phone.locator('[data-field="description"]').fill('Not saved');
+            await phone.locator('.bulk-message').filter({ hasText: "We can't save right now" }).waitFor();
+            await phone.locator('[data-field="description"]').evaluate(one => one.scrollIntoView({ block: 'center' }));
+            const [warning, bar] = await Promise.all(['.bulk-message', '.bulk-one-top'].map(one => phone.locator(one).boundingBox()));
+            assert.ok(warning.y >= bar.y + bar.height && warning.y < 200, `the warning is at ${warning.y}`);
+            await phone.screenshot({ path: path.join(process.env.SHOTS ?? require('node:os').tmpdir(), 'phone-not-saved.png') });
+            hook = null;
+            await phone.waitForFunction(() => !document.querySelector('.bulk-message').textContent);
+            console.log('PASS on a phone, items open one at a time and Back returns to the list');
+
             // A slow tap is still a tap, even when the panel opens under the finger
+            await phone.close({ runBeforeUnload: false }); // Its last save would land on the next desk
+            await new Promise(done => setTimeout(done, 100));
             const slow = await newPage({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true, realTime: true });
             store.set('bulkDesks/seller1', { rev: 1, ship: 'own', unsorted: Array.from({ length: 30 }, (_, i) => `s${i}x`.padEnd(20, '0')), items: Array.from({ length: 14 }, (_, i) => ({ ...item, id: `i${i}x`.padEnd(20, '0'), photoIds: [`q${i}x`.padEnd(20, '0')] })), updatedAt: 1 });
             await slow.goto(home + '#bulk-group');
@@ -689,6 +929,23 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 assert.deepEqual([await slow.locator('.bulk-photo').first().getAttribute('aria-pressed'), await slow.locator('.bulk-photo').count()], [pressed, 30], `held ${ms} ms`);
             }
             console.log('PASS a slow tap selects the photo and moves nothing');
+
+            // Double taps go one step, not two
+            await slow.getByRole('button', { name: "I'm done" }).tap();
+            await slow.locator('.bulk-row').first().tap();
+            await slow.waitForTimeout(500);
+            const twice = async where => {
+                const at = await middle(where, slow);
+                await slow.touchscreen.tap(...at);
+                await slow.waitForTimeout(120);
+                await slow.touchscreen.tap(...at);
+                await slow.waitForTimeout(500);
+            };
+            await twice('.bulk-one-next button');
+            assert.equal(await slow.locator('.bulk-one-top span').textContent(), '2 of 14');
+            await twice('[data-do="close"]');
+            assert.deepEqual([await slow.locator('.bulk-open-item').count(), new URL(slow.url()).pathname], [0, '/seller/']);
+            console.log('PASS a double tap goes one step');
         }
 
         assert.deepEqual(errors, []);

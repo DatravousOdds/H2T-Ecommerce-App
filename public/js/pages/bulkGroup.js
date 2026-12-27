@@ -14,6 +14,7 @@ const SCREEN = `
         <b role="status"></b>
         <button type="button" class="bulk-clear">Clear</button>
         <button type="button" class="btn btn-primary">Make this an item</button>
+        <button type="button" class="btn" data-bulk="review"></button>
     </div>`;
 
 export const countPhotos = (count) => `${count} photo${count === 1 ? '' : 's'}`;
@@ -27,14 +28,14 @@ const newItem = (id, photoIds) => ({
 
 /**
  * @param {HTMLElement} root
- * @param {{unsorted:()=>string[], items:()=>Object[], urlOf:(id:string)=>string, newId:()=>string, swap:(change:()=>void)=>void,
+ * @param {{unsorted:()=>string[], looseCount:()=>number, items:()=>Object[], urlOf:(id:string)=>string, newId:()=>string, swap:(change:()=>void)=>void,
  *   arrange:(unsorted:string[], items:Object[])=>void, toast:(text:string, undo?:()=>void)=>void}} desk
  * @returns {{draw:()=>void}}
  */
-export function createGroupScreen(root, { unsorted, items, urlOf, newId, swap, arrange, toast }) {
+export function createGroupScreen(root, { unsorted, looseCount, items, urlOf, newId, swap, arrange, toast }) {
     root.innerHTML = SCREEN;
     const find = (selector) => root.querySelector(selector);
-    const [piles, grid, choice, clear, make] = ['.bulk-piles', '.bulk-grid', '.bulk-choice b', '.bulk-clear', '.btn-primary'].map(find);
+    const [piles, grid, choice, clear, make, done] = ['.bulk-piles', '.bulk-grid', '.bulk-choice b', '.bulk-clear', '.btn-primary', '[data-bulk="review"]'].map(find);
     let selected = []; // In the order tapped: the first one becomes the cover
     let justChanged; // A timer, running for a moment after each change
 
@@ -95,6 +96,10 @@ export function createGroupScreen(root, { unsorted, items, urlOf, newId, swap, a
         if (choice.textContent !== text) choice.textContent = text;
         clear.hidden = make.hidden = !count;
         make.disabled = count > LIMITS.photosPerItem;
+        done.hidden = count || !all.length;
+        done.textContent = left ? "I'm done" : 'Add details';
+        done.classList.toggle('btn-primary', !left);
+        done.classList.toggle('btn-secondary', !!left);
     }
 
     // Every change goes through here, and can be undone until the next one
@@ -136,7 +141,7 @@ export function createGroupScreen(root, { unsorted, items, urlOf, newId, swap, a
     function ungroup(id) {
         const item = items().find((one) => one.id === id);
         const next = [...unsorted(), ...item.photoIds];
-        if (next.length > LIMITS.unsorted) return toast(`You can have up to ${LIMITS.unsorted} photos that aren't in an item.`);
+        if (looseCount() + item.photoIds.length > LIMITS.unsorted) return toast(`You can have up to ${LIMITS.unsorted} photos that aren't in an item.`);
         change(next, items().filter((one) => one !== item), 'Photos put back.', () => grid.querySelector(`[data-pick="${item.photoIds[0]}"]`) ?? grid.firstChild);
     }
 
@@ -147,6 +152,7 @@ export function createGroupScreen(root, { unsorted, items, urlOf, newId, swap, a
             return drawChoice();
         }
         const button = event.target.closest('button');
+        if (button === done && justChanged) return event.stopPropagation(); // A double click on "Make this an item" ends here
         const box = button?.closest('[data-drop]')?.dataset.drop;
         if (box && selected.length) move(selected, box);
         else if (box && !justChanged) ungroup(box); // A double click on "+ Add here" ends on this button
