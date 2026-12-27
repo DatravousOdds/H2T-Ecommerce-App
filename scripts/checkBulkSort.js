@@ -102,7 +102,7 @@ process.exitCode = 1;
 
   // ---- Cancelled ----
   answer = await bulk.cancelSort("two");
-  assert.deepEqual([answer.desk.sorting, answer.desk.sortFailed, answer.desk.unsorted.length], [false, false, 3]);
+  assert.deepEqual([answer.cancelled, answer.desk.sorting, answer.desk.sortFailed, answer.desk.unsorted.length], [true, false, false, 3]);
   await finish(sorts[1]);
   assert.deepEqual([desk("two").items.length, desk("two").unsorted.length, desk("two").free.used], [0, 3, 0], "a late answer isn't used or counted");
   // Cancelled and started again: the first answer isn't taken for the second
@@ -115,7 +115,7 @@ process.exitCode = 1;
   assert.deepEqual([desk("two").items.length, desk("two").free.used], [1, 1]);
   const rev = desk("two").rev;
   answer = await bulk.cancelSort("two");
-  assert.deepEqual([answer.ok, answer.desk.items.length, answer.desk.rev], [true, 1, rev], "too late to cancel");
+  assert.deepEqual([answer.ok, answer.cancelled, answer.desk.items.length, answer.desk.rev], [true, false, 1, rev], "too late to cancel");
 
   // Nothing more is paid for after a cancel
   seed("quit");
@@ -173,6 +173,8 @@ process.exitCode = 1;
   answer = { desk: await bulk.open("slow") };
   assert.deepEqual([answer.desk.sorting, answer.desk.sortFailed], [false, true], "given up on after 3 minutes");
   await assert.rejects(sorts.at(-1).beforeAsking(), /too long/);
+  answer = await bulk.cancelSort("slow");
+  assert.deepEqual([answer.cancelled, answer.desk.sortFailed], [false, true], "it had failed before the cancel");
   await finish(sorts.at(-1));
   assert.deepEqual([desk("slow").items.length, desk("slow").free.used], [0, 0], "the seller was told it failed, so it isn't counted");
   assert.equal((await bulk.save("slow", { rev: desk("slow").rev, ship: "own", unsorted: tray, items: [old(1)] })).ok, true, "and the desk isn't locked");

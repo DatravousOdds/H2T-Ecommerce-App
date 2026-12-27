@@ -11,11 +11,17 @@ const { createBulkUpload, registerBulkRoutes } = require('../services/bulkUpload
 const part = process.env.PART;
 if (!part) {
     const { spawn } = require('node:child_process');
-    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'review', 'totals', 'posting', 'results', 'photos', 'phone'].forEach(name => {
+    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'sorting', 'interrupted', 'review', 'totals', 'posting', 'results', 'photos', 'phone'].forEach(name => {
         spawn(process.execPath, [__filename], { env: { ...process.env, PART: name }, stdio: 'inherit' })
             .on('close', code => { if (code) { console.log(`FAIL ${name}`); process.exitCode = 1; } });
     });
     return;
+}
+
+// The server logs each pretend sort
+for (const name of ['log', 'error']) {
+    const say = console[name];
+    console[name] = (...parts) => /^Bulk upload (sorted|couldn't sort)/.test(parts[0]) || say(...parts);
 }
 
 const root = path.join(__dirname, '../public');
@@ -28,6 +34,7 @@ const FIREBASE = `
     export const app = {}, db = {}, Timestamp = {}, getStorage = () => ({});
     export const auth = { currentUser: { uid: 'seller1', getIdToken: async () => 'fresh' } };
     window.switchAccount = () => { auth.currentUser.uid = 'seller2'; };
+    window.logOut = () => { auth.currentUser = null; };
     export const collection = (_, name) => name;
     export const doc = () => ({ id: 'p' + String(Date.now()) + String(++ids).padStart(6, '0') });
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => ({ userId: 'seller1', productName: 'Old', category: 'other', categoryMeta: 'other', images: [], shipping: '' }) });
@@ -39,8 +46,9 @@ const item = { id: 'item'.padEnd(20, '0'), photoIds: ['itemphoto'.padEnd(20, '0'
 // One seller's desk and photos
 const store = new Map(), files = new Map();
 const record = key => ({ key, get: async () => ({ exists: store.has(key), data: () => structuredClone(store.get(key)) }) });
+let newIds = 0;
 const db = {
-    collection: name => ({ doc: id => record(`${name}/${id}`) }),
+    collection: name => ({ doc: (id = `new${++newIds}x`.padEnd(20, '0')) => ({ id, ...record(`${name}/${id}`) }) }),
     runTransaction: body => body({ get: ref => ref.get(), set: (ref, data) => store.set(ref.key, structuredClone(data)), create: (ref, data) => store.set(ref.key, structuredClone(data)) }),
 };
 const bucket = { name: 'photos', file: name => ({ name, save: async bytes => files.set(name, bytes), copy: async () => {}, delete: async () => {} }) };
@@ -70,7 +78,17 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
         await quoting(details);
         return [{ carrierCode: 'ups', serviceCode: 'ground', serviceName: 'Ground', shipmentCost: details.weight.value * 2 + dearer, otherCost: 0.5 }];
     };
-    const bulk = createBulkUpload({ db, bucket, quoteRates });
+    // The AI: answers when the check says so. tag: a style code was read from that photo.
+    let sorts = [];
+    const sortPhotos = photos => new Promise((resolve, reject) => sorts.push({
+        ids: photos.map(({ id }) => id), fail: () => reject(new Error('Google is down')),
+        done: (...groups) => resolve({
+            groups: groups.map(({ photoIds, title = 'Black tee', tag = null, name = '' }) => ({ photoIds, title, brand: '', productName: name, category: 'men-apparel', color: 'black', size: '', description: 'A tee.', tagSizes: [], styleCode: tag ? 'DD1391-100' : '', proof: tag, mixedCodes: false })),
+            unsorted: photos.map(({ id }) => id).filter(id => !groups.some(({ photoIds }) => photoIds.includes(id))),
+        }),
+    }));
+    const panda = { status: 'found', sku: 'DD1391-100', brand: 'Nike', name: 'Nike Dunk Low Panda', image: null };
+    const bulk = createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog: { findStyle: async () => panda, findByName: async () => panda } });
     registerBulkRoutes(app, bulk, (req, res, next) => {
         if (req.headers.authorization !== 'Bearer fresh') return res.status(401).json({ message: 'Log in' });
         req.token = { uid: 'seller1' };
@@ -120,6 +138,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
         const heading = () => page.locator('.bulk-added h2').textContent();
         const fresh = async (saved, query = '#bulk') => {
             hook = null;
+            sorts.forEach(({ fail }) => fail()); // A seller may only have two going
             store.clear();
             if (saved) store.set('bulkDesks/seller1', saved);
             saves.length = 0;
@@ -381,7 +400,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             const toast = text => page.locator('.bulk-toast').filter({ hasText: text }).waitFor();
             const groups = () => desk().items.map(({ photoIds }) => photoIds.map(id => ids.indexOf(id)));
             await fresh(seed);
-            await page.click('.bulk-bar [data-bulk="group"]');
+            await page.click('.bulk-hand');
             await choice('Tap photos of the same item');
             assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Which photos go together?');
             assert.equal(await page.locator('.bulk-items').isVisible(), false);
@@ -419,16 +438,16 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             // Its own step in the history, and adding more keeps the items
             await page.click('.bulk-back');
             await page.locator('.bulk-added').waitFor();
-            assert.equal(await page.locator('.bulk-waiting').isVisible(), false, 'only on the first screen');
+            assert.equal(await page.locator('.bulk-waiting').isVisible(), true, 'the way back to them, now the red button sorts');
             await choose(['extra.jpg']);
             await status('All photos saved');
             assert.deepEqual([groups(), desk().unsorted.length], [kept, 6]);
             hook = ({ isPhoto }) => isPhoto && new Promise(done => setTimeout(done, 300));
             await choose(['slow.jpg']);
-            assert.equal(await page.locator('.bulk-bar [data-bulk="group"]').isDisabled(), true, 'not while a photo is uploading');
+            assert.equal(await page.locator('.bulk-hand').isDisabled(), true, 'not while a photo is uploading');
             await status('All photos saved');
             hook = null;
-            await page.click('.bulk-bar [data-bulk="group"]');
+            await page.click('.bulk-hand');
             await choice("Tap the next item's photos");
             await page.goBack();
             await page.locator('.bulk-added').waitFor();
@@ -484,7 +503,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.waitForFunction(() => document.querySelector('.bulk-tile[data-state="done"]'));
             while (!release) await page.waitForTimeout(20);
             await choose(['b.jpg']);
-            await page.click('.bulk-bar [data-bulk="group"]:enabled');
+            await page.click('.bulk-hand:enabled');
             await tap(2);
             await page.getByRole('button', { name: 'Make this an item' }).click();
             release();
@@ -548,7 +567,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
 
             // A photo finishes uploading after an item is made, then that is undone
             await fresh(seed, '#bulk');
-            await page.click('.bulk-bar [data-bulk="group"]');
+            await page.click('.bulk-hand');
             await page.goBack();
             let arrive;
             hook = ({ isPhoto }) => isPhoto && new Promise(done => { arrive = () => done(false); });
@@ -631,7 +650,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             store.set('bulkDesks/seller1', seed);
             await go();
             await page.click('.bulk-card');
-            await page.click('.bulk-bar [data-bulk="group"]');
+            await page.click('.bulk-hand');
             await page.click('.bulk-back');
             await page.click('[data-bulk="clear"]');
             await page.locator('.bulk-drop').waitFor();
@@ -640,6 +659,376 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.click('.bulk-back');
             await page.locator('.listing-layout').waitFor();
             console.log('PASS one press goes back, even after going forward to nothing');
+        }
+
+        if (part === 'sorting' || part === 'interrupted') {
+            const ids = Array.from({ length: 7 }, (_, i) => `s${i}x`.padEnd(20, '0'));
+            const seed = changes => ({ rev: 1, ship: 'own', unsorted: ids, items: [], updatedAt: 1, ...changes });
+            const scan = page.locator('.bulk-scan');
+            const title = text => scan.locator('h2').filter({ hasText: text }).waitFor();
+            const press = () => page.click('.bulk-bar [data-bulk="sort"]');
+            const sort = async () => { const { length } = sorts; await press(); await title('Reading your photos'); assert.equal(sorts.length, length + 1); return sorts.at(-1); };
+            const hash = () => new URL(page.url()).hash;
+            const toast = text => page.locator('.bulk-toast span').filter({ hasText: text }).waitFor();
+            const failed = page.locator('.bulk-failed');
+            const names = () => page.locator('.bulk-row strong').allTextContents();
+            const uid = 'bulkDesks/seller1';
+            const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', dateStyle: 'short' }).format(Date.now()).slice(0, 7);
+
+            if (part === 'sorting') {
+            // Start to finish, with an item that was already there
+            await fresh(seed({ items: [item] }));
+            assert.equal(await page.locator('.bulk-hand').isVisible(), true);
+            await shot(page, 'sort-add');
+            let one = await sort();
+            assert.deepEqual([one.ids, await scan.locator('.bulk-scan-grid img').count(), hash()], [ids, 7, '#bulk']);
+            assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Reading your photos');
+            assert.deepEqual([await page.locator('.bulk-added').isVisible(), await page.locator('.bulk-waiting').isVisible(), await asks()], [false, false, false], 'safe to leave');
+            await shot(page, 'sort-reading');
+            one.done({ photoIds: ids.slice(0, 3), tag: ids[2] }, { photoIds: ids.slice(3, 5), title: 'Dunks', name: 'Nike Dunk Low' }, { photoIds: [ids[5]] });
+            await title('We found 3 items');
+            const boxes = await scan.locator('.bulk-scan-item').allInnerTexts();
+            assert.deepEqual(boxes.map(text => text.split('\n').filter(Boolean)), [['Nike Dunk Low Panda', 'Found by style code'], ['Dunks', 'Looks close, needs your OK'], ['Black tee', 'Needs your review'], ['1 photo left over', 'You can place these']]);
+            assert.equal(await scan.locator('.bulk-scan-item').first().locator('img').count(), 3);
+            await shot(page, 'sort-found');
+            await page.locator('.bulk-main').waitFor();
+            assert.deepEqual([hash(), await names()], ['#bulk-review', ['Waiting', 'Nike Dunk Low Panda', 'Dunks', 'Black tee']]);
+            assert.equal(await scan.isVisible(), false);
+            await page.goBack();
+            await page.locator('.bulk-group').waitFor();
+            assert.equal(await failed.isVisible(), false);
+            await page.goBack();
+            await page.locator('.bulk-added').waitFor();
+            await page.locator('.bulk-waiting').waitFor();
+            assert.deepEqual([await heading(), await page.locator('.bulk-tile').count(), await page.locator('.bulk-bar [data-bulk="sort"]').textContent(), await page.locator('.bulk-free strong').textContent()],
+                ['1 of 40 photos added', 1, 'Sort my photos', '2 free batches left'], 'the photos in items are gone from here');
+            console.log('PASS sort: watch, see what was found, then check the items; Back goes through grouping');
+
+            // The button skips the wait
+            await fresh(seed());
+            one = await sort();
+            one.done({ photoIds: ids });
+            await title('We found 1 item');
+            await scan.getByRole('button', { name: 'See your items' }).click();
+            await page.locator('.bulk-main').waitFor();
+            assert.deepEqual(await names(), ['Black tee']);
+            await page.waitForTimeout(600);
+            assert.equal(hash(), '#bulk-review', 'and the wait ending later does nothing');
+            await page.locator('[data-field="price"]').fill('40');
+            await saved();
+            assert.equal(desk().items[0].price, 40, 'saving works again');
+
+            // A double click is one sort. What was just added or removed is saved before it starts.
+            await fresh(seed());
+            const { length } = sorts;
+            await page.getByRole('button', { name: 'Remove photo 1', exact: true }).click();
+            await page.dblclick('.bulk-bar [data-bulk="sort"]');
+            await title('Reading your photos');
+            assert.deepEqual([sorts.length, sorts.at(-1).ids], [length + 1, ids.slice(1)]);
+            console.log('PASS skip ahead, double click, and what was just changed is saved first');
+
+            // Cancel
+            await scan.getByRole('button', { name: 'Cancel' }).click();
+            await toast('Sorting cancelled.');
+            assert.deepEqual([await heading(), store.get(uid).free.used, hash(), await page.locator('.bulk-bar [data-bulk="sort"]').textContent()], ['6 of 40 photos added', 0, '#bulk', 'Sort my photos']);
+            sorts.at(-1).done({ photoIds: ids.slice(1) });
+            await page.waitForTimeout(500);
+            assert.deepEqual([desk().items.length, await page.locator('.bulk-added').isVisible()], [0, true]);
+            // Cancelled a moment too late: the items are there and were counted, so it shows them
+            one = await sort();
+            hook = ({ req, res, isPhoto }) => {
+                if (isPhoto || req.method !== 'DELETE') return req.method === 'GET' && res.status(500).json({});
+                one.done({ photoIds: ids.slice(1) });
+                return new Promise(done => setTimeout(done, 50));
+            };
+            await scan.getByRole('button', { name: 'Cancel' }).click();
+            await title('We found 1 item');
+            assert.doesNotMatch(await page.locator('.bulk-toast').textContent(), /cancelled/);
+            await page.locator('.bulk-main').waitFor();
+            // The cancel never arrives
+            await fresh(seed());
+            one = await sort();
+            hook = ({ req, res }) => req.method === 'DELETE' && (res.destroy(), true);
+            await scan.getByRole('button', { name: 'Cancel' }).click();
+            await message("We couldn't cancel");
+            await title('Reading your photos');
+            hook = null;
+            one.done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            assert.equal(await page.locator('.bulk-message').textContent(), '');
+            console.log('PASS cancel: photos stay, nothing counted; too late shows the items; a lost cancel says so');
+
+            // It fails
+            await fresh(seed());
+            one = await sort();
+            one.fail();
+            await failed.waitFor();
+            assert.deepEqual([hash(), await page.locator('.bulk-photo').count(), await page.locator('.bulk-group h2').isVisible()], ['#bulk-group', 7, true]);
+            assert.equal(await page.evaluate(() => document.activeElement.textContent), "Automatic sorting didn't work this time", 'read out first');
+            await shot(page, 'sort-failed');
+            await failed.getByRole('button', { name: 'Try again' }).click();
+            await title('Reading your photos');
+            assert.equal(await page.locator('.bulk > .bulk-back').isVisible(), false, 'back would only show this screen again');
+            sorts.at(-1).fail();
+            await failed.waitFor();
+            await page.locator('.bulk-photo').first().click();
+            await page.getByRole('button', { name: 'Make this an item' }).click();
+            await failed.waitFor({ state: 'hidden' });
+            await page.goBack();
+            await page.locator('.bulk-added').waitFor();
+            console.log('PASS when it fails: group by hand, or try again');
+
+            // Refresh, or come back later
+            await fresh(seed({ items: [item] }));
+            one = await sort();
+            await go('#bulk');
+            await title('Reading your photos');
+            one.done({ photoIds: ids });
+            await title('We found 1 item');
+            await page.locator('.bulk-main').waitFor();
+            await fresh(seed());
+            one = await sort();
+            await page.click('.bulk-back');
+            await page.locator('.listing-layout').waitFor();
+            one.done({ photoIds: ids.slice(1) });
+            await page.waitForTimeout(500);
+            assert.deepEqual([await page.locator('.listing-layout').isVisible(), hash()], [true, ''], 'the one-item form is left alone');
+            await page.click('.bulk-card');
+            await page.locator('.bulk-waiting').filter({ hasText: 'You have 1 item waiting.' }).waitFor();
+            await page.locator('.bulk-waiting button').click();
+            await page.locator('.bulk-pile-box').waitFor();
+            // Shown while the connection is gone, and carries on when it's back
+            await fresh(seed());
+            one = await sort();
+            hook = ({ req, res }) => req.method === 'GET' && (res.destroy(), true);
+            await message("We can't reach Hexxo right now");
+            hook = null;
+            await page.waitForFunction(() => !document.querySelector('.bulk-message').textContent);
+            one.done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            console.log('PASS a refresh, leaving and a lost connection all pick it up again');
+
+            // Another tab starts one: this tab stops saving and watches it
+            await fresh(seed({ items: [item] }), '#bulk-review');
+            await bulk.startSort('seller1');
+            await page.locator('[data-field="price"]').fill('40');
+            await title('Reading your photos');
+            const count = saves.length;
+            await page.waitForTimeout(400);
+            assert.equal(saves.length, count, 'no more saves until it is done');
+            sorts.at(-1).done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            assert.equal((await names()).length, 2);
+            // A photo added here meanwhile waits its turn, then is saved with the rest
+            await fresh(seed());
+            await bulk.startSort('seller1');
+            await choose(['new.jpg']);
+            await title('Reading your photos');
+            const sent = saves.length;
+            await page.waitForTimeout(400);
+            assert.equal(saves.length, sent, 'not asked again and again');
+            sorts.at(-1).done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            await saved();
+            assert.deepEqual([desk().items.length, desk().unsorted.length], [1, 1]);
+            console.log('PASS a sort started in another tab');
+
+            // Refused, or never arrived
+            await fresh(seed({ items: Array.from({ length: 11 }, (_, i) => ({ ...item, id: `i${i}x`.padEnd(20, '0'), photoIds: [`q${i}x`.padEnd(20, '0')] })) }));
+            await press();
+            await message('You have 11 items waiting.');
+            assert.equal(await page.evaluate(() => document.activeElement.dataset.bulk), 'sort');
+            await fresh(seed());
+            hook = ({ req, res }) => req.method === 'POST' && (res.destroy(), true);
+            await press();
+            await message("We couldn't start sorting. Please try again.");
+            hook = null;
+            assert.equal(await page.locator('.bulk-bar [data-bulk="sort"]').isEnabled(), true);
+            one = await sort();
+            await scan.getByRole('button', { name: 'Cancel' }).click();
+            await toast('Sorting cancelled.');
+
+            // No free batches left
+            await fresh(seed({ free: { month, used: 2 } }));
+            await page.click('[data-bulk="clear"]');
+            await page.locator('.bulk-free').filter({ hasText: '1 free batch left' }).waitFor();
+            await fresh(seed({ free: { month, used: 3 } }));
+            assert.deepEqual([await page.locator('.bulk-bar [data-bulk="sort"]').isVisible(), await page.locator('.bulk-hand').isVisible()], [false, true]);
+            assert.match(await page.locator('.bulk-added > p').textContent(), /You've used your free batches this month\. You get more on \w+ 1\./);
+            await shot(page, 'sort-none-left');
+            await page.click('.bulk-hand');
+            await page.locator('.bulk-photo').first().waitFor();
+            await fresh(seed({ unsorted: [], free: { month, used: 3 } }));
+            await page.locator('.bulk-drop h2').filter({ hasText: "You've used your free batches this month" }).waitFor();
+            await shot(page, 'sort-limit');
+            await page.evaluate(() => {
+                const data = new DataTransfer();
+                data.items.add(new File(['x'], 'a.jpg', { type: 'image/jpeg' }));
+                document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+            });
+            await page.waitForTimeout(100);
+            assert.equal(await page.locator('.bulk-tile').count(), 0);
+            await page.getByRole('button', { name: 'List one item', exact: true }).click();
+            await page.locator('.listing-layout').waitFor();
+            console.log('PASS refusals say why, and no free batches leaves grouping by hand');
+
+            // On a phone, with animations
+            const phone = await newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, reducedMotion: 'no-preference' });
+            store.clear();
+            store.set(uid, seed());
+            await phone.goto(home + '#bulk');
+            await phone.locator('.bulk-added').waitFor();
+            await shot(phone, 'phone-sort-add');
+            await phone.click('.bulk-bar [data-bulk="sort"]');
+            await phone.locator('.bulk-beam').waitFor();
+            await phone.waitForTimeout(900);
+            const fits = () => phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+            assert.equal(await fits(), true);
+            if (process.env.SHOTS) await phone.screenshot({ path: path.join(process.env.SHOTS, 'phone-sort-reading.png') });
+            sorts.at(-1).done({ photoIds: ids.slice(0, 3), tag: ids[2] }, { photoIds: ids.slice(3, 6), title: 'New Balance 550 White Black Rain Cloud' });
+            await phone.locator('.bulk-scan-items').waitFor();
+            await phone.waitForTimeout(50);
+            assert.equal(await fits(), true);
+            await shot(phone, 'phone-sort-found');
+            await phone.locator('.bulk-main').waitFor();
+            console.log('PASS on a phone, with animations');
+            }
+
+            if (part === 'interrupted') {
+            const started = () => bulk.startSort('seller1').then(() => sorts.at(-1));
+
+            // It started, but the answer got lost
+            await fresh(seed());
+            hook = async ({ req, res }) => req.method === 'POST' && (await started(), res.destroy(), true);
+            await press();
+            await title('Reading your photos');
+            sorts.at(-1).done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            // And is over by the time the page asks
+            await fresh(seed());
+            hook = async ({ req, res }) => req.method === 'POST' && ((await started()).done({ photoIds: ids }), await new Promise(done => setTimeout(done, 50)), res.destroy(), true);
+            await press();
+            await page.locator('.bulk-pile-box').waitFor();
+            // Nothing answers at all
+            await fresh(seed());
+            hook = ({ req, res, isPhoto }) => !isPhoto && req.method !== 'PUT' && (res.destroy(), true);
+            await press();
+            await message("We can't reach Hexxo right now.");
+            assert.equal(await page.evaluate(() => document.querySelector('.bulk').inert), false);
+            console.log('PASS a lost start: it looks before saying anything');
+
+            // A request that is never answered doesn't hold up the screen
+            await fresh(seed());
+            await page.evaluate(() => { const real = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = ms => real(ms / 100); });
+            let hung = 0;
+            hook = ({ req }) => ['GET', 'POST'].includes(req.method) && !req.path.startsWith('/labels') && hung++ < 1 && new Promise(() => {});
+            await press();
+            await message("We couldn't start sorting.");
+            let one = await sort();
+            hung = 0;
+            for (let i = 0; i < 40 && hung < 2; i++) await page.waitForTimeout(50);
+            assert.ok(hung > 1, 'it asks again');
+            one.done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            console.log('PASS requests that are never answered');
+
+            // Logged in as someone else, or out: says so and stops asking
+            for (const [change, words] of [['switchAccount', 'You switched accounts.'], ['logOut', "You're logged out."]]) {
+                await fresh(seed());
+                await sort();
+                await page.evaluate(name => window[name](), change);
+                await message(words);
+                await scan.getByRole('button', { name: 'Cancel' }).click();
+                await message(words);
+            }
+            await fresh(seed());
+            await page.evaluate(() => window.switchAccount());
+            await page.getByRole('button', { name: 'Remove photo 1', exact: true }).click();
+            await message('You switched accounts.');
+            await press();
+            await page.waitForTimeout(100);
+            await message('You switched accounts.');
+            console.log('PASS another account: says so, and Sort says it again');
+
+            // "Cancelled" only when it was. Another tab posted what was found, before this one asked.
+            const slowly = ({ req }) => req.method === 'GET' && new Promise(done => setTimeout(done, 1500));
+            await fresh(seed());
+            one = await sort();
+            hook = slowly;
+            one.done({ photoIds: ids });
+            await page.waitForTimeout(100);
+            store.set(uid, { ...desk(), items: [], rev: desk().rev + 1 });
+            await scan.getByRole('button', { name: 'Cancel' }).click();
+            await page.locator('.bulk-drop').waitFor();
+            assert.doesNotMatch(await page.locator('.bulk-toast').textContent(), /cancelled/);
+            await page.locator('.bulk-free').filter({ hasText: '2 free batches left' }).waitFor();
+            // It had already failed
+            await fresh(seed());
+            one = await sort();
+            hook = slowly;
+            one.fail();
+            await page.waitForTimeout(100);
+            await scan.getByRole('button', { name: 'Cancel' }).click();
+            await failed.waitFor();
+            assert.doesNotMatch(await page.locator('.bulk-toast').textContent(), /cancelled/);
+            // Cancelled and grouped by hand in another tab: nothing was "found"
+            await fresh(seed());
+            await sort();
+            await bulk.cancelSort('seller1');
+            await bulk.save('seller1', { rev: desk().rev, ship: 'own', unsorted: [], items: [{ ...item, photoIds: ids }] });
+            await page.locator('.bulk-waiting').waitFor();
+            assert.equal(hash(), '#bulk');
+            console.log('PASS never says cancelled or found when it was not');
+
+            // It failed while the seller was on the one-item form
+            await fresh(seed());
+            one = await sort();
+            await page.click('.bulk > .bulk-back');
+            await page.locator('.listing-layout').waitFor();
+            one.fail();
+            await page.waitForTimeout(500);
+            await page.click('.bulk-card');
+            await failed.waitFor();
+            assert.equal(await page.locator('.bulk-added').isVisible(), true);
+            await go('#bulk');
+            await failed.waitFor();
+            await page.getByRole('button', { name: 'Remove photo 1', exact: true }).click();
+            await failed.waitFor({ state: 'hidden' });
+            console.log('PASS a failure is still told later');
+
+            // Back and Forward while it is starting: no other screen, so nothing to type and lose
+            await fresh(seed({ items: [item] }));
+            await page.click('.bulk-hand');
+            await page.locator('.bulk-group').waitFor();
+            await page.goBack();
+            await page.locator('.bulk-added').waitFor();
+            let release;
+            hook = ({ req }) => req.method === 'POST' && new Promise(done => { release = () => done(false); });
+            await press();
+            while (!release) await page.waitForTimeout(20);
+            await page.goForward();
+            await page.waitForTimeout(100);
+            assert.deepEqual([await page.locator('.bulk-group').isVisible(), await page.evaluate(() => document.querySelector('.bulk').inert)], [false, true]);
+            release();
+            await title('Reading your photos');
+            // The link back is only there when it leads somewhere
+            assert.deepEqual([hash(), await page.locator('.bulk > .bulk-back').isVisible()], ['#bulk-group', false]);
+            await page.goBack();
+            await page.locator('.bulk > .bulk-back').waitFor();
+            sorts.at(-1).done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+
+            // Started elsewhere while this one is on the items: no extra steps for Back
+            await fresh(seed({ items: [item] }), '#bulk-review');
+            const steps = await page.evaluate(() => history.length);
+            await bulk.startSort('seller1');
+            await page.locator('[data-field="price"]').fill('40');
+            await title('Reading your photos');
+            sorts.at(-1).done({ photoIds: ids });
+            await page.locator('.bulk-main').waitFor();
+            assert.equal(await page.evaluate(() => history.length), steps);
+            console.log('PASS Back and Forward while sorting');
+            }
         }
 
         if (part === 'review') {
@@ -655,7 +1044,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
 
             // From grouping, one item is filled in until it is ready
             await fresh(seed());
-            await page.click('.bulk-bar [data-bulk="group"]');
+            await page.click('.bulk-hand');
             await page.getByRole('button', { name: "I'm done" }).click();
             await page.getByRole('heading', { name: '3 items from your photos' }).waitFor();
             assert.deepEqual([await isOpen(), await pill(0)], [0, 'Needs review']);
@@ -868,7 +1257,8 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await go('#bulk-review');
             await labels('-$6.50');
             assert.equal(await page.locator('[name="bulk-ship"]:checked').inputValue(), 'own');
-            await bulk.save('seller1', { ...desk(), ship: 'prepaid' });
+            // A different title too, or this page's own "prepaid" would be the same save
+            await bulk.save('seller1', { ...desk(), ship: 'prepaid', items: desk().items.map(one => ({ ...one, title: `${one.title}!` })) });
             await page.locator('[name="bulk-ship"][value="prepaid"]').click();
             await page.locator('[name="bulk-ship"][value="own"]').click();
             await message('You changed this in another tab.');
@@ -1655,7 +2045,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await phone.locator('.bulk-input').setInputFiles(Array.from({ length: 7 }, (_, i) => photo(`${i}.jpg`)));
             await phone.locator('.bulk-bar [role="status"]').filter({ hasText: 'All photos saved' }).waitFor();
             await fits('added');
-            await phone.click('.bulk-bar [data-bulk="group"]');
+            await phone.click('.bulk-hand');
             for (const number of [1, 2]) await phone.getByRole('button', { name: `Photo ${number}`, exact: true }).tap();
             await phone.getByRole('button', { name: 'Make this an item' }).tap();
             await phone.locator('.bulk-pile-box').waitFor();

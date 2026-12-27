@@ -1,5 +1,6 @@
 // Bulk upload on the listing page: the card that opens it, adding photos, and saving.
-// Putting photos into items is in bulkGroup.js, filling in their details in bulkReview.js, and posting them in bulkPost.js.
+// Watching them being sorted is in bulkScan.js, putting them into items by hand in bulkGroup.js,
+// filling in their details in bulkReview.js, and posting them in bulkPost.js.
 // seller.js loads this last, so nothing here can stop the one-item form.
 import { auth, collection, db, doc } from '../api/firebase-client.js';
 import { LIMITS, needs } from '../core/bulkItem.js';
@@ -7,6 +8,7 @@ import { photoProblem, shrinkPhoto } from '../core/photoFiles.js';
 import { createGroupScreen } from './bulkGroup.js';
 import { createPostScreen } from './bulkPost.js';
 import { createReviewScreen } from './bulkReview.js';
+import { createScanScreen } from './bulkScan.js';
 import { createBatchSide } from './bulkSide.js';
 
 const SAVE_DELAY = 800;
@@ -14,6 +16,9 @@ const UPLOADS_AT_ONCE = 4; // the server refuses a 9th
 const UPLOAD_TRIES = 3;
 const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review', post: '#bulk-post' }; // Each screen's address
 const TOAST_MS = 6000;
+const ASK_EVERY = 2000; // whether the sorting is done
+const REVEAL_MS = 4000;
+const TIME_LIMIT = 20000; // Else a request that is never answered would hold up the screen for good
 
 const PICTURES = ['dunk.jpg', 'blackTee.jpg', 'jordan.jpg', 'tag.svg', 'kaws.jpg'];
 const pictures = (names) => names.map((name) => `<img src="/images/bulk/${name}" alt="">`).join('');
@@ -27,13 +32,13 @@ const SCREEN = `
     <button type="button" class="bulk-back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg><span></span></button>
     <p class="bulk-message" role="alert"></p>
     <input type="file" class="bulk-input" multiple accept="image/*" hidden>
+    <p class="bulk-waiting" hidden><span></span> <button type="button" class="btn btn-secondary" data-bulk="group">See your items</button></p>
     <div class="bulk-start">
-        <p class="bulk-waiting" hidden><span></span> <button type="button" class="btn btn-secondary" data-bulk="group">See your items</button></p>
         <div class="bulk-drop">
             <div class="bulk-drop-text">
-                <h2 tabindex="-1">Drop all your photos in at once</h2>
-                <p>We'll sort them into items, look each one up, and fill in what we find. You check it and set your prices.</p>
-                <button type="button" class="btn btn-primary" data-bulk="add">Add photos</button>
+                <h2 tabindex="-1"></h2>
+                <p></p>
+                <button type="button" class="btn btn-primary"></button>
             </div>
             <div class="bulk-fan" aria-hidden="true">${pictures(PICTURES)}</div>
         </div>
@@ -41,20 +46,23 @@ const SCREEN = `
         <ul class="bulk-facts">
             <li><strong>${LIMITS.unsorted} photos</strong> Up to 10 items, ${LIMITS.photosPerItem} photos each</li>
             <li><strong>Shoot the tag</strong> A size tag or box label gives the surest match</li>
-            <li><strong>3 free batches a month</strong> Resets on the 1st</li>
+            <li class="bulk-free"><strong></strong> <span></span></li>
         </ul>
         <p class="bulk-note">Google's AI reads your photos to group them and find the product. Please keep faces and addresses out of them.</p>
     </div>
     <div class="bulk-added" hidden>
         <h2 tabindex="-1"></h2>
-        <p>Any order is fine. We'll work out what goes together.</p>
+        <p></p>
         <div class="bulk-tray"><button type="button" class="bulk-more" data-bulk="add"><span aria-hidden="true">+</span>Add more</button></div>
         <div class="bulk-bar">
             <button type="button" class="btn btn-secondary" data-bulk="clear">Start over</button>
             <p role="status"></p>
-            <button type="button" class="btn btn-primary" data-bulk="group">Sort my photos</button>
+            <button type="button" class="btn btn-primary" data-bulk="sort">Sort my photos</button>
         </div>
+        <button type="button" class="bulk-hand" data-bulk="group">Group them myself</button>
     </div>
+    <div class="bulk-scan" hidden></div>
+    <div class="bulk-failed" hidden><h2 tabindex="-1">Automatic sorting didn't work this time</h2> Your photos are safe, and this didn't use a free batch. Try again, or group them yourself. <button type="button" class="btn btn-secondary" data-bulk="sort">Try again</button></div>
     <div class="bulk-group" hidden></div>
     <div class="bulk-review" hidden></div>
     <div class="bulk-toast" role="status"><span></span><button type="button" hidden>Undo</button></div>`;
@@ -62,6 +70,7 @@ const SCREEN = `
 // Throws when no answer came back, or only part of one. Some refusals, like one for a file that is too big, aren't JSON.
 let seller;
 async function request(path, options = {}) {
+    if (!auth.currentUser) return { ok: false, status: 401, message: "You're logged out. Log in, then refresh this page." };
     seller ??= auth.currentUser.uid;
     // Logging in from another tab changes who this one speaks for
     if (auth.currentUser.uid !== seller) return { ok: false, status: 400, message: 'You switched accounts. Refresh the page to keep going.' };
@@ -98,7 +107,7 @@ export async function initBulkUpload(ensureContact) {
     form.before(card, root);
 
     const find = (selector) => root.querySelector(selector);
-    const [input, start, added, tray, more, message, group, review, toast] = ['.bulk-input', '.bulk-start', '.bulk-added', '.bulk-tray', '.bulk-more', '.bulk-message', '.bulk-group', '.bulk-review', '.bulk-toast'].map(find);
+    const [input, start, added, tray, more, message, scan, group, review, toast] = ['.bulk-input', '.bulk-start', '.bulk-added', '.bulk-tray', '.bulk-more', '.bulk-message', '.bulk-scan', '.bulk-group', '.bulk-review', '.bulk-toast'].map(find);
     const say = (text) => { message.textContent = text; };
 
     // ---- The desk: what the server keeps for this seller ----
@@ -108,7 +117,11 @@ export async function initBulkUpload(ensureContact) {
     const all = new Map();
     let rev, ship, items; // An item holds only its photos' ids
     let photos; // Those not in an item
+    let sortFailed, freeLeft, moreOn;
     read(first.desk);
+    let sorting = ''; // 'on' while the server sorts, then 'found' while what it found is shown. Nothing is saved then.
+    let hadItems = [], hadFree = 0; // As it was before the sort
+    let starting = false; // asking the server to sort
     let changed = false; // something the server hasn't been sent
     let pending = null; // sent, not answered
     let sending = null; // the save on its way
@@ -120,9 +133,10 @@ export async function initBulkUpload(ensureContact) {
 
     function saveSoon() {
         changed = true;
+        sortFailed = false; // They carried on, and the server forgets it with the next save too
         // An unanswered save picks this up when it's done. A timer already running isn't restarted:
         // photos that keep finishing would put the save off until the last one.
-        if (pending || timer || posting) return;
+        if (pending || timer || posting || sorting) return;
         timer = setTimeout(save, SAVE_DELAY);
     }
 
@@ -185,7 +199,7 @@ export async function initBulkUpload(ensureContact) {
             all.get(id).kept = true;
             return all.get(id);
         };
-        ({ rev, ship } = desk);
+        ({ rev, ship, sortFailed, freeLeft, moreOn } = desk);
         photos = desk.unsorted.map(known);
         items = desk.items.map(({ photos: its, ...item }) => {
             its.forEach(known);
@@ -204,9 +218,11 @@ export async function initBulkUpload(ensureContact) {
         all.forEach((photo) => { if (!there.has(photo.id) && !mine.includes(photo)) forget(photo); });
         changed = photos.some(({ state, kept }) => state === 'done' && !kept);
         hideToast(); // Undo would bring back what was here before
+        drawTray();
     }
     // Another tab got there first
     function adopt(desk) {
+        if (desk.sorting) return watchSort(desk);
         take(desk);
         if (viewNow() !== view) return showScreen();
         redraw();
@@ -215,6 +231,104 @@ export async function initBulkUpload(ensureContact) {
         if (view === 'group') groupScreen.draw();
         if (view === 'review') reviewScreen.draw();
         if (view === 'post') side.draw();
+    }
+
+    // ---- Sorting ----
+
+    function remember() {
+        hadItems = items.map(({ id }) => id);
+        hadFree = freeLeft;
+    }
+
+    async function startSort() {
+        const pressed = document.activeElement;
+        starting = root.inert = true; // What is sent must be what is sorted
+        say('');
+        draw();
+        // The server sorts what it has, so it needs everything first. Asked even with nothing
+        // to save, because it then says why an earlier save was refused.
+        changed = true;
+        const isSaved = await saveAll();
+        remember();
+        let answer = isSaved && await ask('/api/bulk/sort', { method: 'POST' });
+        // No answer doesn't mean it didn't start
+        const isUnsure = isSaved && isLost(answer);
+        if (isUnsure) answer = await ask('/api/bulk');
+        starting = root.inert = false;
+        if (answer?.desk?.sorting) return watchSort(answer.desk);
+        if (isUnsure && answer?.desk?.rev > rev) return endSort(answer.desk); // Over already
+        if (isSaved) {
+            if (answer?.desk) take(answer.desk);
+            say(answer?.message ?? (answer?.desk ? "We couldn't start sorting. Please try again." : "We can't reach Hexxo right now. Check your connection and try again."));
+            redraw();
+        }
+        showScreen(); // Back may have been pressed meanwhile
+        draw();
+        pressed.focus();
+    }
+
+    const ask = (path, options) => request(path, { ...options, signal: AbortSignal.timeout?.(TIME_LIMIT) }).catch(() => null);
+    // As opposed to refused, like after logging in as someone else: asking again won't change that
+    const isLost = (answer) => !answer || (!answer.ok && answer.status >= 500);
+
+    async function watchSort(desk) {
+        const isWatching = sorting === 'on';
+        take(desk);
+        sorting = 'on';
+        remember();
+        scanScreen.read(desk.unsorted.map(({ id }) => id));
+        showScreen();
+        if (isWatching) return;
+        for (let lost = 0; sorting === 'on';) {
+            await wait(ASK_EVERY);
+            const answer = await ask('/api/bulk');
+            if (sorting !== 'on') return;
+            if (!isLost(answer) && !answer.desk) return say(answer.message ?? 'Something went wrong. Refresh this page.');
+            if (isLost(answer)) {
+                if (++lost === 3) say("We can't reach Hexxo right now. Your photos are still being sorted, so we'll keep checking.");
+            } else {
+                if (lost >= 3) say('');
+                lost = 0;
+                // An older answer can be from before this sort
+                if (!answer.desk.sorting && answer.desk.rev >= rev) endSort(answer.desk);
+            }
+        }
+    }
+
+    function endSort(desk) {
+        take(desk);
+        say('');
+        // Without a batch used, they were made by hand in another tab
+        const found = freeLeft < hadFree ? items.filter(({ id }) => !hadItems.includes(id)) : [];
+        if (found.length && view === 'scan') {
+            sorting = 'found';
+            swap(() => scanScreen.reveal(found, desk.unsorted.map(({ id }) => id)));
+            wait(REVEAL_MS).then(leaveScan);
+        } else {
+            sorting = '';
+            // Its own steps in the history, so Back goes to grouping, then to adding
+            if (asked() !== 'form' && (found.length || sortFailed)) step(HASHES.group);
+            showScreen();
+        }
+        if (changed) saveSoon(); // A photo that finished uploading meanwhile
+    }
+
+    function leaveScan() {
+        if (sorting !== 'found') return;
+        sorting = '';
+        if (changed) saveSoon();
+        if (asked() === 'add') step(HASHES.group);
+        if (asked() !== 'form') step(HASHES.review);
+        showScreen();
+    }
+
+    async function stopSort() {
+        if (sorting === 'found') return leaveScan();
+        const answer = await ask('/api/bulk/sort', { method: 'DELETE' });
+        if (sorting !== 'on') return; // It finished first
+        if (!answer?.desk) return say(answer?.message ?? "We couldn't cancel. Check your connection and try again.");
+        endSort(answer.desk);
+        if (answer.cancelled) showToast("Sorting cancelled. Your photos are still here, and this didn't use a free batch.");
     }
 
     // ---- Photos ----
@@ -325,7 +439,8 @@ export async function initBulkUpload(ensureContact) {
         [ready, finished].forEach((step) => step.catch(() => {})); // Skipped when another one starts
     }
 
-    function draw() {
+    // The words and photos on the adding screen, whether or not it shows
+    function drawTray() {
         [...tray.children].forEach((tile) => { if (tile !== more && !photos.some((photo) => photo.tile === tile)) tile.remove(); });
         photos.forEach(({ tile, url, state }, i) => {
             if (tray.children[i] !== tile) tray.insertBefore(tile, tray.children[i]);
@@ -347,10 +462,30 @@ export async function initBulkUpload(ensureContact) {
         const statusLine = find('.bulk-bar [role="status"]');
         if (statusLine.textContent !== status) statusLine.textContent = status;
         more.hidden = photos.length >= LIMITS.unsorted;
-        find('.bulk-bar [data-bulk="group"]').disabled = done < photos.length;
-        find('.bulk-waiting').hidden = !items.length;
-        find('.bulk-waiting span').textContent = `You have ${items.length} item${items.length === 1 ? '' : 's'} waiting.`;
-        if (view === 'group' || view === 'review' || view === 'post') return;
+        const sort = find('.bulk-bar [data-bulk="sort"]'), hand = find('.bulk-hand');
+        sort.textContent = starting ? 'Starting…' : 'Sort my photos';
+        sort.disabled = hand.disabled = done < photos.length;
+        // With no free batch left, grouping by hand is the way on
+        sort.hidden = !freeLeft;
+        hand.className = freeLeft ? 'bulk-hand' : 'bulk-hand btn btn-primary';
+        const place = freeLeft ? added : find('.bulk-bar');
+        if (hand.parentElement !== place) place.append(hand);
+        find('.bulk-added > p').textContent = freeLeft ? "Any order is fine. We'll work out what goes together."
+            : `You've used your free batches this month. You get more on ${moreOn}. You can still group these yourself.`;
+        const [title, text, button] = find('.bulk-drop-text').children;
+        title.textContent = freeLeft ? 'Drop all your photos in at once' : "You've used your free batches this month";
+        text.textContent = freeLeft ? "We'll sort them into items, look each one up, and fill in what we find. You check it and set your prices."
+            : `You get more on ${moreOn}. You can still list items one at a time, with no limit.`;
+        button.textContent = freeLeft ? 'Add photos' : 'List one item';
+        button.dataset.bulk = freeLeft ? 'add' : 'leave';
+        find('.bulk-free strong').textContent = `${freeLeft} free batch${freeLeft === 1 ? '' : 'es'} left`;
+        find('.bulk-free span').textContent = `Resets on ${moreOn}`;
+        drawNotes();
+    }
+
+    function draw() {
+        drawTray();
+        if (view !== 'form' && view !== 'add') return;
         if (added.hidden === !photos.length) return;
         const show = () => {
             start.hidden = photos.length > 0;
@@ -358,6 +493,14 @@ export async function initBulkUpload(ensureContact) {
             if (!root.hidden) find(photos.length ? '.bulk-added h2' : '.bulk-start h2').focus(); // What had it is hidden now
         };
         root.hidden ? show() : swap(show);
+    }
+
+    // Above the screen that is showing
+    function drawNotes() {
+        find('.bulk-waiting').hidden = view !== 'add' || !items.length;
+        find('.bulk-waiting span').textContent = `You have ${items.length} item${items.length === 1 ? '' : 's'} waiting.`;
+        find('.bulk-failed').hidden = !['add', 'group'].includes(view) || !sortFailed || !photos.length;
+        find('.bulk-back').hidden = view === 'scan' && asked() !== 'add'; // It would only go back to this same screen
     }
 
     let toastTimer;
@@ -438,6 +581,7 @@ export async function initBulkUpload(ensureContact) {
             if (view === 'post') leavePost();
         },
     };
+    const scanScreen = createScanScreen(scan, desk);
     const groupScreen = createGroupScreen(group, desk);
     const reviewScreen = createReviewScreen(review, desk);
     const side = createBatchSide(find('.bulk-side'), desk);
@@ -455,6 +599,7 @@ export async function initBulkUpload(ensureContact) {
     const asked = () => Object.keys(HASHES).find((name) => HASHES[name] === location.hash) ?? 'form';
     const viewNow = () => {
         let next = asked();
+        if (sorting && next !== 'form') return 'scan'; // It has no address of its own
         if (next === 'post' && !items.some((item) => !needs(item).length)) next = 'review';
         if (next === 'review' && !items.length && !results) next = 'group';
         if (next === 'group' && !items.length && !photos.some(({ state }) => state === 'done')) next = 'add';
@@ -465,11 +610,15 @@ export async function initBulkUpload(ensureContact) {
     const focusTop = () => [...root.querySelectorAll(':scope > :not([hidden]) :is(h2, .bulk-open-item .bulk-row)')]
         .find((one) => one.offsetParent)?.focus({ preventScroll: true });
     function showScreen() {
+        if (starting) return; // startSort shows it when it's done
         if (posting) return asked() === 'post' || history.forward(); // Back was pressed: stay until it's done
         const next = viewNow();
         // Leave an address with nothing to show, or the link back would seem dead
-        if (next !== asked()) history.state?.bulk ? history.back() : history.replaceState(null, '', HASHES[next]);
-        if (next === view) return next === 'review' && reviewScreen.sync();
+        if (next !== asked() && next !== 'scan') history.state?.bulk ? history.back() : history.replaceState(null, '', HASHES[next]);
+        if (next === view) {
+            drawNotes();
+            return next === 'review' && reviewScreen.sync();
+        }
         view = next;
         postScreen.cancel();
         if (view !== 'review' && view !== 'post') results = null;
@@ -481,13 +630,16 @@ export async function initBulkUpload(ensureContact) {
             card.hidden = form.hidden = open;
             document.body.classList.toggle('bulk-open', open);
             history.scrollRestoration = open ? 'manual' : 'auto'; // Else Back scrolls past what just happened
+            scan.hidden = view !== 'scan';
             group.hidden = view !== 'group';
             const isItems = view === 'review' || view === 'post';
             review.hidden = !isItems;
             find('.bulk-main').hidden = view === 'post';
             find('.bulk-look').hidden = view !== 'post';
-            start.hidden = view === 'group' || isItems || photos.length > 0;
-            added.hidden = view === 'group' || isItems || !photos.length;
+            const isAdding = view === 'add' || view === 'form';
+            start.hidden = !isAdding || photos.length > 0;
+            added.hidden = !isAdding || !photos.length;
+            drawNotes();
             find('.bulk-back span').textContent = { group: 'Add more photos', review: items.length ? 'Back to grouping' : 'Add more photos', post: 'Back to your items' }[view] ?? 'List one item instead';
             // There is one promo banner, and seller.js fills it in wherever it is
             if (open && !promoHome.isConnected) promo.replaceWith(promoHome);
@@ -517,9 +669,12 @@ export async function initBulkUpload(ensureContact) {
     }
 
     // Each screen has its own address, so the phone's Back button goes back one and a refresh stays put
+    function step(hash) {
+        if (location.hash !== hash) history.pushState({ bulk: true }, '', hash);
+    }
     function go(hash) {
         if (location.hash === hash) return; // A double tap
-        history.pushState({ bulk: true }, '', hash);
+        step(hash);
         showScreen();
     }
     card.addEventListener('click', () => go(HASHES.add));
@@ -534,6 +689,9 @@ export async function initBulkUpload(ensureContact) {
     root.addEventListener('click', (event) => {
         const action = event.target.closest('[data-bulk]')?.dataset.bulk;
         if (action === 'add') input.click();
+        if (action === 'sort') startSort();
+        if (action === 'stop') stopSort();
+        if (action === 'leave') find('.bulk-back').click();
         if (action === 'group') go(HASHES.group);
         if (action === 'review') go(HASHES.review);
         if (action === 'post') go(HASHES.post);
@@ -554,7 +712,7 @@ export async function initBulkUpload(ensureContact) {
     });
 
     // Anywhere on the page: a photo dropped beside the panel would open in place of it
-    const holdsFiles = (event) => view === 'add' && event.dataTransfer?.types.includes('Files');
+    const holdsFiles = (event) => view === 'add' && (freeLeft || photos.length) && event.dataTransfer?.types.includes('Files');
     addEventListener('dragover', (event) => {
         if (!holdsFiles(event)) return;
         event.preventDefault();
@@ -579,5 +737,5 @@ export async function initBulkUpload(ensureContact) {
     });
 
     draw();
-    showScreen();
+    first.desk.sorting ? watchSort(first.desk) : showScreen();
 }

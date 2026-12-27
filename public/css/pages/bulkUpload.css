@@ -145,7 +145,53 @@
     font-size: .875rem;
 }
 
+/* Being sorted */
+.bulk-scan { padding: clamp(18px, 3vw, 36px); border-radius: 16px; background: var(--bulk-night); color: #fff; }
+.bulk-scan-top { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 24px; }
+.bulk-scan h2 { font-size: clamp(1.625rem, 3.6vw, 2.375rem); }
+.bulk .bulk-scan-top p { max-width: 52ch; margin-top: 6px !important; color: #d6cfd2; }
+.bulk .bulk-scan .btn { flex: none; border-color: #8a8286 !important; background: none !important; }
+.bulk .bulk-scan .btn:hover { background: #342d31 !important; }
+.bulk-scan .btn:focus-visible { outline-color: #fff; }
+.bulk-scan-field { position: relative; overflow: clip; }
+.bulk-scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; }
+.bulk-scan-photo { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 6px; background: #342d31; }
+.bulk-scan-photo img { width: 100%; height: 100%; object-fit: cover; }
+/* Four corners, as each photo is read. Red, because most product photos are white. */
+.bulk-scan-grid .bulk-scan-photo::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    --edge: linear-gradient(#dc2626, #dc2626);
+    background: var(--edge) 0 0/14px 2px, var(--edge) 0 0/2px 14px, var(--edge) 100% 0/14px 2px, var(--edge) 100% 0/2px 14px,
+        var(--edge) 0 100%/14px 2px, var(--edge) 0 100%/2px 14px, var(--edge) 100% 100%/14px 2px, var(--edge) 100% 100%/2px 14px;
+    background-repeat: no-repeat;
+    animation: bulk-read .3s var(--d) both;
+}
+@keyframes bulk-read { from { opacity: 0; transform: scale(1.15); } }
+/* As tall as the photos, so it crosses all of them however many there are */
+.bulk-beam {
+    position: absolute;
+    inset: 0;
+    border-bottom: 2px solid #ff5a52;
+    background: linear-gradient(#ff3b3000, #ff3b3055) bottom/100% 110px no-repeat;
+    pointer-events: none;
+    animation: bulk-beam 3s linear infinite;
+}
+@keyframes bulk-beam { from { transform: translateY(-100%); } 85%, to { transform: translateY(2px); } }
+.bulk-scan-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.bulk-scan-item { padding: 12px; border: 1px solid transparent; border-radius: 12px; background: #2b272b; }
+.bulk-scan-item > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bulk-scan-item b { display: block; margin-top: 10px; font-size: .875rem; overflow-wrap: anywhere; }
+.bulk-scan-item small { color: #d6cfd2; font-size: .81rem; }
+.bulk-scan-loose { border: 1px dashed #8a8286; background: none; }
+.bulk-failed { margin-bottom: 22px; padding: 14px 16px; border-radius: 10px; background: #e4e0e0; }
+.bulk .bulk-failed h2 { font: inherit; font-weight: 700; letter-spacing: 0; }
+.bulk .bulk-failed .btn { display: block; margin-top: 12px; }
+
 /* Photos added */
+.bulk-hand:not(.btn) { display: block; min-height: 44px; margin: 6px 0 0 auto; padding: 0; border: 0; background: none; color: inherit; font-size: .94rem; text-decoration: underline; }
+.bulk-hand:disabled { opacity: .5; }
 .bulk-added > p { margin-top: 6px !important; color: var(--bulk-mid); }
 .bulk-tray {
     display: grid;
@@ -479,6 +525,8 @@ a.bulk-quiet { display: flex; align-items: center; }
     .bulk-others { flex-wrap: nowrap; overflow-x: auto; }
     .bulk-others > * { flex: none; }
     .bulk-strip { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .bulk-scan-top { flex-direction: column; margin-bottom: 18px; }
+    .bulk-scan-grid { grid-template-columns: repeat(5, 1fr); gap: 7px; }
     .bulk-bar {
         position: sticky;
         bottom: 0;
@@ -499,5 +547,7 @@ a.bulk-quiet { display: flex; align-items: center; }
 @media (prefers-reduced-motion: reduce) {
     .bulk *, .bulk-card *, .bulk-ghost * { transition: none !important; }
     .bulk-got { animation: none; }
+    .bulk-beam { display: none; }
+    .bulk .bulk-scan-photo::after { animation: none; }
     .bulk-tile[data-state=sending]::after { animation-duration: 3s; }
 }

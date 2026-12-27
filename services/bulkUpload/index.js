@@ -195,14 +195,14 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
     });
   }
 
-  /** The photos stay where they were. When the sort finished first, there is nothing left to cancel. */
+  /** The photos stay where they were. When the sort ended first, there is nothing left to cancel and `cancelled` is false. */
   async function cancelSort(uid) {
     return db.runTransaction(async (tx) => {
       const desk = readDesk(await tx.get(deskRef(uid)));
-      if (!desk.sort) return { ok: true, desk: view(uid, desk) };
+      if (!isSorting(desk)) return { ok: true, cancelled: false, desk: view(uid, desk) };
       const updated = { ...desk, sort: null, sortFailed: false, rev: desk.rev + 1, updatedAt: now() };
       tx.set(deskRef(uid), updated);
-      return { ok: true, desk: view(uid, updated) };
+      return { ok: true, cancelled: true, desk: view(uid, updated) };
     });
   }
 
