@@ -1,9 +1,9 @@
 
 import { checkUserStatus } from '../auth/auth.js';
-import { isReleaseLive, loadProducts, kidsRange, womenRange, mensRange, displayProducts, renderProductSkeletons } from '../core/global.js';
+import { isReleaseLive, loadProducts, kidsRange, womenRange, mensRange, displayProducts, renderProductSkeletons, loadNewestProducts } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
-import { db, collection, where, query, getDocs, limit, startAfter, orderBy } from '../api/firebase-client.js';
+import { db, collection, where, query, getDocs, limit, startAfter } from '../api/firebase-client.js';
 
 
 initCartDrawer();
@@ -532,28 +532,6 @@ async function loadPriceFilteredProducts(maxPrice, state) {
     state.lastVisible = docs[docs.length - 1];
     state.hasMore = docs.length === 48;
     return docs;
-}
-
-// Mirrors loadPriceFilteredProducts()'s pagination shape but orders by
-// createdAt instead -- "Just Dropped" isn't a range on a fixed threshold,
-// it's a sort, so it gets its own query rather than reusing loadProducts().
-async function loadNewestProducts(state) {
-    const productsCollection = collection(db, "listings");
-    const constraints = [where("status", "==", "active"), orderBy("createdAt", "desc")];
-    if (state.lastVisible) constraints.push(startAfter(state.lastVisible));
-
-    const q = query(productsCollection, ...constraints, limit(48));
-    const querySnapshot = await getDocs(q);
-
-    if (querySnapshot.empty) {
-        state.hasMore = false;
-        return [];
-    }
-
-    const docs = querySnapshot.docs;
-    state.lastVisible = docs[docs.length - 1];
-    state.hasMore = docs.length === 48;
-    return docs.filter(doc => isReleaseLive(doc.data()));
 }
 
 // Mirrors loadBrandFilteredProducts()'s pagination shape -- "on sale" isn't
