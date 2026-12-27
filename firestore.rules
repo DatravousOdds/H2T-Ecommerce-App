@@ -1,0 +1,97 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /listings/{listingId} {
+      allow read: if resource.data.status == "active"
+        || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && !request.resource.data.keys().hasAny(['verifiedLabel', 'takenDownAt']);
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && resource.data.get('status', '') != 'taken_down'
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verifiedLabel', 'takenDownAt']);
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    match /carts/{userId}/items/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /favorites/{userId}/items/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /notifications/{userId}/items/{itemId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+    }
+    match /follows/{followUid} {
+      allow read, write: if request.auth.uid == followUid;
+    }
+
+    match /offers/{userId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == resource.data.offerorId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.offerorId;
+      allow delete: if request.auth != null && request.auth.uid == resource.data.offerorId;
+    }
+
+    match /orders/{orderId} {
+      allow read: if request.auth != null
+        && (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid)
+        || resource.data.userId == request.auth.uid;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow delete: if false;
+    }
+
+    match /userProfiles/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.userId
+        || request.auth.uid != userId && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
+        && request.resource.data.stats.diff(resource.data.stats).affectedKeys().hasOnly(['followers'])
+        && (request.resource.data.stats.followers == resource.data.stats.followers + 1
+          || request.resource.data.stats.followers == resource.data.stats.followers - 1);
+      allow delete: if false;
+
+      match /{subcollection}/{document=**} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    match /authenticationRequests/{requestId} {
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null
+        && (resource.data.userId == request.auth.uid || request.auth.token.admin == true);
+      allow update: if request.auth != null && resource.data.userId == request.auth.uid
+        && resource.data.status == 'pending';
+      allow delete: if false;
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.reviewerId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.reviewerId;
+      allow delete: if request.auth != null && request.auth.uid == resource.data.reviewerId;
+    }
+
+    match /upcomingBrands/{document=**} {
+      allow read, write: if false;
+    }
+    match /brandApplicationsPrivate/{document=**} {
+      allow read, write: if false
+    }
+    match /sellerPromos/{document=**} {
+      allow read, write: if false
+    }
+  }
+}
