@@ -1,5 +1,5 @@
 // Bulk upload: the seller opens each item, fixes its photos, fills in what's missing and ticks that it's right
-import { LIMITS, needs } from '../core/bulkItem.js';
+import { kindOf, LIMITS, needs, noTo, sourceOf, yesTo } from '../core/bulkItem.js';
 import { escapeHtml } from '../core/escapeHtml.js';
 import { CATEGORY_FIELDS, sizeOptions } from '../core/listingShape.js';
 import { initPhotoDrag } from './bulkDrag.js';
@@ -8,6 +8,7 @@ import { countPhotos, holdOrDrag, itemName, NEW, newItem } from './bulkGroup.js'
 const LOOSE = 'loose'; // Where photos that aren't in an item are
 
 const WARNING = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 2 21h20zM12 10v5M12 18v.5"/></svg>';
+const TICK = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m7 12 4 4 6-8"/></svg>';
 const LEFT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>';
 
 const SCREEN = `
@@ -32,15 +33,52 @@ const phone = matchMedia('(max-width: 640px)');
 // The one-item form already has these lists, in the same words
 const choices = (id) => document.getElementById(id).innerHTML;
 
-const field = (id, name, label, control, wide) => `<div${wide ? ' class="bulk-wide"' : ''}><label for="bulk-${name}-${id}">${label}</label>${control}</div>`;
+// The category's own name is just "Sneakers"
+const WHOSE = { men: "men's ", women: "women's " };
+const SOURCES = { catalog: 'From catalog', tag: 'Read from tag', ai: 'AI suggestion' };
+const PILLS = { found: 'Found, add details', maybe: 'Is this it?', review: '⚠ Needs review' };
 
-function form({ id, category }, optionalOpen) {
+// What we know about the item, above its photos
+function note(item, coverUrl) {
+    const { match, answer, why } = item;
+    const box = (icon, title, text) => `<div class="bulk-about" tabindex="-1">${icon}<div><b>${title}</b> ${text}</div></div>`;
+    const kind = kindOf(item);
+    if (kind === 'found') {
+        return box(TICK, answer === 'yes' ? 'You confirmed this product' : `Matched by style code ${escapeHtml(match.sku)}`,
+            'We filled in the details. Check them, then add the condition and price. <button type="button" class="bulk-quiet" data-do="no">Not this product?</button>');
+    }
+    if (kind === 'maybe') {
+        return `<div class="bulk-about bulk-maybe" tabindex="-1">
+            <b>Is this it?</b> It looks like a match, but we couldn't read a style code to prove it. Similar colors are easy to mix up.
+            <div class="bulk-compare">
+                <figure><img src="${escapeHtml(coverUrl)}" alt=""><figcaption>Your photo</figcaption></figure>
+                <figure>${match.image ? `<img src="${escapeHtml(match.image)}" alt="" data-catalog>` : NO_PICTURE}<figcaption>Catalog photo</figcaption></figure>
+                <div><p><b>${escapeHtml(match.facts.title)}</b> Style code ${escapeHtml(match.sku)}</p>
+                <button type="button" class="btn btn-primary" data-do="yes">Yes, that's it</button><button type="button" class="btn btn-secondary" data-do="no">No, it isn't</button></div>
+            </div>
+        </div>`;
+    }
+    if (answer === 'no') {
+        return box(WARNING, `You said this isn't ${escapeHtml(match.facts.title || match.sku)}`,
+            'Fill in the details below before you post. <button type="button" class="bulk-quiet" data-do="yes">It is this product</button>');
+    }
+    if (match) return box(WARNING, "The style code photo isn't in this item anymore", `So we can't be sure it's still ${escapeHtml(match.facts.title || match.sku)}. Check the details before you post.`);
+    if (why) return box(WARNING, "We couldn't match this item", `${escapeHtml(why)} Check what we suggested and fill in the rest before you post.`);
+    return box(WARNING, 'You made this item yourself', "We haven't looked it up, so fill in the details below before you post.");
+}
+const NO_PICTURE = '<span class="bulk-no-picture">No photo</span>';
+
+const field = (id, name, label, control, wide) => `<div${wide ? ' class="bulk-wide"' : ''}><label for="bulk-${name}-${id}">${label}<i data-source="${name}"></i></label>${control}</div>`;
+
+function form(item, optionalOpen) {
+    const { id, category } = item;
     const input = (name, extra) => `<input id="bulk-${name}-${id}" data-field="${name}" ${extra}>`;
     const select = (name, options) => `<select id="bulk-${name}-${id}" data-field="${name}">${options}</select>`;
     const sizes = sizeOptions(category);
     const sizeLabel = CATEGORY_FIELDS[category.split('-')[1]]?.sizeLabel ?? 'Size';
     const size = !category ? field(id, 'size', 'Size', `<select id="bulk-size-${id}" disabled><option>Category first</option></select>`)
-        : sizes.length ? field(id, 'size', sizeLabel, select('size', `<option value="">Select</option>${sizes.map((one) => `<option>${one}</option>`).join('')}`)) : '';
+        : sizes.length ? field(id, 'size', sizeLabel, select('size', `<option value="">Select</option>${sizes.map((one) => `<option>${one}</option>`).join('')}`)
+            + `<label class="bulk-check"><input type="checkbox" id="bulk-sizeOk-${id}" data-field="sizeOk"> This ${WHOSE[category.split('-')[0]] ?? ''}${sizeLabel.toLowerCase()} is right</label>`) : '';
     return `
         <div class="bulk-fields">
             ${field(id, 'title', 'Title', input('title', `maxlength="${LIMITS.title}" autocomplete="off"`), true)}
@@ -58,7 +96,7 @@ function form({ id, category }, optionalOpen) {
                 ${field(id, 'ship', 'Shipping', select('ship', '<option value="">Same as the batch</option><option value="prepaid">Hexxo prepaid label</option><option value="own">Ship it yourself</option>'))}
             </div>
         </details>
-        <label class="bulk-check"><input type="checkbox" id="bulk-checked-${id}" data-field="checked"> I checked these details and they match my item</label>`;
+        ${kindOf(item) === 'review' ? `<label class="bulk-check"><input type="checkbox" id="bulk-checked-${id}" data-field="checked"> I checked these details and they match my item</label>` : ''}`;
 }
 
 /**
@@ -136,7 +174,7 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
                 <img alt=""><span><strong></strong><span class="bulk-need"></span></span><span class="bulk-pill"></span><span class="bulk-chevron"></span>
             </button>
             ${isOpen ? `<div class="bulk-body">
-                <div class="bulk-note-review">${WARNING}<div><b>You made this item yourself</b> We haven't looked it up, so fill in the details below before you post.</div></div>
+                ${note(item, urlOf(item.photoIds[0]))}
                 <div class="bulk-strip" data-strip="${item.id}" data-sort>${photos(item.photoIds, true)}</div>
                 <div class="bulk-picked"><p role="status"></p><div></div></div>
                 ${form(item, optionalOpen)}
@@ -185,8 +223,14 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
             box.querySelector('strong').textContent = itemName(item, all);
             box.querySelector('.bulk-need').textContent = missing.length ? `Still needs: ${missing.join(', ')}` : 'Everything is filled in';
             const pill = box.querySelector('.bulk-pill');
-            pill.textContent = missing.length ? '⚠ Needs review' : 'Ready to post';
+            pill.textContent = missing.length ? PILLS[kindOf(item)] : 'Ready to post';
             pill.classList.toggle('bulk-ready', !missing.length);
+            box.querySelectorAll('[data-source]').forEach((label) => { label.textContent = SOURCES[sourceOf(item, label.dataset.source)] ?? ''; });
+            const sizeOk = box.querySelector('[data-field="sizeOk"]');
+            if (sizeOk) {
+                sizeOk.checked = item.sizeOk;
+                sizeOk.parentElement.hidden = sourceOf(item, 'size') !== 'tag';
+            }
         });
         root.querySelectorAll('[data-do="next"]').forEach((button) => { button.textContent = nextAfter(open) ? 'Next item' : 'Done'; });
         drawSide();
@@ -322,6 +366,30 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
         rearrange([...unsorted(), ...item.photoIds], pilesNow().filter(([one]) => one !== item), 'Item removed. Its photos are kept.', { opens: '' });
     }
 
+    // The seller's answer to "Is this it?"
+    function answer(item, changes, text) {
+        const before = { ...item };
+        const showIt = () => {
+            draw();
+            const shown = cardOf(item.id)?.querySelector('.bulk-about') ?? find('.bulk-count');
+            shown.focus({ preventScroll: true });
+            shown.scrollIntoView({ block: 'nearest' }); // It is shorter now, so it may be above the screen
+        };
+        Object.assign(item, changes);
+        const after = { ...item };
+        settle();
+        edited();
+        swap(showIt);
+        toast(text, () => {
+            // Not what was typed since. The size goes with its category.
+            const isSame = (name) => item[name] === after[name];
+            const back = Object.keys(changes).filter((name) => (/^size/.test(name) ? isSame('category') : isSame(name)));
+            back.forEach((name) => { item[name] = before[name]; });
+            edited();
+            redraw(showIt);
+        });
+    }
+
     const drag = initPhotoDrag(root, {
         urlOf,
         picked: (id) => (selected.includes(id) ? [...selected] : [id]),
@@ -356,6 +424,8 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
         if (action === 'close') go('');
         if (action === 'next') go(nextAfter(open) ?? '');
         if (action === 'remove') remove(item);
+        if (action === 'yes') answer(item, yesTo(item), 'Product confirmed.');
+        if (action === 'no') answer(item, noTo(item), 'Match removed. Fill in the details yourself.');
     });
 
     root.addEventListener('input', ({ target }) => {
@@ -363,17 +433,19 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
         const item = items().find(({ id }) => id === target.closest('[data-item]')?.dataset.item);
         if (!name || !item) return;
         // Changed in place: an undo from before this keeps what was typed since
-        if (name === 'checked') item.checked = target.checked;
+        if (name === 'checked' || name === 'sizeOk') item[name] = target.checked;
         else if (name === 'price') item.price = target.value !== '' && target.valueAsNumber >= 0 ? target.valueAsNumber : null;
         else item[name] = target.value;
-        delete item.filled[name]; // It's the seller's own now
+        if (name === 'size') item.sizeOk = true; // They picked it themselves
         if (name === 'category') {
-            if (!sizeOptions(item.category).includes(item.size)) item.size = '';
+            item.size = ''; // The same number can be a different size there
             draw(); // Each category has its own sizes
         }
         edited();
         refresh();
     });
+    // The catalog's pictures are on someone else's site
+    root.addEventListener('error', ({ target }) => { if (target.matches('[data-catalog]')) target.outerHTML = NO_PICTURE; }, true);
     root.addEventListener('toggle', (event) => { if (event.target.matches('.bulk-optional')) optionalOpen = event.target.open; }, true);
 
     return { enter, draw, refresh, sync, settle, bring };

@@ -98,19 +98,28 @@ const edits = (rev, items = [], unsorted = [], ship = "prepaid") => ({ rev, ship
 
   // Only the server says what an item was matched to
   const match = { sku: "DD1391-100", proof: id("aTag"), image: null, facts: {} };
-  result = await bulk.save("cat", edits(0, [item("a", { match, filled: { size: "catalog" }, why: "trust me" })]));
+  result = await bulk.save("cat", edits(0, [item("a", { match, filled: { size: { from: "catalog", value: "10" } }, why: "trust me" })]));
   assert.deepEqual([result.desk.items[0].match, result.desk.items[0].filled, result.desk.items[0].why], [null, {}, ""]);
 
-  const sorted = { ...item("a"), match, filled: { title: "catalog", size: "tag" }, why: "Two codes." };
+  const sorted = { ...item("a"), match, filled: { title: { from: "catalog", value: "Dunk Low" }, size: { from: "tag", value: "10" } }, why: "Two codes." };
   db.put("bulkDesks/dee", { rev: 5, ship: "prepaid", unsorted: [], items: [sorted], updatedAt: 1, free: { month: "2026-12", used: 2 } });
   result = await bulk.save("dee", edits(5, [item("a", { title: "My Dunks", match: null })]));
   assert.deepEqual(result.desk.items[0].match, match, "kept through a save");
   assert.equal(result.desk.items[0].why, "Two codes.");
-  assert.deepEqual(result.desk.items[0].filled, { size: "tag" }, "the seller wrote this title, not the catalogue");
+  assert.deepEqual(result.desk.items[0].filled, sorted.filled, "what was suggested, whatever the seller wrote since");
   assert.deepEqual(stored("dee").free, { month: "2026-12", used: 2 }, "a save can't reset the month's count");
   // Splitting the tag photo into a new item doesn't carry the match over
   result = await bulk.save("dee", edits(6, [item("a", { photoIds: [id("aFront")] }), item("n", { photoIds: [id("aTag")] })]));
   assert.deepEqual(stored("dee").items.map(kindOf), ["review", "review"]);
+  // Removed, then brought back with Undo: we still know what it is
+  result = await bulk.save("dee", edits(7, [item("n", { photoIds: [id("aTag")] })], [id("aFront")]));
+  assert.deepEqual([result.desk.items.length, "removed" in result.desk], [1, false]);
+  result = await bulk.save("dee", edits(8, [item("a"), item("n", { photoIds: [id("aTag2")] })]));
+  assert.deepEqual([result.desk.items[0].match, result.desk.items[0].filled, result.desk.items[0].why], [match, sorted.filled, "Two codes."]);
+  assert.deepEqual([result.desk.items[1].match, stored("dee").removed], [null, []]);
+  for (let i = 0; i < 25; i++) await bulk.save("dee", edits(9 + i, [item(`gone${i}x`)]));
+  assert.equal(stored("dee").removed.length, 20, "only the latest are kept");
+  assert.equal(stored("dee").removed.at(-1).id, id("gone23x"));
 
   // A size that isn't offered for the category is dropped, so none is left over on a bag
   const sizeOf = async (uid, changes) => (await bulk.save(uid, edits(0, [item("a", changes)]))).desk.items[0].size;

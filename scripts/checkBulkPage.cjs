@@ -11,7 +11,7 @@ const { createBulkUpload, registerBulkRoutes } = require('../services/bulkUpload
 const part = process.env.PART;
 if (!part) {
     const { spawn } = require('node:child_process');
-    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'sorting', 'interrupted', 'review', 'totals', 'posting', 'results', 'photos', 'phone'].forEach(name => {
+    ['opening', 'uploads', 'saving', 'grouping', 'mishaps', 'sorting', 'interrupted', 'match', 'review', 'totals', 'posting', 'results', 'photos', 'phone'].forEach(name => {
         spawn(process.execPath, [__filename], { env: { ...process.env, PART: name }, stdio: 'inherit' })
             .on('close', code => { if (code) { console.log(`FAIL ${name}`); process.exitCode = 1; } });
     });
@@ -707,8 +707,11 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             // The button skips the wait
             await fresh(seed());
             one = await sort();
+            const color = () => scan.locator('.btn').evaluate(button => getComputedStyle(button).backgroundColor);
+            assert.equal(await color(), 'rgba(0, 0, 0, 0)', 'Cancel stays quiet');
             one.done({ photoIds: ids });
             await title('We found 1 item');
+            assert.equal(await color(), 'rgb(243, 12, 30)', 'the way on is red');
             await scan.getByRole('button', { name: 'See your items' }).click();
             await page.locator('.bulk-main').waitFor();
             assert.deepEqual(await names(), ['Black tee']);
@@ -890,6 +893,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await phone.waitForTimeout(50);
             assert.equal(await fits(), true);
             await shot(phone, 'phone-sort-found');
+            assert.equal(await phone.locator('.bulk-scan .btn').evaluate(one => one.offsetWidth - one.closest('.bulk-scan-top').offsetWidth), 0, 'the button is full width');
             await phone.locator('.bulk-main').waitFor();
             console.log('PASS on a phone, with animations');
             }
@@ -1031,6 +1035,201 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             }
         }
 
+        if (part === 'match') {
+            const id = name => name.padEnd(20, '0');
+            const CATALOG_PICTURE = 'https://images.stockx.com/panda.jpg';
+            let hasPicture = true;
+            const showPicture = on => on.route(CATALOG_PICTURE, route => hasPicture ? route.fulfill({ contentType: 'image/jpeg', body: PICTURE }) : route.abort());
+            await showPicture(page);
+            const facts = { title: '<b>Nike</b> Dunk Low Panda', brand: 'Nike', category: 'women-sneakers', size: '11.5', description: 'Nike Dunk Low Panda. Style code DD1391-100.' };
+            const seen = { title: 'White sneakers', brand: '', category: 'men-sneakers', size: '10', description: 'A pair of sneakers.' };
+            const filledWith = (from, values) => Object.fromEntries(Object.entries(values).filter(([, value]) => value).map(([field, value]) => [field, { from: field === 'size' ? 'tag' : from, value }]));
+            const match = { sku: 'DD1391-100', proof: null, image: CATALOG_PICTURE, facts };
+            const maybe = { ...item, ...seen, id: id('maybe'), photoIds: [id('m1'), id('m2')], match, filled: filledWith('ai', seen) };
+            const sure = { ...item, ...facts, id: id('sure'), photoIds: [id('s1'), id('s2')], match: { ...match, proof: id('s2') }, filled: filledWith('catalog', facts) };
+            const unknown = { ...item, ...seen, id: id('unknown'), photoIds: [id('u1')], filled: filledWith('ai', seen), why: 'We read style code <i>AB</i>.' };
+            const mine = { ...item, title: '', id: id('mine'), photoIds: [id('h1')] };
+            const start = (...items) => fresh({ rev: 1, ship: 'own', unsorted: [], items, updatedAt: 1 }, '#bulk-review');
+            const box = one => page.locator(`[data-item="${one.id}"]`);
+            const toggle = async one => { await pause(page); await box(one).locator('.bulk-row').click(); await box(one).locator('.bulk-body').waitFor(); };
+            const pill = one => box(one).locator('.bulk-pill').textContent();
+            const note = () => page.locator('.bulk-about').innerText();
+            const press = async name => { await pause(page); await page.getByRole('button', { name, exact: true }).click(); };
+            const values = () => page.locator('.bulk-body').evaluate(body => ['title', 'brand', 'category', 'size', 'description'].map(name => body.querySelector(`[data-field="${name}"]`)?.value ?? null));
+            const sources = () => page.locator('.bulk-body').evaluate(body => ['title', 'brand', 'category', 'size', 'description'].map(name => body.querySelector(`[data-source="${name}"]`).textContent.split(' ').pop()).join(' '));
+            const sizeTick = page.locator('.bulk-check').filter({ hasText: /This (wo)?men's size is right/ }), check = page.locator('.bulk-check').filter({ hasText: 'I checked these' });
+            const set = (name, value) => page.locator(`.bulk-body [data-field="${name}"]`)[/category|size|condition/.test(name) ? 'selectOption' : 'fill'](value);
+
+            // Each kind of item says what we know about it
+            await start(maybe, sure, unknown, mine);
+            assert.deepEqual([await pill(maybe), await pill(sure), await pill(unknown), await pill(mine)], ['Is this it?', 'Found, add details', '⚠ Needs review', '⚠ Needs review']);
+            assert.match(await note(), /^Is this it\?/);
+            assert.equal(await page.locator('.bulk-compare p b').textContent(), facts.title);
+            assert.deepEqual(await page.locator('.bulk-compare img').evaluateAll(all => all.map(one => one.naturalWidth > 0)), [true, true]);
+            assert.deepEqual([await check.count(), await sizeTick.isVisible(), await sources()], [0, true, 'suggestion  suggestion tag suggestion']);
+            await shot(page, 'match-maybe');
+            await toggle(sure);
+            assert.match(await note(), /^Matched by style code DD1391-100/);
+            assert.deepEqual([await check.count(), await sources()], [0, 'catalog catalog catalog tag catalog']);
+            await shot(page, 'match-sure');
+            await toggle(unknown);
+            assert.match(await note(), /^We couldn't match this item\s+We read style code <i>AB<\/i>\./);
+            assert.equal(await check.count(), 1);
+            await shot(page, 'match-unknown');
+            await toggle(mine);
+            assert.match(await note(), /^You made this item yourself/);
+            assert.equal(await sizeTick.isVisible(), false);
+            console.log('PASS each item says what we know about it, and where its details came from');
+
+            // Yes brings the catalog's details, keeps what the seller typed, and Undo puts it all back
+            await start(maybe, mine);
+            await set('description', 'My own words');
+            await press("Yes, that's it");
+            assert.match(await note(), /^You confirmed this product/);
+            assert.equal(await page.evaluate(() => document.activeElement.className), 'bulk-about', 'the keyboard goes to what changed');
+            assert.deepEqual([await values(), await sources()], [[facts.title, 'Nike', 'women-sneakers', '11.5', 'My own words'], 'catalog catalog catalog tag ']);
+            assert.equal(await box(maybe).locator('.bulk-need').textContent(), 'Still needs: confirm size, condition, price');
+            await shot(page, 'match-yes');
+            assert.equal((await sizeTick.textContent()).trim(), "This women's size is right");
+            assert.deepEqual(await sizeTick.evaluate(one => [one.firstElementChild.offsetWidth, one.firstElementChild.offsetHeight]), [20, 20]);
+            await saved();
+            assert.deepEqual([desk().items[0].answer, desk().items[0].title], ['yes', facts.title]);
+            await set('price', '90');
+            await press('Undo');
+            await page.locator('.bulk-maybe').waitFor();
+            assert.deepEqual([await values(), await sources(), await page.inputValue('.bulk-body [data-field="price"]')], [['White sneakers', '', 'men-sneakers', '10', 'My own words'], 'suggestion  suggestion tag ', '90']);
+            await saved();
+            assert.deepEqual([desk().items[0].answer, desk().items[0].size], [null, '10']);
+            await go('#bulk-review'); // After a refresh too
+            await press("Yes, that's it");
+            assert.deepEqual(await values(), [facts.title, 'Nike', 'women-sneakers', '11.5', 'My own words']);
+            await pause(page); await sizeTick.click();
+            await set('condition', 'like new');
+            assert.equal(await pill(maybe), 'Ready to post');
+            await saved();
+            store.set('userProfiles/seller1', { firstName: 'Jordan', lastName: 'Lee', shipping: { phoneNumber: '5555550123' } });
+            const posted = await bulk.postItem('seller1', maybe.id);
+            assert.deepEqual([posted.ok, store.get(`listings/${maybe.id}`)?.styleCode, store.get(`listings/${maybe.id}`)?.size], [true, 'DD1391-100', '11.5'], 'the page and the server agree it is ready');
+            console.log('PASS yes fills in the product, Undo takes it back, and it can be posted');
+
+            // Undo leaves what was typed after the yes
+            await start(maybe);
+            await press("Yes, that's it");
+            await set('title', 'Typed after');
+            await press('Undo');
+            await page.locator('.bulk-maybe').waitFor();
+            assert.deepEqual((await values()).slice(0, 3), ['Typed after', '', 'men-sneakers']);
+
+            // No keeps what the AI saw and asks for a review
+            await start(maybe);
+            await press("No, it isn't");
+            assert.match(await note(), /^You said this isn't <b>Nike<\/b> Dunk Low Panda/);
+            assert.deepEqual([await values(), await pill(maybe), await check.count()], [['White sneakers', '', 'men-sneakers', '10', 'A pair of sneakers.'], '⚠ Needs review', 1]);
+            await press('It is this product'); // They changed their mind
+            assert.match(await note(), /^You confirmed this product/);
+            assert.deepEqual(await values(), Object.values(facts));
+            // A match we were sure of can be wrong too, and so can a yes
+            await start(sure);
+            await press('Not this product?');
+            assert.deepEqual([await values(), await sources()], [['', '', '', null, ''], '    ']);
+            await press('Undo');
+            assert.match(await note(), /^Matched by style code/);
+            assert.deepEqual(await values(), Object.values(facts));
+            // Undo never puts a women's size on a men's shoe
+            await start({ ...sure, sizeOk: true });
+            await press('Not this product?');
+            await set('category', 'men-sneakers');
+            await press('Undo');
+            assert.deepEqual([(await values()).slice(2, 4), await box(sure).locator('.bulk-need').textContent()], [['men-sneakers', ''], 'Still needs: size, condition, price']);
+            await start(maybe);
+            await press("Yes, that's it");
+            await set('size', '8');
+            await press('Undo');
+            await page.locator('.bulk-maybe').waitFor();
+            assert.deepEqual([(await values()).slice(2, 4), /confirm size/.test(await box(maybe).locator('.bulk-need').textContent())], [['men-sneakers', '10'], true]);
+            await start(maybe);
+            await press("Yes, that's it");
+            await press('Not this product?');
+            assert.deepEqual(await values(), Object.values(seen));
+            await saved();
+            assert.equal(desk().items[0].answer, 'no');
+            console.log('PASS no takes the product off, from any match');
+
+            // The size on the tag needs a tick. One the seller picks doesn't.
+            await start(maybe);
+            await press("No, it isn't");
+            const need = () => box(maybe).locator('.bulk-need').textContent();
+            assert.match(await need(), /confirm size/);
+            await set('size', '9');
+            await set('size', '10');
+            assert.doesNotMatch(await need(), /confirm size/, 'they picked it');
+            await start(maybe);
+            await pause(page); await sizeTick.click();
+            assert.doesNotMatch(await need(), /confirm size/);
+            await set('size', '9');
+            assert.deepEqual([await sizeTick.isVisible(), /confirm size/.test(await need())], [false, false]);
+            await set('size', '10');
+            assert.deepEqual([await sizeTick.locator('input').isChecked(), /confirm size/.test(await need())], [true, false]);
+            await set('category', 'women-sneakers');
+            assert.match(await need(), / brand, size,/, "it was a men's 10");
+            console.log('PASS the size read from a tag needs a tick');
+
+            // Removed and brought back, or without the photo its code was on
+            await start(sure, mine);
+            await press('Remove item');
+            await saved();
+            await press('Undo');
+            await saved();
+            await go('#bulk-review');
+            assert.equal(await pill(sure), 'Found, add details', 'the server still knows what it is');
+            await pause(page); await page.click(`[data-pick="${id('s2')}"]`);
+            await press('Take out');
+            assert.match(await note(), /^The style code photo isn't in this item anymore/);
+            assert.equal(await check.count(), 1);
+            // No catalog picture, or one that won't load
+            for (const image of [null, CATALOG_PICTURE]) {
+                hasPicture = false;
+                await start({ ...maybe, match: { ...match, image } });
+                await page.locator('.bulk-no-picture').waitFor();
+            }
+            hasPicture = true;
+            console.log('PASS a match survives Undo, and a missing catalog photo');
+
+            const phone = await newPage({ viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+            await showPicture(phone);
+            for (const [name, one] of [['sure', sure], ['maybe', maybe]]) {
+                store.set('bulkDesks/seller1', { rev: 1, ship: 'own', unsorted: [], items: [one], updatedAt: 1 });
+                await phone.goto('about:blank');
+                await phone.goto(home + '#bulk-review');
+                await pause(phone); await phone.locator('.bulk-row').tap();
+                await phone.locator('.bulk-about').waitFor();
+                assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'wider than the phone');
+                assert.deepEqual(await phone.locator('.bulk-body button:visible').evaluateAll(all => all.filter(one => one.offsetHeight < 44).map(one => one.textContent)), []);
+                await shot(phone, `phone-match-${name}`);
+            }
+            // Labels stay on one line, so boxes side by side line up
+            for (const width of [320, 360]) {
+                await phone.setViewportSize({ width, height: 740 });
+                const tall = await phone.locator('.bulk-body [data-source]').evaluateAll(all => all.filter(one => one.offsetHeight && one.getBoundingClientRect().bottom > one.parentElement.getBoundingClientRect().bottom + 2).map(one => one.parentElement.textContent));
+                assert.deepEqual(tall, [], `${width} wide`);
+                assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width} wide`);
+            }
+            // After a yes, what it says is on the screen
+            await phone.setViewportSize({ width: 375, height: 500 });
+            store.set('bulkDesks/seller1', { rev: 1, ship: 'own', unsorted: [], items: [maybe], updatedAt: 1 });
+            await phone.goto('about:blank');
+            await phone.goto(home + '#bulk-review');
+            await pause(phone); await phone.locator('.bulk-row').tap();
+            await pause(phone); await phone.locator('[data-do="yes"]').evaluate(one => one.scrollIntoView({ block: 'start' }));
+            await phone.locator('[data-do="no"]').scrollIntoViewIfNeeded();
+            await phone.evaluate(() => document.querySelector('[data-do="yes"]').click());
+            await phone.getByText('You confirmed this product').waitFor();
+            const { y, height } = await phone.locator('.bulk-about').boundingBox(), bar = await phone.locator('.bulk-one-top').boundingBox();
+            assert.ok(y >= bar.y + bar.height && y + height <= 500, `the note is at ${y}, the bar ends at ${bar.y + bar.height}`);
+            await pause(phone);
+            console.log('PASS on a phone');
+        }
+
         if (part === 'review') {
             const ids = Array.from({ length: 6 }, (_, i) => `r${i}x`.padEnd(20, '0'));
             const waiting = (n, extra) => ({ ...item, title: '', id: `n${n}x`.padEnd(20, '0'), photoIds: [ids[n]], ...extra });
@@ -1070,9 +1269,9 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             // Other stylesheets shrink inputs and stretch checkboxes
             const shape = on => on.locator('.bulk-body').evaluate(body => [
                 ...[...body.querySelectorAll('.bulk-fields [data-field]')].filter(one => one.offsetWidth !== one.parentElement.offsetWidth || !parseFloat(getComputedStyle(one).borderWidth)).map(one => one.dataset.field),
-                body.querySelector('.bulk-check input').offsetWidth, body.querySelector('.bulk-check').scrollWidth <= body.offsetWidth]);
+                body.querySelector('[data-field="checked"]').offsetWidth, body.querySelector('[data-field="checked"]').parentElement.scrollWidth <= body.offsetWidth]);
             assert.deepEqual(await shape(page), [20, true]);
-            await page.locator('.bulk-check').click();
+            await page.locator('.bulk-check:visible', { hasText: 'I checked' }).click();
             assert.deepEqual([await pill(0), await need(0), await box(0).locator('.bulk-row strong').textContent()], ['Ready to post', 'Everything is filled in', '<b>"Nike" Dunk</b>']);
             await saved();
             const { title, brand, category, size, condition, price, description, color, checked } = desk().items[0];
@@ -1080,7 +1279,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await go('#bulk-review');
             await pause(page); await box(0).locator('.bulk-row').click();
             const shown = await page.locator('[data-field]').evaluateAll(all => all.map(one => one.type === 'checkbox' ? one.checked : one.value));
-            assert.deepEqual(shown, ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', 'like new', '110.5', 'Worn twice', 'black', '', true], 'all there after a refresh');
+            assert.deepEqual(shown, ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', true, 'like new', '110.5', 'Worn twice', 'black', '', true], 'all there after a refresh');
             console.log('PASS fill in an item until it is ready; it is saved, and there after a refresh');
 
             // A size only stays while its category has it
@@ -1259,8 +1458,8 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             assert.equal(await page.locator('[name="bulk-ship"]:checked').inputValue(), 'own');
             // A different title too, or this page's own "prepaid" would be the same save
             await bulk.save('seller1', { ...desk(), ship: 'prepaid', items: desk().items.map(one => ({ ...one, title: `${one.title}!` })) });
-            await page.locator('[name="bulk-ship"][value="prepaid"]').click();
-            await page.locator('[name="bulk-ship"][value="own"]').click();
+            // In one go, or a slow computer saves in between
+            await page.evaluate(() => ['prepaid', 'own'].forEach(value => document.querySelector(`[name="bulk-ship"][value="${value}"]`).click()));
             await message('You changed this in another tab.');
             assert.equal(await page.locator('[name="bulk-ship"]:checked').inputValue(), 'prepaid', "another tab's choice shows");
             console.log('PASS shipping for the batch and for one item is saved');

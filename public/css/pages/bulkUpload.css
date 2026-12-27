@@ -150,8 +150,9 @@
 .bulk-scan-top { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 24px; }
 .bulk-scan h2 { font-size: clamp(1.625rem, 3.6vw, 2.375rem); }
 .bulk .bulk-scan-top p { max-width: 52ch; margin-top: 6px !important; color: #d6cfd2; }
-.bulk .bulk-scan .btn { flex: none; border-color: #8a8286 !important; background: none !important; }
-.bulk .bulk-scan .btn:hover { background: #342d31 !important; }
+.bulk-scan .btn { flex: none; }
+.bulk .bulk-scan .btn-secondary { border-color: #8a8286 !important; background: none !important; }
+.bulk .bulk-scan .btn-secondary:hover { background: #342d31 !important; }
 .bulk-scan .btn:focus-visible { outline-color: #fff; }
 .bulk-scan-field { position: relative; overflow: clip; }
 .bulk-scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; }
@@ -371,9 +372,21 @@
 .bulk-open-item { border-color: var(--bulk-night); }
 .bulk-open-item .bulk-chevron { border-color: #1a1a1a; transform: rotate(-135deg); }
 .bulk-body { padding: 4px 16px 16px; }
-.bulk-note-review { display: flex; gap: 12px; padding: 14px; border-radius: 10px; background: #f0eded; font-size: .94rem; }
-.bulk-note-review svg { flex: none; }
-.bulk-note-review b { display: block; }
+.bulk-about { display: flex; gap: 12px; padding: 14px; border-radius: 10px; background: #f0eded; font-size: .94rem; }
+.bulk-about { scroll-margin-top: 70px; } /* Below the phone's bar */
+.bulk-about:focus { outline: none; }
+.bulk-about svg { flex: none; }
+.bulk-about b { display: block; overflow-wrap: anywhere; }
+.bulk-about .bulk-quiet { display: block; padding: 0; font-size: .94rem; }
+.bulk-maybe { display: block; }
+.bulk-compare { display: grid; grid-template-columns: 150px 150px minmax(0, 1fr); gap: 14px; align-items: end; margin-top: 12px; }
+.bulk-compare figure { margin: 0; }
+.bulk-compare :is(img, .bulk-no-picture) { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 8px; background: #fff; color: var(--bulk-mid); font-size: .875rem; }
+/* All of the product, as catalog pictures are wide */
+.bulk-compare img { object-fit: contain; }
+.bulk-compare figcaption { margin-top: 4px; color: var(--bulk-mid); font-size: .875rem; }
+.bulk .bulk-compare p { margin-bottom: 12px !important; }
+.bulk-compare .btn { margin: 0 8px 8px 0; }
 .bulk-strip { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 16px; }
 .bulk-first::after { content: "Cover"; position: absolute; bottom: 5px; left: 5px; padding: 1px 8px; border-radius: 99px; background: #191619; color: #fff; font: 600 .75rem/1.5 var(--ui-font); }
 .bulk-sorting .bulk-first { opacity: 1; box-shadow: 0 0 0 3px red; }
@@ -394,6 +407,8 @@
 .bulk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 16px; }
 .bulk-wide { grid-column: 1 / -1; }
 .bulk .bulk-fields label { display: block; margin-bottom: 6px !important; color: var(--bulk-mid); font-size: .875rem; }
+/* Where a detail came from */
+.bulk-fields label i { float: right; font-size: .81rem; font-style: normal; }
 /* .bulk in front of these outranks forms.css, which caps every input's width */
 .bulk .bulk-fields :is(input, select, textarea) { display: block; width: 100%; max-width: none; min-height: 46px; padding: 9px 12px; border: 1px solid #918b8b; border-radius: 8px; background-color: #f6f4f4; color: #1a1a1a; font: 1rem/1.5 var(--ui-font); }
 .bulk .bulk-fields textarea { min-height: 104px; resize: vertical; }
@@ -411,6 +426,8 @@
 .bulk .bulk-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 12px !important; font-size: .94rem; cursor: pointer; }
 .bulk .bulk-check input { display: grid; flex: none; place-items: center; width: 20px; max-width: none; height: 20px; padding: 0; border: 1px solid #8f8f8f; border-radius: 5px; background: #fff; appearance: none; cursor: pointer; transition: background-color .16s, border-color .16s; }
 .bulk .bulk-check input:checked { border-color: red; background: red; }
+.bulk .bulk-fields .bulk-check { display: flex; margin: 4px 0 0 !important; color: #1a1a1a; }
+.bulk .bulk-fields .bulk-check input { display: grid; width: 20px; min-height: 0; }
 .bulk-check input::after { content: ""; width: 6px; height: 11px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg) scale(0); transition: transform .2s; }
 .bulk-check input:checked::after { transform: translateY(-1px) rotate(45deg) scale(1); }
 @media (forced-colors: active) { .bulk .bulk-check input { appearance: auto; } }
@@ -511,6 +528,9 @@ a.bulk-quiet { display: flex; align-items: center; }
     .bulk-one .bulk-row { grid-template-columns: 56px minmax(0, 1fr) 14px; row-gap: 8px; }
     .bulk-one .bulk-pill { grid-area: 2 / 1; grid-column-end: span 2; justify-self: start; }
     .bulk .bulk-fields select { padding-inline: 8px; }
+    .bulk-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bulk-compare > div { grid-column: 1 / -1; }
+    .bulk .bulk-compare .btn { width: 100%; margin: 0 0 8px; }
     .bulk-one .bulk-item { margin-top: 0; scroll-margin-top: 58px; }
     .bulk-one-top { position: sticky; top: 0; z-index: 4; align-items: center; justify-content: space-between; margin: 0 -1rem 6px; padding: 4px 1rem; background: #f0eded; }
     .bulk-one-top .bulk-back { width: auto; margin: 0; }
@@ -525,7 +545,8 @@ a.bulk-quiet { display: flex; align-items: center; }
     .bulk-others { flex-wrap: nowrap; overflow-x: auto; }
     .bulk-others > * { flex: none; }
     .bulk-strip { grid-template-columns: repeat(5, 1fr); gap: 6px; }
-    .bulk-scan-top { flex-direction: column; margin-bottom: 18px; }
+    .bulk-scan-top { flex-direction: column; align-items: stretch; margin-bottom: 18px; }
+    .bulk .bulk-scan .btn { width: 100%; }
     .bulk-scan-grid { grid-template-columns: repeat(5, 1fr); gap: 7px; }
     .bulk-bar {
         position: sticky;
@@ -551,3 +572,6 @@ a.bulk-quiet { display: flex; align-items: center; }
     .bulk .bulk-scan-photo::after { animation: none; }
     .bulk-tile[data-state=sending]::after { animation-duration: 3s; }
 }
+
+/* "Category" and "AI suggestion" don't fit side by side in half of the smallest phones */
+@media (max-width: 350px) { .bulk-fields { grid-template-columns: minmax(0, 1fr); } }

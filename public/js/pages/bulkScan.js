@@ -24,6 +24,9 @@ export function createScanScreen(root, { urlOf }) {
         title.textContent = heading;
         text.textContent = words;
         button.textContent = action;
+        const isNext = action !== 'Cancel'; // The way on is red, the way out isn't
+        button.classList.toggle('btn-primary', isNext);
+        button.classList.toggle('btn-secondary', !isNext);
     }
 
     function pictures(ids) {

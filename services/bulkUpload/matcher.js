@@ -78,7 +78,7 @@ async function matchGroups(groups, catalog) {
 
     return {
       photoIds: group.photoIds, ...fields, condition: "", price: null, ship: "", answer: null, sizeOk: false, checked: false,
-      match, filled: Object.fromEntries(Object.entries(from).filter(([field]) => fields[field])), why,
+      match, filled: Object.fromEntries(Object.entries(from).filter(([field]) => fields[field]).map(([field, source]) => [field, { from: source, value: fields[field] }])), why,
     };
   }));
 }

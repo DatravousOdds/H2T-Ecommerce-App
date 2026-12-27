@@ -37,6 +37,8 @@ function toJpeg(body) {
 // ShipStation allows about 10 quotes a minute for the whole site, and a batch often shares one box
 const QUOTE_TTL_MS = 10 * 60 * 1000;
 
+const REMOVED_KEPT = 20; // a full desk
+
 const FREE_BATCHES = 3; // a month, counted only when sorting works
 const STARTS_A_DAY = 10; // cancelled and failed sorts cost us too
 const ITEMS_LEFT_OVER = 10; // a batch adds up to 10 more, and a desk holds 20
@@ -49,8 +51,9 @@ const SORT_STUCK_MS = 3 * 60 * 1000;
 const SORTS_AT_ONCE = 4;
 const SORTS_PER_SELLER = 2;
 
+// removed: what we knew about items the seller took off, in case they press Undo.
 // free: sorts that worked, by month. starts: every sort started, by day.
-const EMPTY = { rev: 0, ship: "prepaid", unsorted: [], items: [], sort: null, sortFailed: false, free: { month: "", used: 0 }, starts: { day: "", count: 0 } };
+const EMPTY = { rev: 0, ship: "prepaid", unsorted: [], items: [], removed: [], sort: null, sortFailed: false, free: { month: "", used: 0 }, starts: { day: "", count: 0 } };
 const readDesk = (saved) => ({ ...EMPTY, ...saved.data() });
 // "2026-12-27" in Pacific time, like the 2027 seller promo
 const pacificDay = (time) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" }).format(time);
@@ -107,11 +110,11 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
 
     return db.runTransaction(async (tx) => {
       const desk = readDesk(await tx.get(deskRef(uid)));
-      const known = new Map(desk.items.map((item) => [item.id, item]));
+      const known = new Map([...desk.removed, ...desk.items].map((item) => [item.id, item]));
       const next = {
         ship: cleaned.ship,
         unsorted: cleaned.unsorted,
-        items: cleaned.items.map((item) => ({ ...item, ...facts(item, known.get(item.id)) })),
+        items: cleaned.items.map((item) => ({ ...item, ...facts(known.get(item.id)) })),
       };
       // A save sent again because its answer got lost. The page must resend exactly the same
       // edits until they are answered, and only then send newer ones, or it reads as another tab.
@@ -120,7 +123,9 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       if (cleaned.rev !== desk.rev) {
         return { ok: false, status: 409, code: "stale", message: "You changed this in another tab.", desk: view(uid, desk) };
       }
-      const updated = { ...desk, ...next, sort: null, sortFailed: false, rev: desk.rev + 1, updatedAt: now() };
+      next.items.forEach(({ id }) => known.delete(id));
+      const removed = [...known.values()].map(({ id, ...item }) => ({ id, ...facts(item) })).slice(-REMOVED_KEPT);
+      const updated = { ...desk, ...next, removed, sort: null, sortFailed: false, rev: desk.rev + 1, updatedAt: now() };
       tx.set(deskRef(uid), updated);
       return { ok: true, desk: view(uid, updated) };
     });
@@ -398,12 +403,7 @@ function listingFields({ title, price, description, brand, condition, size, colo
 }
 
 // What only the server may say about an item. An item it has never seen starts with nothing.
-function facts(item, before) {
-  if (!before) return { match: null, filled: {}, why: "" };
-  // "Filled in by the AI" stops being true once the seller changes the value
-  const filled = Object.fromEntries(Object.entries(before.filled).filter(([field]) => item[field] === before[field]));
-  return { match: before.match, filled, why: before.why };
-}
+const facts = ({ match, filled, why } = { match: null, filled: {}, why: "" }) => ({ match, filled, why });
 
 // Keeps only what a seller may change. Half-filled items are normal here: needs()
 // in core/bulkItem.js decides what is ready to post.

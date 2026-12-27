@@ -143,7 +143,10 @@ const DAY = 24 * 60 * 60 * 1000;
   assert.deepEqual(sure, {
     photoIds: ["front", "tag"], ...facts, color: "white", condition: "", price: null, ship: "", answer: null, sizeOk: false, checked: false,
     match: { sku: "DD1391-100", proof: "tag", image: panda.image, facts },
-    filled: { title: "catalog", brand: "catalog", category: "ai", color: "ai", size: "tag", description: "catalog" }, why: "",
+    filled: {
+      title: { from: "catalog", value: facts.title }, brand: { from: "catalog", value: "Nike" }, category: { from: "ai", value: "men-sneakers" },
+      color: { from: "ai", value: "white" }, size: { from: "tag", value: "10" }, description: { from: "catalog", value: facts.description },
+    }, why: "",
   });
   assert.equal(kindOf(sure), "found");
   assert.deepEqual(needs(sure), ["confirm size", "condition", "price"], "price, condition and size are always the seller's to say");
@@ -152,7 +155,7 @@ const DAY = 24 * 60 * 60 * 1000;
   // The catalogue knows whose shoe it is, so the size is read again for them
   answers.code = { ...product, gender: "women" };
   const womens = await one();
-  assert.deepEqual([womens.category, womens.size, womens.filled.category, womens.filled.size], ["women-sneakers", "11.5", "catalog", "tag"]);
+  assert.deepEqual([womens.category, womens.size, womens.filled.category.from, womens.filled.size.from], ["women-sneakers", "11.5", "catalog", "tag"]);
   const noWomensSize = await one({ tagSizes: [{ mensSize: "10", womensSize: "", size: "" }] });
   assert.deepEqual([noWomensSize.size, "size" in noWomensSize.filled], ["", false], "a men's 10 isn't a women's 10");
   for (const [gender, category] of [["child", "men-sneakers"], ["unisex", "men-sneakers"], [undefined, "men-sneakers"], ["men", "women-bags"], ["women", "other"], ["women", ""]]) {
@@ -163,16 +166,16 @@ const DAY = 24 * 60 * 60 * 1000;
   }
   answers.code = { ...product, brand: "", name: "N".repeat(120) };
   const gaps = await one({ color: "multi" });
-  assert.deepEqual([gaps.brand, gaps.filled.brand, gaps.title.length], ["Nike", "ai", 80], "a gap in the catalogue keeps the AI's answer");
+  assert.deepEqual([gaps.brand, gaps.filled.brand.from, gaps.title.length], ["Nike", "ai", 80], "a gap in the catalogue keeps the AI's answer");
   assert.ok(!gaps.description.includes("multi"));
   answers.code = { ...product, name: "" };
   const untitled = await one();
-  assert.deepEqual([untitled.title, untitled.description, untitled.filled.description], ["White and black sneakers", "A pair of sneakers.", "ai"]);
+  assert.deepEqual([untitled.title, untitled.description, untitled.filled.description.from], ["White and black sneakers", "A pair of sneakers.", "ai"]);
 
   // Recognised by sight: a question, with the AI's words until the answer
   const maybe = await one({ styleCode: "", proof: null });
   assert.equal(kindOf(maybe), "maybe");
-  assert.deepEqual([maybe.title, maybe.filled.title, maybe.match.proof, maybe.match.facts.title], ["White and black sneakers", "ai", null, panda.title]);
+  assert.deepEqual([maybe.title, maybe.filled.title.from, maybe.match.proof, maybe.match.facts.title], ["White and black sneakers", "ai", null, panda.title]);
   assert.deepEqual(calls, ["Nike Dunk Low Panda"]);
   answers.name = { ...product, gender: "women" };
   const hers = await one({ styleCode: "", proof: null });
