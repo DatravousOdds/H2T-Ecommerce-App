@@ -6,6 +6,7 @@
   "scripts": {
     "start": "nodemon server.js",
     "test:firestore": "firebase emulators:exec --only firestore --project demo-hexxo \"node --test scripts/testFirestoreRules.js\"",
+    "test:merchant": "firebase emulators:exec --only firestore --project demo-hexxo \"node --test scripts/testMerchantFeed.js\"",
     "test:checkout": "firebase emulators:exec --only firestore --project demo-hexxo \"node --test scripts/testCheckoutDeductions.js\""
   },
   "author": "",
