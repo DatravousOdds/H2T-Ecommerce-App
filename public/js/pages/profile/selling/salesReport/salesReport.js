@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(`analytics-${id}`);
 const money = (value) => value.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 let paidOrders = [];
-let charts = [];
+const charts = {};
 
 // What the page shows. customRange is only used when rangeKey is "custom".
 let rangeKey = "month";
@@ -64,58 +64,123 @@ function render() {
 }
 
 function renderCharts(orders, start, end) {
-  charts.forEach((chart) => chart.destroy());
-  charts = [];
+  // orders.js calls this while loading the Orders tab, so a blocked Chart.js
+  // must not throw here: that would take Mark Shipped down with it.
+  const canDraw = orders.length > 0 && Boolean(window.Chart);
+  let message = ["No sales yet", "This fills in after your first paid order."];
+  if (orders.length) message = ["Chart couldn't load", "Your totals above are still right. Try reloading the page."];
+  else if (paidOrders.length) message = ["No sales in these dates", "Try picking more days."];
 
   const { points, unit } = chartPoints(start, end);
   document.querySelectorAll("#analytics .sales-chart").forEach((section) => {
     section.querySelector(".chart-tooltip").textContent = unit;
-    section.querySelector(".chart-container").hidden = !orders.length;
+    section.querySelector(".chart-container").hidden = !canDraw;
     const empty = section.querySelector(".chart-empty");
-    empty.hidden = orders.length > 0;
-    empty.querySelector("strong").textContent = paidOrders.length ? "No sales in these dates" : "No sales yet";
-    empty.querySelector("span").textContent = paidOrders.length ? "Try picking more days." : "This fills in after your first paid order.";
+    empty.hidden = canDraw;
+    empty.querySelector("strong").textContent = message[0];
+    empty.querySelector("span").textContent = message[1];
   });
-  if (!orders.length) return;
+  if (!canDraw) return;
 
   const groups = groupByPoint(orders, points);
   const labels = points.map((point) => point.label);
-  charts = [
-    salesChart("revenueChart", "line", labels, groups.map((group) => group.reduce((sum, order) => sum + salePrice(order), 0)), {
-      borderColor: "#dc2626",
-      backgroundColor: "rgba(220, 38, 38, 0.1)",
-      borderWidth: 2,
-      fill: true,
-      pointRadius: 3,
-      pointBackgroundColor: "#dc2626",
-    }, money, (value) => `$${value.toLocaleString()}`),
-    salesChart("orderTimelineBarChart", "bar", labels, groups.map((group) => group.length), {
-      backgroundColor: "#070707",
-      borderRadius: 4,
-      maxBarThickness: 44,
-    }, (value) => `${value} ${value === 1 ? "order" : "orders"}`, (value) => value),
-  ];
+  charts.revenue ??= salesChart("revenueChart", "line", REVENUE_STYLE, money, (value) => `$${value.toLocaleString()}`);
+  charts.orders ??= salesChart("orderTimelineBarChart", "bar", ORDERS_STYLE, (value) => `${value} ${value === 1 ? "order" : "orders"}`, (value) => value);
+  showData(charts.revenue, labels, groups.map((group) => group.reduce((sum, order) => sum + salePrice(order), 0)));
+  showData(charts.orders, labels, groups.map((group) => group.length));
 }
 
+// Reusing the chart, rather than building a new one, is what lets the old
+// line and bars glide to the new numbers.
+function showData(chart, labels, data) {
+  chart.data.labels = labels;
+  chart.data.datasets[0].data = data;
+  chart.resize(); // its box may have just come back from hidden
+  chart.update();
+}
+
+// Top-to-bottom fade. Chart.js asks for colors once before it has measured
+// the chart, so that first time gets the plain top color.
+const fade = (top, bottom) => ({ chart: { ctx, chartArea } }) => {
+  if (!chartArea) return top;
+  const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+  gradient.addColorStop(0, top);
+  gradient.addColorStop(1, bottom);
+  return gradient;
+};
+
+const REVENUE_STYLE = {
+  borderColor: "#f30c1e",
+  backgroundColor: fade("rgba(243, 12, 30, 0.38)", "rgba(243, 12, 30, 0)"),
+  borderWidth: 3,
+  borderCapStyle: "round",
+  borderJoinStyle: "round",
+  fill: true,
+  cubicInterpolationMode: "monotone", // curves that never dip below $0
+  pointRadius: 0,
+  pointHoverRadius: 6,
+  pointHoverBackgroundColor: "#f30c1e",
+  pointHoverBorderColor: "#fff",
+  pointHoverBorderWidth: 3,
+};
+
+const ORDERS_STYLE = {
+  backgroundColor: fade("#070707", "#5b5b63"),
+  hoverBackgroundColor: fade("#f30c1e", "#ff8a80"),
+  borderRadius: 6,
+  maxBarThickness: 36,
+};
+
 // Chart is the global from the Chart.js script tag in profile.html.
-function salesChart(canvasId, type, labels, data, style, tooltipText, axisText) {
+function salesChart(canvasId, type, style, tooltipText, axisText) {
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   return new Chart(document.getElementById(canvasId), {
     type,
-    data: { labels, datasets: [{ data, ...style }] },
+    data: { labels: [], datasets: [{ data: [], ...style }] },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: calm ? false : { duration: 700, easing: "easeOutQuart" },
+      interaction: { mode: "index", intersect: false },
       plugins: {
         legend: { display: false },
-        tooltip: { displayColors: false, callbacks: { label: (context) => tooltipText(context.raw) } },
+        tooltip: {
+          displayColors: false,
+          backgroundColor: "#070707",
+          padding: 12,
+          cornerRadius: 8,
+          bodyFont: { size: 14, weight: "bold" },
+          callbacks: { label: (context) => tooltipText(context.raw) },
+        },
       },
       scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14 } },
-        y: { beginAtZero: true, ticks: { precision: 0, maxTicksLimit: 6, callback: axisText } },
+        x: { grid: { display: false }, border: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 14 } },
+        y: {
+          beginAtZero: true,
+          grace: type === "line" ? "10%" : 0,
+          grid: { color: "#f0f0f2" },
+          border: { display: false },
+          ticks: { precision: 0, maxTicksLimit: 6, callback: axisText },
+        },
       },
     },
   });
 }
+
+// The charts are drawn while another tab is showing, so play them in when
+// Analytics opens. selling.js has already shown the tab by this point.
+document.querySelector('.nav-button[data-tab="analytics"]')?.addEventListener("click", () => {
+  Object.values(charts).forEach((chart) => {
+    if (!chart.canvas.offsetParent) return; // hidden: no sales in these dates
+    chart.resize();
+    chart.reset();
+    chart.update();
+  });
+});
+
+// Buyers can type their own email, and a spreadsheet runs any cell that starts
+// like a formula, so those get a leading apostrophe.
+const csvCell = (value) => `"${String(value).replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
 
 function exportToCsv(orders) {
   const headers = ["Order ID", "Date", "Buyer Email", "Item", "Brand", "Sale Price", "Status"];
@@ -130,7 +195,7 @@ function exportToCsv(orders) {
   ]);
 
   const csvContent = [headers, ...rows]
-    .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+    .map((row) => row.map(csvCell).join(","))
     .join("\n");
 
   const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -210,6 +275,8 @@ function showPickedDates() {
 function changeMonth(move) {
   shownMonth = monthOf(shownMonth, move);
   renderCalendar();
+  // A button that turns itself off drops keyboard focus.
+  if (move > 0 && $("next").disabled) $("prev").focus();
 }
 
 $("dates-btn").addEventListener("click", () => ($("calendar").hidden ? openCalendar() : closeCalendar()));

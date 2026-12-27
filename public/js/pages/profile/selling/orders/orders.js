@@ -235,8 +235,8 @@ function wireControls() {
 // duplicate listeners each time.
 async function refreshOrders(userId) {
   currentOrders = await fetchSellerOrders(userId);
-  renderAnalytics(currentOrders);
   rerenderCurrentOrders();
+  renderAnalytics(currentOrders);
 }
 
 function rerenderCurrentOrders() {
@@ -269,8 +269,11 @@ async function fetchFreshOrder(cached) {
     const index = currentOrders.findIndex((o) => o.docId === fresh.docId);
     if (index !== -1) currentOrders[index] = fresh;
 
-    // Keep the table row's status badge in sync with what the menu shows.
-    if (fresh.fulfillmentStatus !== cached.fulfillmentStatus) rerenderCurrentOrders();
+    // Keep the table row's status badge and Analytics in sync with what the menu shows.
+    if (fresh.fulfillmentStatus !== cached.fulfillmentStatus) {
+      rerenderCurrentOrders();
+      renderAnalytics(currentOrders);
+    }
 
     return fresh;
   } catch (error) {

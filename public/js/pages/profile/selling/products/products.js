@@ -436,7 +436,6 @@ function renderProductTables(listings) {
 
 function refreshProductTables() {
   renderProductTables(getFilteredListings());
-  renderListingCategories(allListings);
 }
 
 // Pausing takes a listing out of "active" by writing status: "draft" --
@@ -453,6 +452,7 @@ async function pauseListing(listingId) {
   if (listing) listing.status = "draft";
 
   refreshProductTables();
+  renderListingCategories(allListings);
 }
 
 async function deleteListing(listingId) {
@@ -460,6 +460,7 @@ async function deleteListing(listingId) {
 
   allListings = allListings.filter((l) => l.id !== listingId);
   refreshProductTables();
+  renderListingCategories(allListings);
 }
 
 // #trashModal already existed in profile.html as static markup (hardcoded
@@ -566,6 +567,7 @@ function initSearchAndFilterListeners() {
 async function loadProductsTab(userId) {
   if (!userId) {
     console.error("loadProductsTab: no userId provided");
+    showListingCategoriesUnavailable();
     return;
   }
 
@@ -579,6 +581,7 @@ async function loadProductsTab(userId) {
 
     allListings = listings;
     refreshProductTables();
+    renderListingCategories(allListings);
     updateStatCard("total-sales", `$${totalSales.toFixed(2)}`);
   } catch (error) {
     console.error("Error loading products tab:", error);
@@ -589,4 +592,4 @@ async function loadProductsTab(userId) {
 initProductRowListeners();
 initDeleteModalListeners();
 initSearchAndFilterListeners();
-await loadProductsTab(currentUser.userId);
+await loadProductsTab(currentUser?.userId);
