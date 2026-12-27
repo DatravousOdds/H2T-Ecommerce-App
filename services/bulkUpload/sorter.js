@@ -139,16 +139,18 @@ const shrink = (photo) => sharp(photo).rotate().resize(1280, 1280, { fit: "insid
 
 /**
  * @param {{askGemini:Function}} deps
- * @returns {(photos:Array<{id:string, load:()=>Promise<Buffer>}>) => Promise<Object>}
+ * @returns {(photos:Array<{id:string, load:()=>Promise<Buffer>}>, beforeAsking?:()=>Promise<void>) => Promise<Object>}
+ *   beforeAsking runs once the photos are ready, and throws to stop before Google is paid.
  *   What readReply gives, plus usage. Throws when a photo won't load or the AI gave nothing usable.
  */
 function createSorter({ askGemini }) {
-  return async function sortPhotos(photos) {
+  return async function sortPhotos(photos, beforeAsking = async () => {}) {
     const shape = await import("../../public/js/core/listingShape.js");
     const jpegs = [];
     for (let i = 0; i < photos.length; i += LOAD_AT_ONCE) {
       jpegs.push(...await Promise.all(photos.slice(i, i + LOAD_AT_ONCE).map(async ({ load }) => shrink(await load()))));
     }
+    await beforeAsking();
     const { reply, usage } = await askGemini({
       instructions: INSTRUCTIONS,
       schema: replySchema(shape.CATEGORIES, shape.colors.map(({ value }) => value)),

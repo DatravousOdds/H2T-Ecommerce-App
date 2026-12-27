@@ -602,8 +602,19 @@ require("./services/usernames").registerUsernameRoutes(app, db, verifyAuth);
 // Off on the live site until bulk upload is finished
 if (process.env.BULK_UPLOAD === "on") {
   const { createBulkUpload, registerBulkRoutes } = require("./services/bulkUpload");
-  // Named, because the default bucket isn't the one listing photos live in
-  registerBulkRoutes(app, createBulkUpload({ db, bucket: admin.storage().bucket("ecom-website-94d87"), quoteRates }), verifyAuth);
+  const { createSorter } = require("./services/bulkUpload/sorter");
+  const { createCatalog, createSpend } = require("./services/verifiedCheck/catalog");
+  const { createGemini } = require("./services/gemini");
+  const { project_id: projectId, client_email, private_key } = JSON.parse(process.env.FIREBASE_CONFIG);
+  registerBulkRoutes(app, createBulkUpload({
+    db,
+    // Named, because the default bucket isn't the one listing photos live in
+    bucket: admin.storage().bucket("ecom-website-94d87"),
+    quoteRates,
+    sortPhotos: createSorter({ askGemini: createGemini({ projectId, credentials: { client_email, private_key } }) }),
+    // Bulk upload stops at 800 of the site's 1,000 lookups a month, and name searches earlier, because codes are worth more
+    catalog: createCatalog({ db, apiKey: process.env.KICKDB_KEY, spend: createSpend({ db, limits: { code: 800, name: 600 } }) }),
+  }), verifyAuth);
 }
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here

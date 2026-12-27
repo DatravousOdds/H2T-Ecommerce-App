@@ -4,9 +4,11 @@
 // their unsorted photos and unposted items. Browsers can't read or write it, and
 // nothing on it is in `listings`, so an unreviewed item can't be switched on.
 
+const { randomUUID } = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
 const express = require("express");
 const sharp = require("sharp");
+const { matchGroups } = require("./matcher");
 
 // Sellers choose what a file holds, whatever type it claims to be. A tiny SVG can
 // keep the server busy for half a minute, so only photos are opened.
@@ -35,31 +37,62 @@ function toJpeg(body) {
 // ShipStation allows about 10 quotes a minute for the whole site, and a batch often shares one box
 const QUOTE_TTL_MS = 10 * 60 * 1000;
 
-const EMPTY = { rev: 0, ship: "prepaid", unsorted: [], items: [] };
+const FREE_BATCHES = 3; // a month, counted only when sorting works
+const STARTS_A_DAY = 10; // cancelled and failed sorts cost us too
+const ITEMS_LEFT_OVER = 10; // a batch adds up to 10 more, and a desk holds 20
+// Google gets two tries of 60 s and the catalogue 15 s, so photos that take longer than
+// this to load would make the answer too late to use
+const LOAD_MS = 40 * 1000;
+const SORT_STUCK_MS = 3 * 60 * 1000;
+// Each one holds up to 40 photos in memory, and running out takes the whole site down.
+// A cancelled one counts until Google answers, so a seller gets two: that one and a new one.
+const SORTS_AT_ONCE = 4;
+const SORTS_PER_SELLER = 2;
+
+// free: sorts that worked, by month. starts: every sort started, by day.
+const EMPTY = { rev: 0, ship: "prepaid", unsorted: [], items: [], sort: null, sortFailed: false, free: { month: "", used: 0 }, starts: { day: "", count: 0 } };
+const readDesk = (saved) => ({ ...EMPTY, ...saved.data() });
+// "2026-12-27" in Pacific time, like the 2027 seller promo
+const pacificDay = (time) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", dateStyle: "short" }).format(time);
 // Firestore's own kind of id. It also ends up in file paths, so nothing else gets through.
 const isId = (value) => typeof value === "string" && /^[A-Za-z0-9]{20}$/.test(value);
 
 /**
- * @param {{db:Object, bucket:Object, quoteRates:(details:Object, options:Object)=>Promise<Object[]>, now?:()=>number}} deps
- *   bucket is the one listing photos live in; quoteRates is the one in services/shipstation.js
+ * @param {{db:Object, bucket:Object, quoteRates:(details:Object, options:Object)=>Promise<Object[]>, sortPhotos:Function, catalog:Object, now?:()=>number}} deps
+ *   bucket is the one listing photos live in; quoteRates is the one in services/shipstation.js;
+ *   sortPhotos is from sorter.js and catalog from verifiedCheck/catalog.js
  */
-function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
+function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = Date.now }) {
   const deskRef = (uid) => db.collection("bulkDesks").doc(uid);
 
   // The photo's id is also its link's key: 20 random characters, so a link can't be guessed
   const photoPath = (uid, id) => `bulkUploads/${uid}/${id}.jpg`;
   const linkTo = (path, id) => `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${id}`;
   const photoView = (uid, id) => ({ id, url: linkTo(photoPath(uid, id), id) });
-  const view = (uid, { rev, ship, unsorted, items }) => ({
-    rev,
-    ship,
-    unsorted: unsorted.map((id) => photoView(uid, id)),
-    items: items.map((item) => ({ ...item, photos: item.photoIds.map((id) => photoView(uid, id)) })),
+  const isStuck = (sort) => now() - sort.startedAt >= SORT_STUCK_MS;
+  const isSorting = ({ sort }) => !!sort && !isStuck(sort);
+  function freeBatches({ free }) {
+    const [year, month] = pacificDay(now()).split("-");
+    return {
+      month: `${year}-${month}`,
+      used: free.month === `${year}-${month}` ? free.used : 0,
+      // Date.UTC counts months from 0, so this is the first of the next one
+      moreOn: new Date(Date.UTC(year, month, 1)).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }),
+    };
+  }
+  const view = (uid, desk) => ({
+    rev: desk.rev,
+    ship: desk.ship,
+    unsorted: desk.unsorted.map((id) => photoView(uid, id)),
+    items: desk.items.map((item) => ({ ...item, photos: item.photoIds.map((id) => photoView(uid, id)) })),
+    sorting: isSorting(desk),
+    sortFailed: desk.sortFailed || (!!desk.sort && isStuck(desk.sort)),
+    freeLeft: FREE_BATCHES - freeBatches(desk).used,
+    moreOn: freeBatches(desk).moreOn,
   });
 
   async function open(uid) {
-    const saved = await deskRef(uid).get();
-    return view(uid, saved.exists ? saved.data() : EMPTY);
+    return view(uid, readDesk(await deskRef(uid).get()));
   }
 
   /**
@@ -73,8 +106,7 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
     if (problem) return { ok: false, status: 400, code: "invalid", message: problem };
 
     return db.runTransaction(async (tx) => {
-      const saved = await tx.get(deskRef(uid));
-      const desk = saved.exists ? saved.data() : EMPTY;
+      const desk = readDesk(await tx.get(deskRef(uid)));
       const known = new Map(desk.items.map((item) => [item.id, item]));
       const next = {
         ship: cleaned.ship,
@@ -84,10 +116,91 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
       // A save sent again because its answer got lost. The page must resend exactly the same
       // edits until they are answered, and only then send newer ones, or it reads as another tab.
       if (isDeepStrictEqual(next, { ship: desk.ship, unsorted: desk.unsorted, items: desk.items })) return { ok: true, desk: view(uid, desk) };
+      if (isSorting(desk)) return { ok: false, status: 409, code: "sorting", message: "We're still sorting your photos.", desk: view(uid, desk) };
       if (cleaned.rev !== desk.rev) {
         return { ok: false, status: 409, code: "stale", message: "You changed this in another tab.", desk: view(uid, desk) };
       }
-      const updated = { ...desk, ...next, rev: desk.rev + 1, updatedAt: now() };
+      const updated = { ...desk, ...next, sort: null, sortFailed: false, rev: desk.rev + 1, updatedAt: now() };
+      tx.set(deskRef(uid), updated);
+      return { ok: true, desk: view(uid, updated) };
+    });
+  }
+
+  /**
+   * Starts sorting the unsorted photos and answers at once. The work carries on in this
+   * process, and the page asks open() until `sorting` is false. A second start while one
+   * runs (a double click, another tab) joins it.
+   * @returns {Promise<{ok:true, desk:Object} | {ok:false, status:number, code:string, message:string, desk:Object}>}
+   */
+  const running = new Map(); // run -> uid, in this process
+  async function startSort(uid) {
+    const run = randomUUID();
+    const { photoIds, ...answer } = await db.runTransaction(async (tx) => {
+      const desk = readDesk(await tx.get(deskRef(uid)));
+      // Firestore runs this again when the answer to its own save got lost
+      if (desk.sort?.run === run) return { ok: true, desk: view(uid, desk), photoIds: desk.unsorted };
+      if (isSorting(desk)) return { ok: true, desk: view(uid, desk) };
+      const refuse = (code, message) => ({ ok: false, status: 409, code, message, desk: view(uid, desk) });
+      if (!desk.unsorted.length) return refuse("nothing_to_sort", "Add some photos first.");
+      if (desk.items.length > ITEMS_LEFT_OVER) return refuse("too_many_items", `You have ${desk.items.length} items waiting. Post or delete some until there are ${ITEMS_LEFT_OVER} or fewer, then sort again.`);
+      const { used, moreOn } = freeBatches(desk);
+      if (used >= FREE_BATCHES) return refuse("no_free_batches", `You've used your ${FREE_BATCHES} free batches this month. You get ${FREE_BATCHES} more on ${moreOn}.`);
+      const day = pacificDay(now());
+      const count = desk.starts.day === day ? desk.starts.count : 0;
+      if (count >= STARTS_A_DAY) return refuse("too_many_starts", "You've tried sorting too many times today. Group your photos yourself, or try again tomorrow.");
+      const theirs = [...running.values()].filter((seller) => seller === uid).length;
+      if (running.size >= SORTS_AT_ONCE || theirs >= SORTS_PER_SELLER) return refuse("busy", "Sorting is busy right now. Try again in a minute.");
+      const updated = { ...desk, sort: { run, startedAt: now() }, sortFailed: false, starts: { day, count: count + 1 }, rev: desk.rev + 1, updatedAt: now() };
+      tx.set(deskRef(uid), updated);
+      return { ok: true, desk: view(uid, updated), photoIds: desk.unsorted };
+    });
+    // Nobody waits for this, and an error nobody catches stops the whole server
+    if (photoIds) {
+      running.set(run, uid);
+      runSort(uid, run, photoIds).catch((error) => console.error("Bulk upload couldn't save a sort:", error)).finally(() => running.delete(run));
+    }
+    return answer;
+  }
+
+  async function runSort(uid, run, photoIds) {
+    const started = Date.now();
+    // Asked before each step that costs money
+    const checkWanted = async (withinMs) => {
+      const { sort } = readDesk(await deskRef(uid).get());
+      if (sort?.run !== run) throw new Error("it was cancelled");
+      if (now() - sort.startedAt >= withinMs) throw new Error("it took too long");
+    };
+    let sorted = null;
+    try {
+      const { groups, unsorted, usage } = await sortPhotos(photoIds.map((id) => ({ id, load: async () => (await bucket.file(photoPath(uid, id)).download())[0] })), () => checkWanted(LOAD_MS));
+      await checkWanted(SORT_STUCK_MS);
+      const items = await matchGroups(groups, catalog);
+      // The same kind of id as a listing's, because that is what it becomes
+      sorted = { unsorted, items: items.map((item) => ({ id: db.collection("listings").doc().id, ...item })) };
+      console.log(`Bulk upload sorted ${photoIds.length} photos into ${items.length} items in ${Math.round((Date.now() - started) / 1000)} s, ${usage?.totalTokenCount ?? "?"} tokens`);
+    } catch (error) {
+      console.error("Bulk upload couldn't sort a batch:", error);
+    }
+    await db.runTransaction(async (tx) => {
+      const desk = readDesk(await tx.get(deskRef(uid)));
+      // Cancelled, or so late that the seller was told it failed: not used and not counted
+      if (desk.sort?.run !== run || isStuck(desk.sort)) return;
+      // Across midnight on the 1st, the month it finished in pays
+      const { month, used } = freeBatches(desk);
+      tx.set(deskRef(uid), {
+        ...desk, sort: null, rev: desk.rev + 1, updatedAt: now(),
+        // One write, so there are never items without the count, or a count without items
+        ...(sorted ? { unsorted: sorted.unsorted, items: [...desk.items, ...sorted.items], free: { month, used: used + 1 } } : { sortFailed: true }),
+      });
+    });
+  }
+
+  /** The photos stay where they were. When the sort finished first, there is nothing left to cancel. */
+  async function cancelSort(uid) {
+    return db.runTransaction(async (tx) => {
+      const desk = readDesk(await tx.get(deskRef(uid)));
+      if (!desk.sort) return { ok: true, desk: view(uid, desk) };
+      const updated = { ...desk, sort: null, sortFailed: false, rev: desk.rev + 1, updatedAt: now() };
       tx.set(deskRef(uid), updated);
       return { ok: true, desk: view(uid, updated) };
     });
@@ -195,7 +308,7 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
     const { kindOf, needs } = await import("../../public/js/core/bulkItem.js");
     const refuse = (code, message, desk) => ({ ok: false, status: 409, code, message, desk: view(uid, desk) });
     const find = (saved) => {
-      const desk = saved.exists ? saved.data() : EMPTY;
+      const desk = readDesk(saved);
       const item = desk.items.find(({ id }) => id === itemId);
       return { desk, item, ship: item?.ship || desk.ship };
     };
@@ -266,7 +379,7 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
     return postedOrGone(uid, itemId);
   }
 
-  return { open, save, savePhoto, labelPrices, postItem };
+  return { open, save, startSort, cancelSort, savePhoto, labelPrices, postItem };
 }
 
 // Same rule as readSellerContact() in seller.js. Shipping labels use this phone number.
@@ -344,6 +457,9 @@ function registerBulkRoutes(app, bulk, verifyAuth) {
 
   app.get("/api/bulk", verifyAuth, route(async (req, res) => send(res, { ok: true, desk: await bulk.open(req.token.uid) })));
   app.put("/api/bulk", verifyAuth, route(async (req, res) => send(res, await bulk.save(req.token.uid, req.body))));
+
+  app.post("/api/bulk/sort", verifyAuth, route(async (req, res) => send(res, await bulk.startSort(req.token.uid))));
+  app.delete("/api/bulk/sort", verifyAuth, route(async (req, res) => send(res, await bulk.cancelSort(req.token.uid))));
 
   // Each upload can hold 10 MB while it waits its turn
   const uploading = new Map();

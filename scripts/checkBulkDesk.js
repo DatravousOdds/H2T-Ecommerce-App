@@ -61,7 +61,7 @@ const edits = (rev, items = [], unsorted = [], ship = "prepaid") => ({ rev, ship
   const stored = (uid) => db.store.get(`bulkDesks/${uid}`)?.data;
 
   // Never used: empty, and looking writes nothing
-  assert.deepEqual(await bulk.open("ann"), { rev: 0, ship: "prepaid", unsorted: [], items: [] });
+  assert.deepEqual(await bulk.open("ann"), { rev: 0, ship: "prepaid", unsorted: [], items: [], sorting: false, sortFailed: false, freeLeft: 3, moreOn: "January 1" });
   assert.equal(db.writes, 0);
 
   // What was saved comes back, in the same order, with a link for each photo
