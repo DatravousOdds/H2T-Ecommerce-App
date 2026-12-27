@@ -44,10 +44,8 @@ function createBulkUpload({ db, bucket, now = Date.now }) {
 
   // The photo's id is also its link's key: 20 random characters, so a link can't be guessed
   const photoPath = (uid, id) => `bulkUploads/${uid}/${id}.jpg`;
-  const photoView = (uid, id) => ({
-    id,
-    url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(photoPath(uid, id))}?alt=media&token=${id}`,
-  });
+  const linkTo = (path, id) => `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${id}`;
+  const photoView = (uid, id) => ({ id, url: linkTo(photoPath(uid, id), id) });
   const view = (uid, { rev, ship, unsorted, items }) => ({
     rev,
     ship,
@@ -119,7 +117,100 @@ function createBulkUpload({ db, bucket, now = Date.now }) {
     return { ok: true, photo: photoView(uid, id) };
   }
 
-  return { open, save, savePhoto };
+  // The item isn't on the desk. Either an earlier request posted it, or it never was this seller's.
+  async function postedOrGone(uid, itemId) {
+    const [listing, desk] = await Promise.all([db.collection("listings").doc(itemId).get(), open(uid)]);
+    if (listing.exists && listing.data().userId === uid) {
+      return { ok: true, desk, listing: { id: itemId, coverUrl: listing.data().images?.[0]?.url ?? "" } };
+    }
+    return { ok: false, status: 404, code: "gone", message: "That item isn't here anymore.", desk };
+  }
+
+  /**
+   * The only way an item gets from the desk into the shop. One item a call, so a
+   * failure is that item's alone. Safe to repeat after a lost answer.
+   * @returns {Promise<{ok:true, desk:Object, listing:{id:string, coverUrl:string}} | {ok:false, status:number, code:string, message:string, desk?:Object}>}
+   */
+  async function postItem(uid, itemId) {
+    if (!isId(itemId)) return { ok: false, status: 404, code: "gone", message: "That item isn't here anymore." };
+    const { kindOf, needs } = await import("../../public/js/core/bulkItem.js");
+    const refuse = (code, message, desk) => ({ ok: false, status: 409, code, message, desk: view(uid, desk) });
+    const find = (saved) => {
+      const desk = saved.exists ? saved.data() : EMPTY;
+      const item = desk.items.find(({ id }) => id === itemId);
+      return { desk, item, ship: item?.ship || desk.ship };
+    };
+
+    const [saved, profile] = await Promise.all([deskRef(uid).get(), db.collection("userProfiles").doc(uid).get()]);
+    const { desk, item, ship } = find(saved);
+    if (!item) return postedOrGone(uid, itemId);
+    const missing = needs(item);
+    if (missing.length) return refuse("not_ready", `This item still needs: ${missing.join(", ")}.`, desk);
+    if (!hasContact(profile.data())) return refuse("contact", "Add your name and a 10-digit phone number first.", desk);
+    if (ship === "prepaid") return refuse("prepaid", "Prepaid labels aren't ready for bulk upload yet.", desk);
+
+    // A copy keeps the photo's link key. The names never change, so two requests at once write the same files.
+    const images = item.photoIds.map((id, index) => {
+      const path = `listings/${uid}/${itemId}/${id}.jpg`;
+      return { url: linkTo(path, id), path, isPrimary: index === 0, index };
+    });
+    try {
+      await Promise.all(item.photoIds.map((id, i) => bucket.file(photoPath(uid, id))
+        // Never over a photo that is there: it is either this one, from an earlier try, or live
+        .copy(bucket.file(images[i].path), { preconditionOpts: { ifGenerationMatch: 0 } })
+        .catch((error) => { if (error.code !== 412) throw error; })));
+    } catch (error) {
+      if (error.code !== 404) throw error;
+      const latest = find(await deskRef(uid).get());
+      return latest.item ? refuse("photo_missing", "One of this item's photos is missing. Remove it and add it again.", latest.desk) : postedOrGone(uid, itemId);
+    }
+
+    const refusal = await db.runTransaction(async (tx) => {
+      const latest = find(await tx.get(deskRef(uid)));
+      if (!latest.item) return "gone";
+      if (latest.ship !== ship || !isDeepStrictEqual(latest.item, item)) return "changed";
+      // Fails rather than replace a listing that already has this id
+      tx.create(db.collection("listings").doc(itemId), {
+        ...listingFields(item),
+        ...(kindOf(item) === "found" && { styleCode: item.match.sku }),
+        listingId: itemId, userId: uid, images, shipping: "", listingType: "standard", status: "active", createdAt: new Date(now()),
+      });
+      tx.set(deskRef(uid), { ...latest.desk, items: latest.desk.items.filter(({ id }) => id !== itemId), rev: latest.desk.rev + 1, updatedAt: now() });
+      return null;
+    }).catch((error) => {
+      if (error.code !== 6) throw error; // 6: create() found a listing there
+      return "taken";
+    });
+    if (refusal === "taken" || refusal === "changed") {
+      const { desk: current } = find(await deskRef(uid).get());
+      // Taken: put back on the desk after it was posted. Saying "posted" would drop the seller's edits.
+      return refusal === "taken" ? refuse("taken", "This item was already posted. To change it, edit it in your listings.", current)
+        : refuse("changed", "This item was just changed. Check it and post it again.", current);
+    }
+    if (!refusal) {
+      // It is posted either way, so a photo that won't delete is only logged
+      await Promise.all(item.photoIds.map((id) => bucket.file(photoPath(uid, id)).delete({ ignoreNotFound: true })
+        .catch((error) => console.error(`Bulk upload photo ${id} wasn't deleted:`, error.message))));
+    }
+    return postedOrGone(uid, itemId);
+  }
+
+  return { open, save, savePhoto, postItem };
+}
+
+// Same rule as readSellerContact() in seller.js. Shipping labels use this phone number.
+function hasContact(profile) {
+  const phone = String(profile?.shipping?.phoneNumber ?? "").replace(/[(). +\-]/g, "").replace(/^1(?=\d{10}$)/, "");
+  return !!profile?.firstName?.trim() && !!profile.lastName?.trim() && /^\d{10}$/.test(phone);
+}
+
+// The names collectListingInfo() in seller.js saves them under
+function listingFields({ title, price, description, brand, condition, size, color, category }) {
+  const [categoryMeta, kind = "other"] = category.split("-");
+  return {
+    productName: title.trim(), listingPrice: Math.round(price * 100) / 100, description: description.trim(), brand: brand.trim(),
+    condition, size, color: color || null, category: kind, categoryMeta,
+  };
 }
 
 // What only the server may say about an item. An item it has never seen starts with nothing.
@@ -166,7 +257,7 @@ async function clean(edits) {
   return { cleaned: { rev: edits.rev, ship: edits.ship, unsorted: edits.unsorted, items } };
 }
 
-/** Every answer but a photo's carries the whole desk, so the page has one way to redraw. */
+/** Every answer carries the whole desk, so the page has one way to redraw. Only photos, and requests we couldn't read, come back without it. */
 function registerBulkRoutes(app, bulk, verifyAuth) {
   // Express 4 doesn't catch these, and one that escapes stops the whole server
   const route = (handler) => async (req, res) => {
@@ -197,6 +288,7 @@ function registerBulkRoutes(app, bulk, verifyAuth) {
   app.put("/api/bulk/photos/:id", verifyAuth, limitUploads, express.raw({ type: () => true, limit: "10mb" }), route(async (req, res) => {
     send(res, await bulk.savePhoto(req.token.uid, req.params.id, req.body));
   }));
+  app.post("/api/bulk/items/:id/post", verifyAuth, route(async (req, res) => send(res, await bulk.postItem(req.token.uid, req.params.id))));
 }
 
 module.exports = { createBulkUpload, registerBulkRoutes };
