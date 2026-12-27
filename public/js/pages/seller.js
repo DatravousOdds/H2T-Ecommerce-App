@@ -477,6 +477,12 @@ if (productCategory.value && !productSize.options.length) productCategory.dispat
 // this the panel repaints only on input/change/click and photo src changes.
 initListingSummary(readListingDraft, imageGridContainer, currentUser?.idToken);
 
+// Loaded without waiting, so trouble with bulk upload never holds up the form
+if (currentUser && !isEditing && !authRequestId) {
+    import('./bulkUpload.js').then(({ initBulkUpload }) => initBulkUpload())
+        .catch(error => console.error('Bulk upload is unavailable:', error));
+}
+
 
 
 

@@ -1,0 +1,243 @@
+/* Bulk upload on the listing page. 60% light neutrals, 30% black panels, 10% red. */
+.bulk-card, .bulk {
+    --bulk-night: #191619;
+    --bulk-line: #e4e0e0;
+    --bulk-mid: #5c5c5c;
+    font-family: var(--ui-font);
+}
+
+/* seller.css gives <main> a display, which would beat the hidden attribute */
+.listing-layout[hidden], .bulk [hidden], .bulk[hidden], .bulk-card[hidden] { display: none !important; }
+.bulk-open { background: #f0eded; }
+.bulk-open .header { background: #fff; }
+
+.bulk {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 1rem 1rem 96px;
+    color: #1a1a1a;
+}
+.bulk h2 {
+    margin: 0;
+    font: 700 1.875rem/1.1 var(--primary-font);
+    letter-spacing: -.01em;
+}
+.bulk h2:focus { outline: none; }
+.bulk :is(button, a):focus-visible, .bulk-card:focus-visible { outline: 2px solid #1a1a1a; outline-offset: 2px; }
+.bulk .btn { width: auto; }
+/* Second buttons are the black 30%. buttons.css uses !important, so this has to as well. */
+.bulk .btn-secondary { border-color: #2b272b !important; background-color: #2b272b !important; color: #fff !important; }
+.bulk .btn-secondary:hover { border-color: #000 !important; background-color: #000 !important; }
+.bulk-drop button:focus-visible { outline-color: #fff; }
+
+/* The card on the one-item form */
+.bulk-card {
+    display: grid;
+    grid-template-columns: 190px minmax(0, 1fr) auto;
+    gap: 24px;
+    align-items: center;
+    width: calc(100% - 2rem);
+    max-width: calc(1200px - 2rem);
+    height: 128px;
+    margin: 0 auto 1rem;
+    padding: 0 26px 0 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 16px;
+    background: var(--bulk-night);
+    color: #fff;
+    text-align: left;
+}
+.bulk-card-text strong { display: block; margin-bottom: 5px; font: 700 clamp(1.19rem, 2.4vw, 1.56rem)/1.15 var(--primary-font); }
+.bulk-card-text span { color: #d6cfd2; font-size: .94rem; }
+.bulk-card-go { display: flex; align-items: center; gap: 10px; font-weight: 600; white-space: nowrap; }
+.bulk-card-go svg { border-radius: 50%; background: #dc2626; transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
+.bulk-card:hover .bulk-card-go svg { transform: translateX(5px); }
+
+.bulk-pile, .bulk-fan { position: relative; height: 100%; }
+.bulk-pile img, .bulk-fan img {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    aspect-ratio: 1;
+    object-fit: cover;
+    padding: 3px;
+    border-radius: 8px;
+    background: #fff;
+    transform: rotate(var(--r));
+    transition: translate .35s cubic-bezier(.2, .8, .2, 1);
+}
+.bulk-pile img { width: 74px; box-shadow: 0 5px 14px #0007; }
+.bulk-pile img:nth-child(1) { --x: 14px; --y: 16px; --r: -9deg; }
+.bulk-pile img:nth-child(2) { --x: 70px; --y: 8px; --r: 6deg; }
+.bulk-pile img:nth-child(3) { --x: 44px; --y: 54px; --r: 3deg; }
+.bulk-pile img:nth-child(4) { --x: 108px; --y: 46px; --r: -6deg; }
+.bulk-card:hover img:nth-child(1) { translate: -5px -5px; }
+.bulk-card:hover img:nth-child(2) { translate: 3px -8px; }
+.bulk-card:hover img:nth-child(3) { translate: 2px 5px; }
+.bulk-card:hover img:nth-child(4) { translate: 9px 2px; }
+
+/* First look: nothing added yet */
+.bulk-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin-bottom: 10px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-weight: 600;
+}
+.bulk-back svg { transition: transform .25s; }
+.bulk-back:hover svg { transform: translateX(-4px); }
+.bulk .bulk-message:not(:empty) {
+    margin-bottom: 16px !important;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #fdeceb;
+    color: #7d1410;
+    font-weight: 600;
+}
+.bulk-drop {
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    align-items: center;
+    min-height: 380px;
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--bulk-night);
+    color: #fff;
+}
+.bulk-drop-text { display: grid; justify-items: start; gap: 18px; padding: clamp(24px, 4vw, 52px); }
+.bulk-drop h2 { font-size: clamp(1.875rem, 4.2vw, 2.875rem); line-height: 1.05; }
+.bulk-drop p { max-width: 42ch; color: #d6cfd2; }
+.bulk-fan { min-height: 300px; }
+.bulk-fan img { width: 38%; padding: 4px; box-shadow: 0 10px 26px #0008; }
+.bulk-fan img:nth-child(1) { --x: 6%; --y: 12%; --r: -8deg; }
+.bulk-fan img:nth-child(2) { --x: 46%; --y: 4%; --r: 6deg; }
+.bulk-fan img:nth-child(3) { --x: 28%; --y: 38%; --r: 3deg; }
+.bulk-fan img:nth-child(4) { --x: 60%; --y: 46%; --r: -5deg; }
+.bulk-fan img:nth-child(5) { --x: 2%; --y: 56%; --r: 7deg; }
+.bulk-over .bulk-drop, .bulk-over .bulk-tray { outline: 3px solid red; outline-offset: 4px; }
+.bulk-promo { margin-top: 22px; }
+.bulk-facts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 20px;
+    margin: 22px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--bulk-mid);
+    font-size: .875rem;
+}
+.bulk-facts strong { display: block; color: #1a1a1a; font: 700 1.25rem var(--primary-font); }
+.bulk .bulk-note {
+    margin-top: 22px !important;
+    padding-top: 16px;
+    border-top: 1px solid #d8d2d2;
+    color: var(--bulk-mid);
+    font-size: .875rem;
+}
+
+/* Photos added */
+.bulk-added > p { margin-top: 6px !important; color: var(--bulk-mid); }
+.bulk-tray {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 10px;
+    margin: 18px 0 22px;
+}
+.bulk-tile, .bulk-more { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 8px; }
+.bulk-tile { background: #dcd6d6; }
+.bulk-tile img { width: 100%; height: 100%; object-fit: cover; transition: opacity .3s; }
+.bulk-tile:is([data-state=waiting], [data-state=sending]) img { opacity: .45; }
+.bulk-tile[data-state=sending]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 26px;
+    height: 26px;
+    margin: auto;
+    border: 3px solid #fff;
+    border-top-color: #dc2626;
+    border-radius: 50%;
+    animation: bulk-turn .8s linear infinite;
+}
+@keyframes bulk-turn { to { transform: rotate(1turn); } }
+.bulk-tile[data-state=failed] { box-shadow: 0 0 0 3px #b3140d; }
+.bulk-tile[data-state=failed] img { opacity: .45; }
+.bulk-x {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+.bulk-x span { width: 24px; height: 24px; border-radius: 50%; background: #1a1a1acc; color: #fff; font-size: 16px; line-height: 23px; }
+.bulk-x:focus-visible { outline-offset: -4px !important; }
+.bulk-retry {
+    position: absolute;
+    inset: auto 6px 6px;
+    width: auto;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: #fff;
+    color: #7d1410;
+    font-size: .875rem;
+    font-weight: 600;
+}
+.bulk-more {
+    display: grid;
+    place-content: center;
+    padding: 0;
+    border: 2px dashed #918b8b;
+    background: #fff;
+    color: #1a1a1a;
+    font-size: .875rem;
+    font-weight: 600;
+}
+.bulk-more:hover { border-color: red; }
+.bulk-more span { font-size: 1.75rem; font-weight: 400; line-height: 1; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.bulk-bar p { color: var(--bulk-mid); }
+
+/* The card grows into the panel */
+.bulk-card, .bulk-drop { view-transition-name: bulk-panel; }
+::view-transition-group(bulk-panel) { overflow: clip; border-radius: 16px; animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+::view-transition-old(bulk-panel), ::view-transition-new(bulk-panel) { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+
+@media (max-width: 640px) {
+    .bulk-card { grid-template-columns: 114px minmax(0, 1fr) auto; gap: 14px; height: 138px; padding-right: 14px; }
+    .bulk-card-go > span { display: none; }
+    .bulk-card-text span { display: block; font-size: .875rem; line-height: 1.4; }
+    .bulk-pile { width: 190px; scale: .62; transform-origin: 0 50%; }
+    .bulk-drop { grid-template-columns: 1fr; }
+    .bulk-fan { min-height: 240px; }
+    .bulk-facts { grid-template-columns: 1fr; gap: 12px; }
+    .bulk-tray { grid-template-columns: repeat(3, 1fr); }
+    .bulk h2 { font-size: 1.625rem; }
+    .bulk-drop h2 { font-size: 1.875rem; }
+    .bulk-bar {
+        position: sticky;
+        bottom: 0;
+        z-index: 4;
+        margin: 0 -1rem;
+        padding: 10px 1rem;
+        border-top: 1px solid var(--bulk-line);
+        background: #fff;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bulk *, .bulk-card * { transition: none !important; }
+    .bulk-tile[data-state=sending]::after { animation-duration: 3s; }
+}
