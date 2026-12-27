@@ -37,6 +37,13 @@ function toJpeg(body) {
 // ShipStation allows about 10 quotes a minute for the whole site, and a batch often shares one box
 const QUOTE_TTL_MS = 10 * 60 * 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DRAFTS_KEPT_MS = 30 * DAY_MS; // since the seller last changed anything
+// A photo is stored before the desk mentions it, and a page that was offline or asleep saves late.
+// shortcut: a save later than this points at a deleted photo, look for the files in save() if that happens
+const FILE_KEPT_MS = 7 * DAY_MS;
+const JUST_ACTIVE_MS = 60 * 60 * 1000; // longer than the page's UNDO_KEPT_MS
+
 const REMOVED_KEPT = 20; // a full desk
 
 const FREE_BATCHES = 3; // a month, counted only when sorting works
@@ -72,6 +79,16 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
   const photoPath = (uid, id) => `bulkUploads/${uid}/${id}.jpg`;
   const linkTo = (path, id) => `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${id}`;
   const photoView = (uid, id) => ({ id, url: linkTo(photoPath(uid, id), id) });
+  // Without the generation, Google's library can turn off retries for the whole site after a delete.
+  // It also means only this very file goes, never a newer one with its name.
+  async function deletePhoto(uid, id, generation) {
+    const file = bucket.file(photoPath(uid, id));
+    try {
+      await file.delete({ ifGenerationMatch: generation ?? (await file.getMetadata())[0].generation });
+    } catch (error) {
+      if (error.code !== 404) throw error; // 404: already gone
+    }
+  }
   const isStuck = (sort) => now() - sort.startedAt >= SORT_STUCK_MS;
   const isSorting = ({ sort }) => !!sort && !isStuck(sort);
   function freeBatches({ free }) {
@@ -378,13 +395,65 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
     }
     if (!refusal) {
       // It is posted either way, so a photo that won't delete is only logged
-      await Promise.all(item.photoIds.map((id) => bucket.file(photoPath(uid, id)).delete({ ignoreNotFound: true })
+      await Promise.all(item.photoIds.map((id) => deletePhoto(uid, id)
         .catch((error) => console.error(`Bulk upload photo ${id} wasn't deleted:`, error.message))));
     }
     return postedOrGone(uid, itemId);
   }
 
-  return { open, save, startSort, cancelSort, savePhoto, labelPrices, postItem };
+  /**
+   * Clears batches nobody has touched for 30 days, then deletes the stored photos no batch
+   * mentions. Only looks in bulkUploads/, so it can't reach a posted listing's photos.
+   * Safe to repeat, and for two servers to run at once.
+   */
+  async function sweep() {
+    const started = now();
+    // One seller's trouble doesn't stop the rest, and nothing of theirs is deleted
+    const attempt = (uid, work) => work().catch((error) => console.error(`Bulk upload couldn't clean up for ${uid}:`, error.message));
+
+    const isOld = ({ updatedAt }) => updatedAt <= started - DRAFTS_KEPT_MS;
+    const old = await db.collection("bulkDesks").where("updatedAt", "<=", started - DRAFTS_KEPT_MS).select().get(); // Only their ids
+    for (const { id: uid } of old.docs) {
+      await attempt(uid, () => db.runTransaction(async (tx) => {
+        const desk = readDesk(await tx.get(deskRef(uid)));
+        if (!isOld(desk)) return; // They just came back
+        // The free batches used stay. Without updatedAt it isn't found again tomorrow.
+        const { updatedAt, ...rest } = desk;
+        tx.set(deskRef(uid), { ...rest, unsorted: [], items: [], removed: [], sort: null, sortFailed: false, rev: desk.rev + 1 });
+      }));
+    }
+
+    // The files first and the desks after, or a photo saved in between would look unused.
+    // shortcut: goes through the whole folder, go seller by seller if that ever takes minutes
+    const files = new Map(); // uid -> [photo id, generation]s
+    for await (const { name, metadata } of bucket.getFilesStream({ prefix: "bulkUploads/", fields: "items(name,timeCreated,generation),nextPageToken" })) {
+      const [, uid, id] = name.match(/^bulkUploads\/([^/]+)\/([A-Za-z0-9]{20})\.jpg$/) ?? [];
+      if (!id || !(started - Date.parse(metadata.timeCreated) >= FILE_KEPT_MS)) continue; // No date: kept
+      if (!files.has(uid)) files.set(uid, []);
+      files.get(uid).push([id, metadata.generation]);
+    }
+    let deleted = 0;
+    for (const [uid, photos] of files) {
+      await attempt(uid, async () => {
+        const desk = readDesk(await deskRef(uid).get());
+        if (now() - (desk.updatedAt ?? 0) < JUST_ACTIVE_MS) return; // Undo could still bring one back
+        const used = new Set([...desk.unsorted, ...desk.items.flatMap(({ photoIds }) => photoIds)]);
+        for (const [id, generation] of photos.filter(([one]) => !used.has(one))) {
+          await deletePhoto(uid, id, generation);
+          deleted++;
+        }
+      });
+    }
+    console.log(`Bulk upload cleared ${old.docs.length} old batches and deleted ${deleted} unused photos`);
+  }
+
+  /** Now, then once a day for as long as the server runs. */
+  async function sweepDaily() {
+    await sweep().catch((error) => console.error("Bulk upload couldn't clean up, will retry tomorrow:", error.message));
+    setTimeout(sweepDaily, DAY_MS).unref();
+  }
+
+  return { open, save, startSort, cancelSort, savePhoto, labelPrices, postItem, sweep, sweepDaily };
 }
 
 // Same rule as readSellerContact() in seller.js. Shipping labels use this phone number.

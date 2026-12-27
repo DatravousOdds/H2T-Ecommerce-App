@@ -51,7 +51,7 @@ const db = {
     collection: name => ({ doc: (id = `new${++newIds}x`.padEnd(20, '0')) => ({ id, ...record(`${name}/${id}`) }) }),
     runTransaction: body => body({ get: ref => ref.get(), set: (ref, data) => store.set(ref.key, structuredClone(data)), create: (ref, data) => store.set(ref.key, structuredClone(data)) }),
 };
-const bucket = { name: 'photos', file: name => ({ name, save: async bytes => files.set(name, bytes), copy: async () => {}, delete: async () => {} }) };
+const bucket = { name: 'photos', file: name => ({ name, save: async bytes => files.set(name, bytes), copy: async () => {}, getMetadata: async () => [{ generation: '1' }], delete: async () => {} }) };
 const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', unsorted: [], items: [] };
 
 (async () => {
@@ -1986,6 +1986,16 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 await before?.();
                 await page.mouse.up();
             };
+
+            // Undo after the computer slept: the photo may be deleted by now
+            await again();
+            await tap('a2');
+            await press('Delete');
+            await toast('1 photo deleted.');
+            await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 31 * 60000; });
+            await undo();
+            await toast("It's too late to undo that.");
+            assert.deepEqual(await now(), ['x1 x2', 'A: a1 a3 a4', ...start.slice(2)]);
 
             // By tapping
             await again();

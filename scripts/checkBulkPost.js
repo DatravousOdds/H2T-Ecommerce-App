@@ -70,7 +70,12 @@ function setup(items, { ship = "own", profile = phone } = {}) {
         if (files.has(to.name) && options?.preconditionOpts?.ifGenerationMatch === 0) throw Object.assign(new Error("Precondition Failed"), { code: 412 });
         files.set(to.name, files.get(name));
       },
-      async delete() {
+      async getMetadata() {
+        if (!files.has(name)) throw Object.assign(new Error("No such object"), { code: 404 });
+        return [{ generation: "7" }];
+      },
+      async delete(options) {
+        assert.equal(options.ifGenerationMatch, "7");
         if (hooks.delete) throw new Error("Storage is down");
         files.delete(name);
       },

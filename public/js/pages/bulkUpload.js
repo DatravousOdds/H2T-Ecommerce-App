@@ -16,6 +16,7 @@ const UPLOADS_AT_ONCE = 4; // the server refuses a 9th
 const UPLOAD_TRIES = 3;
 const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review', post: '#bulk-post' }; // Each screen's address
 const TOAST_MS = 6000;
+const UNDO_KEPT_MS = 30 * 60 * 1000; // shorter than the server's JUST_ACTIVE_MS
 const ASK_EVERY = 2000; // whether the sorting is done
 const REVEAL_MS = 4000;
 const TIME_LIMIT = 20000; // Else a request that is never answered would hold up the screen for good
@@ -512,18 +513,20 @@ export async function initBulkUpload(ensureContact) {
         toast.firstChild.textContent = '';
         toast.lastChild.hidden = true;
     }
-    function showToast(text, undo) {
+    function showToast(text, undo, since = Date.now()) {
         clearTimeout(toastTimer);
-        if (undo) offer = { text, undo };
+        if (undo) offer = { text, undo, since };
         const waiting = undo ? null : offer; // A message that changed nothing comes and goes, then Undo is back
         toast.classList.add('bulk-shown');
         toast.firstChild.textContent = text;
         toast.lastChild.hidden = !undo;
         toast.lastChild.onclick = () => {
             hideToast();
+            // Timers stop while a phone or laptop sleeps, and by now the photos may be deleted
+            if (Date.now() - since > UNDO_KEPT_MS) return showToast("It's too late to undo that.");
             undo();
         };
-        toastTimer = setTimeout(() => (waiting ? showToast(waiting.text, waiting.undo) : hideToast()), waiting ? TOAST_MS / 2 : TOAST_MS);
+        toastTimer = setTimeout(() => (waiting ? showToast(waiting.text, waiting.undo, waiting.since) : hideToast()), waiting ? TOAST_MS / 2 : TOAST_MS);
     }
 
     const desk = {

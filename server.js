@@ -606,7 +606,7 @@ if (process.env.BULK_UPLOAD === "on") {
   const { createCatalog, createSpend } = require("./services/verifiedCheck/catalog");
   const { createGemini } = require("./services/gemini");
   const { project_id: projectId, client_email, private_key } = JSON.parse(process.env.FIREBASE_CONFIG);
-  registerBulkRoutes(app, createBulkUpload({
+  const bulkUpload = createBulkUpload({
     db,
     // Named, because the default bucket isn't the one listing photos live in
     bucket: admin.storage().bucket("ecom-website-94d87"),
@@ -614,7 +614,10 @@ if (process.env.BULK_UPLOAD === "on") {
     sortPhotos: createSorter({ askGemini: createGemini({ projectId, credentials: { client_email, private_key } }) }),
     // Bulk upload stops at 800 of the site's 1,000 lookups a month, and name searches earlier, because codes are worth more
     catalog: createCatalog({ db, apiKey: process.env.KICKDB_KEY, spend: createSpend({ db, limits: { code: 800, name: 600 } }) }),
-  }), verifyAuth);
+  });
+  registerBulkRoutes(app, bulkUpload, verifyAuth);
+  // Only on the live site, which Render marks itself: a developer's computer shares its photos
+  if (process.env.RENDER) bulkUpload.sweepDaily();
 }
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here
