@@ -2,6 +2,8 @@
 require("dotenv").config();
 
 // importing packages
+const inventory = require('./services/inventory');
+const { canPurchase } = require('./public/js/core/inventory.mjs');
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
@@ -387,7 +389,7 @@ app.get("/shop/shop.html", (req, res) => {
 app.use(
   express.static(staticPth, {
     setHeaders: (res, path) => {
-      if (path.endsWith(".js")) {
+      if (path.endsWith(".js") || path.endsWith(".mjs")) {
         res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       }
     }
@@ -395,26 +397,30 @@ app.use(
 );
 
 app.post('/webhook', express.raw({type: 'application/json'}), async (request, response) => {
-  let event = request.body;
-  // Only verify the event if you have an endpoint secret defined.
-  // Otherwise use the basic event deserialized with JSON.parse
-  if (endpointSecret) {
-    // Get the signature sent by Stripe
-    const signature = request.headers['stripe-signature'];
-    try {
-      event = stripe.webhooks.constructEvent(
-        request.body,
-        signature,
-        endpointSecret
-      );
-    } catch (err) {
-      console.log(`⚠️  Webhook signature verification failed.`, err.message);
-      return response.sendStatus(400);
-    }
+  // A webhook can now release or consume stock. Only Stripe may authorize it.
+  if (!endpointSecret) {
+    console.error('Missing STRIPE_ENDPOINT_SECRET');
+    return response.sendStatus(503);
+  }
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(request.body, request.headers['stripe-signature'], endpointSecret);
+  } catch (err) {
+    console.error('Stripe webhook signature verification failed');
+    return response.sendStatus(400);
   }
 
   // Handle the event
   switch (event.type) {
+    case 'payment_intent.canceled':
+      if (event.data.object.metadata?.inventory_hold === '1') {
+        try { await inventory.release(db, event.data.object); }
+        catch (error) {
+          console.error('Inventory release failed', error.message);
+          return response.sendStatus(500);
+        }
+      }
+      break;
     case 'payment_intent.succeeded':
       const paymentIntent = event.data.object;
       console.log(`PaymentIntent for ${paymentIntent.amount} was successful!`);
@@ -1421,7 +1427,7 @@ const shopPages = {};
 const listingData = (doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) });
 const shopCardData = (snapshot) => snapshot.docs
   .map(listingData)
-  .filter((listing) => isReleaseLive(listing));
+  .filter((listing) => canPurchase(listing));
 
 async function loadShopPage(page, templatePath) {
   const active = db.collection("listings").where("status", "==", "active");
@@ -1845,9 +1851,9 @@ const productSitemap = { xml: null, expiresAt: 0, pending: null };
 async function loadProductSitemap() {
   const listings = await db.collection("listings")
     .where("status", "==", "active")
-    .select("createdAt", "lastUpdated", "listingType", "releaseDate")
+    .select("createdAt", "lastUpdated", "status", "quantity", "reservedQuantity", "totalSales", "listingType", "releaseDate")
     .get();
-  return renderProductSitemap(listings.docs.filter((doc) => isReleaseLive(doc.data())).map((doc) => ({
+  return renderProductSitemap(listings.docs.filter(doc => canPurchase(doc.data())).map((doc) => ({
     id: doc.id,
     updatedAt: (doc.get("lastUpdated") || doc.get("createdAt"))?.toDate?.()
   })));
@@ -2061,6 +2067,7 @@ app.post("/api/products/:id/offer", verifyAuth, async (req, res) => {
       return res.status(400).json({ success: false, message: "You can't make an offer on your own listing" });
     }
     if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
+    if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
 
     // One offer doc per (listing, buyer) pair, at a deterministic ID, rather
     // than a fresh auto-id per submission. That lets a resolved negotiation
@@ -2458,6 +2465,7 @@ app.put("/products/:id", verifyAuth, async (req, res) => {
       if (!docRef.exists) return res.status(404).json({ result: `Not listing found for ${docId}`});
 
       if(req.token.uid === docRef.data().userId) {
+        if (docRef.get('reservedQuantity') > 0) return res.status(409).json({message: 'Checkout in progress'});
         const updateData = {
           ...(data.images !== undefined && { images: data.images }),
           ...(data.description !== undefined && { description: data.description }),
@@ -2474,7 +2482,7 @@ app.put("/products/:id", verifyAuth, async (req, res) => {
         await db.collection("listings").doc(docId).update({
           ...updateData,
           lastUpdated: admin.firestore.FieldValue.serverTimestamp()
-        });
+        }, {lastUpdateTime: docRef.updateTime});
 
         res.status(200).json({update: true, message: "Update successful"});
 
@@ -4238,12 +4246,14 @@ app.delete("/products/:id", verifyAuth, async (req, res) => {
       if (!docRef.exists) return res.status(404).json({ success: false, message: "No document found!"});
 
       if (req.token.uid === docRef.data().userId) {
-        const images = docRef.data().images;
-        await Promise.all(images.map(image => 
+        if (docRef.get('reservedQuantity') > 0) return res.status(409).json({message: 'Checkout in progress'});
+        // A reservation created after the read must prevent deletion.
+        await docRef.ref.delete({ lastUpdateTime: docRef.updateTime });
+        const images = docRef.data().images || [];
+        await Promise.all(images.map(image =>
           admin.storage().bucket().file(image.path).delete()
+            .catch(error => console.error('Listing image cleanup failed', error.message))
         ));
-
-        await db.collection("listings").doc(docId).delete();
 
         return res.status(200).json({success: true, message: "Document successfully deleted"})
       } else {
@@ -4367,6 +4377,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
 
     const item = priceData[0];
     const isAuthPayment = item.itemType === 'authentication';
+    // Test Stripe accounts share production Firestore unless the emulator is active.
+    const holdStock = !isAuthPayment && (stripeLive || Boolean(process.env.FIRESTORE_EMULATOR_HOST));
 
     // Mandatory, not a buyer choice -- authentication triggers purely off
     // server-recomputed eligibility. item.authenticationRequested (or any
@@ -4377,12 +4389,15 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
     let authenticationRequested = false;
     let listing, pricing;
     if (!isAuthPayment) {
-      if (!item.listingId) return res.status(400).json({ error: "Listing required" });
+      if (typeof item.listingId !== 'string' || !/^[\w-]{1,128}$/.test(item.listingId)) {
+        return res.status(400).json({ error: "Listing required" });
+      }
       listing = (await db.collection("listings").doc(item.listingId).get()).data();
       if (!listing) return res.status(404).json({ error: "Listing not found" });
       if (listing.userId === req.token.uid) return res.status(400).json({ error: "Cannot buy your own listing" });
       // The check that counts: every item payment starts here.
       if (!isReleaseLive(listing)) return res.status(403).json({ error: NOT_RELEASED_MESSAGE });
+      if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
       authenticationRequested = isAuthenticationEligible(listing);
       pricing = await computePromoPricing(listing, req.token.uid);
     }
@@ -4408,6 +4423,7 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
           buyer_email: item.buyerEmail,
           seller_id: listing.userId,
           listing_id: item.listingId,
+          ...(holdStock ? { inventory_hold: "1" } : {}),
           // Always 0 -- the buyer is never charged for shipping (see
           // /order-summary and /tax/calculate). A Hexxo prepaid label's cost
           // is deducted from the seller's payout instead, via the
@@ -4437,6 +4453,15 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       metadata,
     });
 
+    // Never give the browser a confirmable payment until it owns a unit.
+    if (paymentIntent.livemode !== stripeLive) {
+      await stripe.paymentIntents.cancel(paymentIntent.id);
+      throw new Error('Unexpected payment mode');
+    }
+    if (holdStock && !await inventory.reserve(db, paymentIntent, listing.listingPrice)) {
+      await stripe.paymentIntents.cancel(paymentIntent.id);
+      return res.status(409).json({message: 'Item unavailable'});
+    }
     res.json({ clientSecret: paymentIntent.client_secret, livemode: paymentIntent.livemode, publishableKey: key });
   } catch (error) {
         console.error(error);
@@ -4589,7 +4614,7 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
 
       const docRef = await db.collection("listings").doc(listingId).get();
       const listing = docRef.data();
-      // console.log("listingData:", listing)
+      if (!listing) return res.status(404).json({message: 'Listing not found'});
 
       // Same guard as /listings/:id/offers -- a buyer can't purchase their
       // own listing.
@@ -4597,6 +4622,7 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
         return res.status(400).json({ success: false, message: "You can't purchase your own listing" });
       }
       if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
+      if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
 
       const { listingPrice, marketplaceFee, promoDiscountApplied } = await computePromoPricing(listing, req.token.uid);
 
@@ -5838,6 +5864,7 @@ async function handlePaymentIntentSucceeded(paymentData){
         data.item = { ...data.item,
           sellerFee: Math.round((priceCents - allocatedCents) * MARKETPLACE_FEE_RATE) / 100 };
       }
+      const deductions = [];
       if (receipt) {
         const uses = [];
         if (codeFeeWaived) uses.push([data.sellerId, 'sellerFeeWaiversRemaining']);
@@ -5851,8 +5878,16 @@ async function handlePaymentIntentSucceeded(paymentData){
           const remaining = profile.get(field);
           if (!Number.isSafeInteger(remaining)) throw new Error('Missing or invalid ' + field);
           // Two checkouts can already have been charged against the last use.
-          if (remaining > 0) tx.update(profile.ref, { [field]: remaining - 1 });
+          if (remaining > 0) deductions.push([profile.ref, { [field]: remaining - 1 }]);
         });
+      }
+
+      // Settlement reads the hold and listing before staging the first writes.
+      if (paymentData.metadata.inventory_hold === '1' && !await inventory.settle(db, tx, paymentData)) {
+        throw new Error('Missing inventory hold for paid order');
+      }
+      if (receipt) {
+        for (const [ref, change] of deductions) tx.update(ref, change);
         tx.create(receipt, {
           sellerFeeWaived: codeFeeWaived,
           buyerDiscountApplied: buyerDiscount,
@@ -5956,11 +5991,10 @@ async function handlePaymentIntentSucceeded(paymentData){
 
       if (listingSnap.exists) {
         const listing = listingSnap.data();
-        const totalSales = listing.totalSales || 0;
-
-        await listingRef.update({
-          totalSales: totalSales + 1
-        });
+        // Reserved orders already counted the sale in the settlement transaction.
+        if (paymentData.livemode && paymentData.metadata.inventory_hold !== '1') {
+          await listingRef.update({ totalSales: admin.firestore.FieldValue.increment(1) });
+        }
 
         // Lets market stats split new from used later. Copied here, not via Stripe metadata,
         // which is near its 500-character limit. Best-effort, like salesCount below.
@@ -6067,5 +6101,6 @@ const port = process.env.PORT || 3030;
 
 app.listen(port, () => {
   zeroFeeSnapshot.schedule();
+  if (stripeLive || process.env.FIRESTORE_EMULATOR_HOST) inventory.schedule(db, stripe, stripeLive);
   console.log(`listening on port ${port}.......`);
 });

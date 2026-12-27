@@ -13,7 +13,7 @@ before(() => {
 });
 after(async () => app?.delete());
 
-async function checkout(id, { buyer = true, seller = true, pending = false, waived = 0 } = {}) {
+async function checkout(id, { buyer = true, seller = true, pending = false, waived = 0, listingId = '' } = {}) {
   const buyerRef = db.doc('userProfiles/buyer_' + id);
   const sellerRef = db.doc('userProfiles/seller_' + id);
   const orders = db.collection('orders').where('id', '==', id);
@@ -25,7 +25,7 @@ async function checkout(id, { buyer = true, seller = true, pending = false, waiv
   }
   const h = harness({ firestore: db, firebaseAdmin: admin, waived, metadata: {
     buyer_id: buyerRef.id, seller_id: sellerRef.id, buyer_email: 'buyer@example.test',
-    listing_id: '', shipping_cost: '0', shipping_from: '',
+    listing_id: listingId, inventory_hold: listingId ? '1' : '', shipping_cost: '0', shipping_from: '',
     promo_discount_applied: String(buyer), promo_fee_waived: String(seller)
   } });
   return { buyerRef, sellerRef, orders, deliver: () => h.deliver(id), notifications: h.notifications };
@@ -101,4 +101,52 @@ test('a cancelled order without a receipt stays cancelled', async () => {
   assert.equal((await order.get()).get('fulfillmentStatus'), 'cancelled');
   assert.equal((await h.buyerRef.get()).get('buyerDiscountRemaining'), 2);
   assert.equal(h.notifications(), 0);
+});
+
+const inventory = require('../services/inventory');
+
+test('two buyers competing for the last unit get one hold, released once on cancellation', async () => {
+  const listing = db.doc('listings/last');
+  await listing.set({ userId: 'merchant', quantity: 1, listingPrice: 50, status: 'active' });
+  const intents = ['pi_first', 'pi_second'].map(id => ({
+    id, livemode: false, metadata: { listing_id: listing.id, seller_id: 'merchant' }
+  }));
+  const results = await Promise.all(intents.map(intent => inventory.reserve(db, intent, 50)));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await listing.get()).get('reservedQuantity'), 1);
+  const winner = intents[results.indexOf(true)];
+  const webhook = harness({ firestore: db, firebaseAdmin: admin,
+    metadata: { ...winner.metadata, inventory_hold: '1' } });
+  assert.equal(await webhook.deliver(winner.id, 'bad', 'canceled'), 400);
+  assert.equal((await listing.get()).get('reservedQuantity'), 1);
+  assert.equal(await webhook.deliver(winner.id, 'test-signature', 'canceled'), 200);
+  assert.equal(await webhook.deliver(winner.id, 'test-signature', 'canceled'), 200);
+  assert.equal((await listing.get()).get('reservedQuantity'), 0);
+  assert.equal((await listing.get()).get('quantity'), 1);
+});
+
+test('paid stock, discounts and order commit once together after a failed attempt', async () => {
+  const id = 'pi_stock';
+  const listing = db.doc('listings/stock');
+  const hold = db.doc('inventoryHolds/' + id);
+  const h = await checkout(id, { listingId: listing.id });
+  const intent = { id, livemode: false, metadata: { listing_id: listing.id, seller_id: h.sellerRef.id } };
+  await listing.set({ userId: h.sellerRef.id, quantity: 2, listingPrice: 500, status: 'active' });
+  await h.sellerRef.set({ sellerFeeWaiversRemaining: 1 });
+  assert.equal(await inventory.reserve(db, intent, 500), true);
+  assert.equal(await h.deliver(), 500);
+  assert.equal((await hold.get()).exists, true);
+  assert.equal((await listing.get()).get('quantity'), 2);
+  assert.equal((await h.orders.get()).size, 0);
+  await h.buyerRef.set({ buyerDiscountRemaining: 2 });
+  assert.equal(await h.deliver(), 200);
+  assert.equal(await h.deliver(), 200);
+  assert.equal((await hold.get()).exists, false);
+  const item = await listing.get();
+  assert.equal(item.get('quantity'), 1);
+  assert.equal(item.get('totalSales'), 1);
+  assert.equal(item.get('reservedQuantity'), 0);
+  assert.equal((await h.orders.get()).size, 1);
+  assert.equal((await h.buyerRef.get()).get('buyerDiscountRemaining'), 1);
+  assert.equal((await h.sellerRef.get()).get('sellerFeeWaiversRemaining'), 0);
 });

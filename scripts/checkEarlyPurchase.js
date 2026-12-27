@@ -47,8 +47,10 @@ const db = {
 const routes = {};
 const app = { post: (url, ...handlers) => { routes[url] = handlers.at(-1); }, get: (url, ...handlers) => { routes[url] = handlers.at(-1); } };
 const scope = {
+  canPurchase: require('../public/js/core/inventory.mjs').canPurchase,
+  inventory: { reserve: async () => true },
   app, db, isReleaseLive, NOT_RELEASED_MESSAGE, verifyAuth: null, stripeLive: false, staticPth: "/site", path,
-  process: { env: { STRIPE_PUBLISHABLE_KEY: "pk_test_x" } },
+  process: { env: { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8181", STRIPE_PUBLISHABLE_KEY: "pk_test_x" } },
   console: { log() {}, error() {} },
   stripe: { paymentIntents: { create: async () => { payments++; return { client_secret: "s", livemode: false }; } } },
   isAuthenticationEligible: () => false,

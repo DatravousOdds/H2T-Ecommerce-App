@@ -85,8 +85,8 @@ if(!currentUser) {
 
         try {
             await initializeCheckout();
-        } catch {
-            displayCheckoutError("Payment setup failed. Please try again later.");
+        } catch (error) {
+            displayCheckoutError(error.status === 409 ? 'This item is no longer available.' : 'Payment setup failed. Please try again later.');
         }
     }
 }
@@ -131,7 +131,7 @@ async function initializeCheckout() {
         body: JSON.stringify( { priceData: [queryItem] } )
     })
     
-    if(!response.ok) throw new Error(`Server Error`);
+    if(!response.ok) throw Object.assign(new Error('Server error'), {status: response.status});
 
     const { clientSecret, publishableKey, livemode } = await response.json();
     const key = publishableKey || (livemode ? defaultLiveKey : null);

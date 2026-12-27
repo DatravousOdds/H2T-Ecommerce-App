@@ -4,13 +4,14 @@ import { checkUserStatus } from "../../../../auth/auth.js";
 import {
   collection,
   db,
-  deleteDoc,
+  runTransaction,
   doc,
   getDocs,
   query,
   updateDoc,
   where,
 } from "../../../../api/firebase-client.js";
+import { stockCount, availableUnits } from '../../../../core/inventory.mjs';
 import { escapeHtml } from "../../../../core/escapeHtml.js";
 import { isPaidOrder, salePrice } from "../../../../core/paidOrder.js";
 import { renderListingCategories, showListingCategoriesUnavailable } from "../salesReport/listingCategories.js";
@@ -34,9 +35,6 @@ const listBtn = document.getElementById('list-products-btn').addEventListener('c
  *     availableForTrade, createdAt, listingId,
  *     images: [{ url, path, isPrimary, index }] }
  *
- * Two real gaps in the current schema, handled defensively below rather
- * than assumed away:
- *   - no stock/quantity field exists yet -> shown as "--"
  *   - no view-count field exists yet -> shown as "--"
  */
 
@@ -138,8 +136,8 @@ function activeProductsRow(listing) {
       </td>
       <td>
         <div class="stock-info">
-          <span class="stock-number">--</span>
-          <span class="stock-status in-stock">In Stock</span>
+          <span class="stock-number">${availableUnits(listing)}</span>
+          <span class="stock-status in-stock">${availableUnits(listing) ? "In Stock" : "Reserved"}</span>
         </div>
       </td>
       <td>$${Number(listing.listingPrice || 0).toFixed(2)}</td>
@@ -326,7 +324,11 @@ async function fetchSellerListings(userId) {
   const q = query(listingsRef, where("userId", "==", userId));
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+  return snapshot.docs.map(docSnap => {
+    const listing = { id: docSnap.id, ...docSnap.data() };
+    if (listing.status === "active" && stockCount(listing) === 0) listing.status = "out-of-stock";
+    return listing;
+  });
 }
 
 async function fetchTotalSales(userId) {
@@ -371,10 +373,7 @@ const PRICE_RANGE_FILTER_IDS = {
   "price-priceRange4": [150, Infinity],
 };
 
-// "New listings" and "Low stock" have no backing field yet (no stock/quantity
-// or "listed recently" data exists on a listing -- same schema gap noted at
-// the top of this file), so they're left unwired rather than silently
-// filtering everything to zero results.
+// Low-stock and recent-listing thresholds have not been defined.
 const STATUS_FILTER_IDS = {
   "listType-active": "active",
   "listType-OutOfStock": "out-of-stock",
@@ -459,7 +458,11 @@ async function pauseListing(listingId) {
 }
 
 async function deleteListing(listingId) {
-  await deleteDoc(doc(db, "listings", listingId));
+  const ref = doc(db, "listings", listingId);
+  await runTransaction(db, async tx => {
+    if ((await tx.get(ref)).data()?.reservedQuantity > 0) throw Error("Checkout in progress");
+    tx.delete(ref);
+  });
 
   allListings = allListings.filter((l) => l.id !== listingId);
   refreshProductTables();
@@ -520,7 +523,7 @@ function initProductRowListeners() {
       return;
     }
 
-    const editBtn = e.target.closest(".action-button.edit");
+    const editBtn = e.target.closest(".action-button.edit, .action-button.restock");
     if (editBtn) {
       const listingId = editBtn.closest(".product-row")?.dataset.productId;
       if (listingId) window.location.href = `/seller?listingId=${listingId}`;

@@ -1,3 +1,4 @@
+import { canPurchase } from './inventory.mjs';
 import { usernameErrorMessage } from "./username.js";
 import { collection, addDoc, getDocs, where, query, limit, getDoc, startAfter, orderBy } from '../api/firebase-client.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app } from '../api/firebase-client.js';
@@ -736,7 +737,7 @@ const loadProducts = async (field,categoryMeta, state = { lastVisible: null, fil
   // upcoming ones too, so it's exempted here and does its own filtering.
   if (field === "listingType") return menProducts;
 
-  return menProducts.filter((docSnap) => isReleaseLive(docSnap.data()));
+  return menProducts.filter((docSnap) => canPurchase(docSnap.data()));
 
 };
 
@@ -761,7 +762,7 @@ async function loadNewestProducts(state) {
   const docs = querySnapshot.docs;
   state.lastVisible = docs[docs.length - 1];
   state.hasMore = docs.length === 48;
-  return docs.filter(doc => isReleaseLive(doc.data()));
+  return docs.filter(doc => canPurchase(doc.data()));
 }
 
 const renderFilterTags = (filterTagsArray) => {
@@ -1027,6 +1028,7 @@ function getPriceMomentum(currentPrice, previousPrice) {
 }
 
 const displayProducts = (products, containerElement) => {
+  products = products.filter(doc => canPurchase(doc.data()));
   const productsContainer = document.getElementById(`${containerElement}`);
   // Photos already on screen are moved into the new cards so they don't flash.
   const shownPhotos = new Map([...productsContainer.querySelectorAll(".image-custom")].map((img) => [img.src, img]));

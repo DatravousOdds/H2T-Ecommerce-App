@@ -14,7 +14,7 @@ function slice(start, end) {
 const start = Date.parse("2027-01-01T08:00:00Z");
 let now = start, intent;
 const records = {
-  listings: { shoes: { userId: "seller", listingPrice: 250, productName: "Dunk Low", brand: "Nike", size: "10" } },
+  listings: { shoes: { status: "active", userId: "seller", listingPrice: 250, productName: "Dunk Low", brand: "Nike", size: "10" } },
   userProfiles: { seller: {}, buyer: {} },
   sellerPromos: {}
 };
@@ -39,6 +39,8 @@ vm.runInNewContext([
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },
   ...require("../services/releaseDates"),
+  canPurchase: require('../public/js/core/inventory.mjs').canPurchase,
+  inventory: { reserve: async () => { throw Error("Test checkout must leave live inventory alone"); } },
   isAuthenticationEligible: () => false,
   db: { collection: name => ({ doc: id => ({ get: async () => ({
     exists: !!records[name][id], data: () => records[name][id]
@@ -76,6 +78,7 @@ async function request(path, body, uid = "buyer") {
     assert.equal(summary.total, 250 + buyerFee);
     const session = await request("/create-checkout-session", { priceData: [item] });
     assert.equal(session.livemode, false);
+    assert.equal(intent.metadata.inventory_hold, undefined);
     assert.equal(session.publishableKey, env.STRIPE_PUBLISHABLE_KEY);
     function verify(total) {
       const order = JSON.parse(intent.metadata.item);

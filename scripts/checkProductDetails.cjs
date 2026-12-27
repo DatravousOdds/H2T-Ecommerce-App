@@ -39,15 +39,16 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
                 }`);
             if (url.pathname === '/fixture') {
                 reads++;
-                return route.fulfill({json: product && {productName:'Test shoe', userId:'seller',
+                return route.fulfill({json: product && {productName:'Test shoe', userId:'seller', status:'active',
                     images:[{url:'/images/default-avatar.svg'}, {url:'/images/shield-logo.svg'}], ...product}});
             }
             if (url.pathname === '/js/auth/auth.js') return js('export const checkUserStatus=()=>new Promise(resolve=>window.resolveUser=resolve)');
             if (url.pathname === '/js/components/cartDrawer.js') return js('export async function initCartDrawer() {}');
             if (url.pathname === '/js/core/global.js') return js(`
+                export { released as isReleaseLive } from '/js/core/inventory.mjs';
                 export const formatFirebaseDate=()=>{}, addToCart=()=>{}, createCartItemInFirebase=()=>{},
                     getUserProfile=()=>new Promise(()=>{}), updateResultsCount=()=>{}, handleFavoriteClick=()=>{},
-                    getCartItems=()=>[], renderProductSkeletons=()=>{}, renderRatingStars=()=>{}, isReleaseLive=()=>true,
+                    getCartItems=()=>[], renderProductSkeletons=()=>{}, renderRatingStars=()=>{},
                     getPriceMomentum=()=>({}), revealImageWhenLoaded=(img,done)=>img.complete?done():img.onload=done;`);
             if (url.pathname.endsWith('/sales-history')) {
                 salesRequests++;
@@ -127,6 +128,11 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await page.getByRole('button',{name:'Try again'}).waitFor();
         assert.equal(await page.locator('.skeleton-item:visible').count(), 0);
         console.log('PASS missing listing recovery');
+        await openProduct({listingPrice:100,quantity:0});
+        await page.evaluate(()=>window.resolveUser(null));
+        await page.getByText('Currently unavailable',{exact:true}).waitFor();
+        assert.equal(await page.locator('#buyBtn').isVisible(), false);
+        console.log('PASS unavailable stock disables purchase');
         const untrusted = '<img src=x onerror="window.injected=true">';
         await openProduct({listingPrice:100, shipping:{service_name:untrusted}, description:untrusted});
         await page.evaluate(()=>window.resolveUser(null));

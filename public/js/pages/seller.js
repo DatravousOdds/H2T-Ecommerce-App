@@ -1,6 +1,7 @@
 import { checkUserStatus, updateCachedUser } from '../auth/auth.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app, getDoc, updateDoc, Timestamp } from '../api/firebase-client.js';
-import { collection, setDoc } from '../api/firebase-client.js';
+import { stockCount } from '../core/inventory.mjs';
+import { collection, setDoc, runTransaction } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
@@ -62,6 +63,8 @@ const releaseDateSection = document.getElementById('releaseDateSection');
 const productReleaseDate = document.getElementById('releaseDate');
 const productCategory = document.getElementById('category');
 const productDescription = document.getElementById('description');
+const productQuantity = document.getElementById('quantity');
+let loadedCount;
 const productPrice = document.getElementById('price');
 const productSize = document.getElementById("size");
 const sizeInfo = document.getElementById("sizeInfo");
@@ -764,6 +767,11 @@ function populateFormForEdit(existing) {
     productBrand.value = existing.brand || '';
     productColor.value = existing.color || '';
     productCondition.value = existing.condition || '';
+    loadedCount = stockCount(existing);
+    productQuantity.value = loadedCount;
+    productQuantity.min = '0';
+    if (!loadedCount) document.getElementById('quantity-help').textContent =
+        'Enter the units you still have to restock. Leave 0 to keep this listing unavailable.';
     productPrice.value = existing.listingPrice ?? '';
 
     productDescription.value = existing.description || '';
@@ -1141,6 +1149,7 @@ function resetForm() {
     productTitle.value = '';
     productCategory.value = '';
     productDescription.value = '';
+    productQuantity.value = '1';
     productPrice.value = '';
     productBrand.value = '';
     productCondition.value = '';
@@ -1189,6 +1198,10 @@ function resetForm() {
 
 
 function validationInformation() {
+    if (!productQuantity.reportValidity() || !Number.isSafeInteger(productQuantity.valueAsNumber)) {
+        productQuantity.focus();
+        return false;
+    }
     if(!validateImages()) return false;
     if(!validateProductInfo()) return false;
     return true;
@@ -1354,6 +1367,7 @@ function collectListingInfo(status = 'active') {
         listing.originalPrice = previousListingPrice;
     }
 
+    listing.quantity = productQuantity.valueAsNumber;
     listing.listingPrice = enteredPrice;
     listing.productName = productTitle.value.trim();
     listing.userId = currentUser.userId;
@@ -1828,11 +1842,21 @@ async function uploadVideoToFirebase(videoData, userId, listingId) {
 async function saveListingToFirebase(data) {
     try {
         if (isEditing) {
-            await updateDoc(doc(db, 'listings', listing.listingId), data);
+            const ref = doc(db, 'listings', listing.listingId);
+            await runTransaction(db, async tx => {
+                const current = (await tx.get(ref)).data();
+                if (!current || current.userId !== currentUser.userId || current.reservedQuantity > 0 ||
+                    stockCount(current) !== loadedCount) {
+                    throw Object.assign(new Error('Stock changed or checkout in progress. Refresh before editing.'), {stockConflict: true});
+                }
+                tx.update(ref, data);
+            });
+            loadedCount = data.quantity;
             // console.log("Document updated with the ID: ", listing.listingId);
             return listing.listingId;
         }
 
+        if (!Number.isSafeInteger(data.quantity) || data.quantity < 1) throw Error('Invalid quantity');
         await setDoc(doc(db, 'listings', listing.listingId), data);
         // console.log("Document written with the ID: ", listing.listingId);
         return listing.listingId;
@@ -1869,7 +1893,7 @@ async function uploadListing() {
     } catch (e) {
         savingModal.close();
         console.error("Error occurred when uploading listing: ", e);
-        alert("Something went wrong while posting your listing. Please try again.");
+        alert(e.stockConflict ? e.message : "Something went wrong while posting your listing. Please try again.");
     }
 }
 
@@ -1902,7 +1926,7 @@ async function saveDraft() {
         }
     } catch (e) {
         console.error("Error occurred when saving draft: ", e);
-        alert("Something went wrong while saving your draft. Please try again.");
+        alert(e.stockConflict ? e.message : "Something went wrong while saving your draft. Please try again.");
     } finally {
         hideLoader(mainEl);
     }
