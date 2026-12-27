@@ -20,6 +20,9 @@ export const colors = [
 // Inches and pounds, by category without the men-/women- part.
 export const CATEGORY_DEFAULTS = {
     'sneakers':    { length: 14, width: 10, height: 6,  weight: 2.5 },
+    'shoes':       { length: 14, width: 10, height: 6,  weight: 3.0 },
+    'apparel':     { length: 14, width: 12, height: 4,  weight: 1.5 },
+    'bags':        { length: 14, width: 12, height: 6,  weight: 3.0 },
     't-shirts':    { length: 12, width: 9,  height: 2,  weight: 0.5 },
     'hoodies':     { length: 14, width: 12, height: 4,  weight: 1.5 },
     'pants':       { length: 14, width: 10, height: 3,  weight: 1.0 },
