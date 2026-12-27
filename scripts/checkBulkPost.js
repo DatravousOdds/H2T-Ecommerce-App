@@ -199,6 +199,21 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   await shop.bulk.postItem("ann", id("e"));
   assert.deepEqual([shop.quotes.length, shop.quotes[3].fromPostalCode, shop.listings().length], [4, "10001", 5]);
 
+  // Label prices before posting: once per kind, and posting then uses the same price
+  shop = setup([item("a")], { ship: "prepaid" });
+  assert.deepEqual(await shop.bulk.labelPrices("ann", ["sneakers", "bags", "sneakers"]), { ok: true, prices: { sneakers: 8.78, bags: 8.78 } });
+  assert.deepEqual(shop.quotes, [ask(14, 10, 6, 2.5), ask(14, 12, 6, 3)]);
+  await shop.bulk.postItem("ann", id("a"));
+  assert.deepEqual([shop.quotes.length, shop.listing("a").shipping.estimateRate], [2, 8.78]);
+  for (const kinds of [[], [""], ["sneakers", "sofas"], ["constructor"], ["men-sneakers"]]) assert.equal((await shop.bulk.labelPrices("ann", kinds)).code, "invalid", String(kinds));
+  shop.hooks.quote = async ({ weight }) => { if (weight.value === 1.5) throw new Error("ShipStation is down"); return [{ carrierCode: "x", shipmentCost: 5, otherCost: 0 }]; };
+  assert.deepEqual((await shop.bulk.labelPrices("ann", ["apparel", "hats"])).prices, { apparel: null, hats: 5 }, "one that fails doesn't lose the others");
+  for (const profile of [null, {}, { ...phone, shipping: { ...phone.shipping, zipCode: "" } }]) {
+    shop = setup([item("a")], { profile });
+    result = await shop.bulk.labelPrices("ann", ["sneakers"]);
+    assert.deepEqual([result.ok, result.status, result.code, shop.quotes.length], [false, 409, "address", 0]);
+  }
+
   // No price: the item stays, and trying again asks again
   const free = { carrierCode: "x", serviceCode: "x", serviceName: "X", shipmentCost: 0, otherCost: 0 };
   for (const quote of [async () => { throw new Error("ShipStation is down"); }, async () => [], async () => [free, { ...free, shipmentCost: undefined }]]) {
@@ -295,6 +310,9 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   const post = (uid) => fetch(`http://127.0.0.1:${server.address().port}/api/bulk/items/${id("a")}/post`, { method: "POST", headers: uid && { Authorization: `Bearer ${uid}` } });
   try {
     assert.equal((await post()).status, 401);
+    const labels = (query, headers = { Authorization: "Bearer ann" }) => fetch(`http://127.0.0.1:${server.address().port}/api/bulk/labels${query}`, { headers });
+    assert.deepEqual([(await labels("?kinds=sneakers", {})).status, (await labels("")).status, (await labels("?kinds=a&kinds=b")).status], [401, 400, 400]);
+    assert.deepEqual(await (await labels("?kinds=sneakers,hats")).json(), { prices: { sneakers: 8.78, hats: 8.78 } });
     assert.equal((await post("bob")).status, 404);
     const answer = await post("ann");
     assert.deepEqual([answer.status, (await answer.json()).listing.id], [200, id("a")]);

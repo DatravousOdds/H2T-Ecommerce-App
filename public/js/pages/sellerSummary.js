@@ -51,6 +51,8 @@ function renderPromotion(promo, priceText, estimate) {
     setText('promoStamp', partial ? 'PARTIAL' : 'FEES');
     setText('promoSavings', !active ? 'List by Dec 31 to qualify on your first $10,000 in 2027 sales.' :
         estimate ? 'You save ' + formatCents(savings) + ' on this sale.' : 'Applied automatically at checkout.');
+    // Bulk upload shows this banner too, and hides what is about the one-item form's price
+    document.getElementById('promoSavings').classList.toggle('promo-one-sale', active && !!estimate);
     if (codeWaiver) {
         setText('promoSummary', 'How the waiver works');
         setText('promoTerms', 'Your promo code covers the seller fee on your next eligible sale.');
@@ -61,6 +63,10 @@ function renderPromotion(promo, priceText, estimate) {
             'Publish at least one listing by December 31, 2026, Pacific time. The waiver starts January 1, 2027. Payment processing fees still apply.');
     }
 }
+
+// Bulk upload shows the same fees
+let gotPromotion;
+export const promotionReady = new Promise((resolve) => { gotPromotion = resolve; });
 
 export function initListingSummary(readDraft, photoGrid, idToken) {
     let promotion;
@@ -142,6 +148,7 @@ export function initListingSummary(readDraft, photoGrid, idToken) {
             promotion = {};
             status.textContent = 'Showing standard fees. Any eligible waiver will apply at checkout.';
         }
+        gotPromotion(promotion);
         refresh();
     }
     loadPromotion();

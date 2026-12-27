@@ -379,6 +379,12 @@ export async function initBulkUpload() {
         edited: saveSoon,
         redraw: (focus) => swap(() => { redraw(); focusTop(); focus(); }),
         toast: showToast,
+        ship: () => ship, // How the whole batch ships, unless an item says otherwise
+        setShip(next) {
+            ship = next;
+            saveSoon();
+        },
+        request,
     };
     const groupScreen = createGroupScreen(group, desk);
     const reviewScreen = createReviewScreen(review, desk);
@@ -415,12 +421,9 @@ export async function initBulkUpload() {
             added.hidden = view === 'group' || view === 'review' || !photos.length;
             find('.bulk-back span').textContent = { group: 'Add more photos', review: 'Back to grouping' }[view] ?? 'List one item instead';
             // There is one promo banner, and seller.js fills it in wherever it is
-            if (open && before === 'form') {
-                promo.replaceWith(promoHome);
-                find('.bulk-promo').append(promo);
-            } else if (!open) {
-                promoHome.replaceWith(promo);
-            }
+            if (open && before === 'form') promo.replaceWith(promoHome);
+            if (open) find(view === 'review' ? '.bulk-side-promo' : '.bulk-promo').append(promo);
+            else promoHome.replaceWith(promo);
             if (view === 'group') groupScreen.draw();
             if (view === 'review') reviewScreen.enter();
             scrollTo(0, 0);

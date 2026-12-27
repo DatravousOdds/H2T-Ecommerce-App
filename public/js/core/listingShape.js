@@ -33,6 +33,9 @@ export const CATEGORY_DEFAULTS = {
     'other':       { length: 12, width: 9,  height: 4,  weight: 1.0 },
 };
 
+// 'men-sneakers' is packed as 'sneakers'
+export const packageKind = (category) => category.split('-')[1] ?? 'other';
+
 // What a carrier needs to know about where a prepaid package leaves from
 export const isCompleteShipFrom = (shipping) => ['address', 'city', 'state', 'zipCode', 'country'].every(field => shipping?.[field]);
 

@@ -139,10 +139,9 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
     return quotes.get(key).rate;
   }
 
-  // The cheapest label for the category's usual box, in the shape the one-item form saves
-  async function prepaidShipping(category, zipCode) {
+  // The cheapest label for the usual box of a kind of item, in the shape the one-item form saves
+  async function prepaidShipping(kind, zipCode) {
     const { CATEGORY_DEFAULTS, rateRequest } = await import("../../public/js/core/listingShape.js");
-    const kind = category.split("-")[1] ?? "other";
     const { length, width, height, weight } = CATEGORY_DEFAULTS[kind];
     const parcel = { length: String(length), width: String(width), height: String(height), weight: String(weight), category: kind };
     // Always a box, even for "other": it's what the label is bought for, and nobody is there to spot an envelope's price
@@ -151,6 +150,29 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
       carrierCode: rate.carrierCode, serviceCode: rate.serviceCode, service_name: rate.serviceName,
       estimateRate: Number((rate.shipmentCost + rate.otherCost).toFixed(2)), parcel,
     };
+  }
+
+  /**
+   * What a prepaid label would cost for each kind of item, so the seller sees it before
+   * posting. Posting within 10 minutes uses the same price.
+   * @param {string[]} kinds  as packageKind() names them
+   * @returns {Promise<{ok:true, prices:Object<string, number|null>} | {ok:false, status:number, code:string, message:string}>} null: no price right now
+   */
+  async function labelPrices(uid, kinds) {
+    const { CATEGORIES, isCompleteShipFrom, packageKind } = await import("../../public/js/core/listingShape.js");
+    const known = new Set(CATEGORIES.map(packageKind));
+    if (!kinds.length || !kinds.every((kind) => known.has(kind))) return { ok: false, status: 400, code: "invalid", message: "We couldn't read that. Refresh the page and try again." };
+    const from = (await db.collection("userProfiles").doc(uid).get()).data()?.shipping;
+    if (!isCompleteShipFrom(from)) return { ok: false, status: 409, code: "address", message: "Add the address you ship from first." };
+    const prices = await Promise.all([...new Set(kinds)].map(async (kind) => {
+      try {
+        return [kind, (await prepaidShipping(kind, from.zipCode)).estimateRate];
+      } catch (error) {
+        console.error("Bulk upload couldn't get a shipping price:", error.message);
+        return [kind, null];
+      }
+    }));
+    return { ok: true, prices: Object.fromEntries(prices) };
   }
 
   // The item isn't on the desk. Either an earlier request posted it, or it never was this seller's.
@@ -185,11 +207,11 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
     if (!hasContact(profile.data())) return refuse("contact", "Add your name and a 10-digit phone number first.", desk);
     let shipping = "";
     if (ship === "prepaid") {
-      const { isCompleteShipFrom } = await import("../../public/js/core/listingShape.js");
+      const { isCompleteShipFrom, packageKind } = await import("../../public/js/core/listingShape.js");
       const from = profile.data().shipping;
       if (!isCompleteShipFrom(from)) return refuse("address", "Add the address you ship from first.", desk);
       try {
-        shipping = await prepaidShipping(item.category, from.zipCode);
+        shipping = await prepaidShipping(packageKind(item.category), from.zipCode);
       } catch (error) {
         console.error("Bulk upload couldn't get a shipping price:", error.message);
         return refuse("rates", "We couldn't get a shipping price. Try again, or ship this item yourself.", desk);
@@ -242,7 +264,7 @@ function createBulkUpload({ db, bucket, quoteRates, now = Date.now }) {
     return postedOrGone(uid, itemId);
   }
 
-  return { open, save, savePhoto, postItem };
+  return { open, save, savePhoto, labelPrices, postItem };
 }
 
 // Same rule as readSellerContact() in seller.js. Shipping labels use this phone number.
@@ -304,7 +326,7 @@ async function clean(edits) {
   return { cleaned: { rev: edits.rev, ship: edits.ship, unsorted: edits.unsorted, items } };
 }
 
-/** Every answer carries the whole desk, so the page has one way to redraw. Only photos, and requests we couldn't read, come back without it. */
+/** Every answer carries the whole desk, so the page has one way to redraw. Only photos, label prices, and requests we couldn't read, come back without it. */
 function registerBulkRoutes(app, bulk, verifyAuth) {
   // Express 4 doesn't catch these, and one that escapes stops the whole server
   const route = (handler) => async (req, res) => {
@@ -335,6 +357,7 @@ function registerBulkRoutes(app, bulk, verifyAuth) {
   app.put("/api/bulk/photos/:id", verifyAuth, limitUploads, express.raw({ type: () => true, limit: "10mb" }), route(async (req, res) => {
     send(res, await bulk.savePhoto(req.token.uid, req.params.id, req.body));
   }));
+  app.get("/api/bulk/labels", verifyAuth, route(async (req, res) => send(res, await bulk.labelPrices(req.token.uid, String(req.query.kinds ?? "").split(",")))));
   app.post("/api/bulk/items/:id/post", verifyAuth, route(async (req, res) => send(res, await bulk.postItem(req.token.uid, req.params.id))));
 }
 

@@ -4,6 +4,7 @@ import { escapeHtml } from '../core/escapeHtml.js';
 import { CATEGORY_FIELDS, sizeOptions } from '../core/listingShape.js';
 import { initPhotoDrag } from './bulkDrag.js';
 import { countPhotos, holdOrDrag, itemName, NEW, newItem } from './bulkGroup.js';
+import { createBatchSide } from './bulkSide.js';
 
 const LOOSE = 'loose'; // Where photos that aren't in an item are
 
@@ -11,6 +12,7 @@ const WARNING = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" str
 const LEFT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>';
 
 const SCREEN = `
+    <div class="bulk-main">
     <div class="bulk-one-top"><button type="button" class="bulk-back" data-do="close">${LEFT}All items</button><span></span></div>
     <h2 tabindex="-1"></h2>
     <p>Your work saves as you go. Open an item to check it.</p>
@@ -20,7 +22,9 @@ const SCREEN = `
         <div class="bulk-strip" data-strip="${LOOSE}"></div>
         <div class="bulk-picked"><p role="status"></p><div></div></div>
     </section>
-    <div class="bulk-one-next"><button type="button" class="btn" data-do="next"></button></div>`;
+    <div class="bulk-one-next"><button type="button" class="btn btn-primary" data-do="next"></button></div>
+    </div>
+    <aside class="bulk-side" aria-label="Totals and shipping"></aside>`;
 
 const phone = matchMedia('(max-width: 640px)');
 
@@ -47,8 +51,11 @@ function form({ id, category }, optionalOpen) {
             ${field(id, 'description', 'Description', `<textarea id="bulk-description-${id}" data-field="description" maxlength="${LIMITS.description}" aria-describedby="bulk-hint-${id}"></textarea><p class="bulk-hint" id="bulk-hint-${id}">Add any flaws and what's included, like the box.</p>`, true)}
         </div>
         <details class="bulk-optional"${optionalOpen ? ' open' : ''}>
-            <summary><b>Optional</b><span>Color</span></summary>
-            <div class="bulk-fields">${field(id, 'color', 'Color', select('color', choices('color')))}</div>
+            <summary><b>Optional</b><span>Color, shipping</span></summary>
+            <div class="bulk-fields">
+                ${field(id, 'color', 'Color', select('color', choices('color')))}
+                ${field(id, 'ship', 'Shipping', select('ship', '<option value="">Same as the batch</option><option value="prepaid">Hexxo prepaid label</option><option value="own">Ship it myself</option>'))}
+            </div>
         </details>
         <label class="bulk-check"><input type="checkbox" id="bulk-checked-${id}" data-field="checked"> I checked these details and they match my item</label>`;
 }
@@ -56,14 +63,17 @@ function form({ id, category }, optionalOpen) {
 /**
  * @param {HTMLElement} root
  * @param {{unsorted:()=>string[], looseCount:()=>number, items:()=>Object[], urlOf:(id:string)=>string, newId:()=>string, swap:(change:()=>void)=>void,
- *   arrange:(unsorted:string[], items:Object[], deleted?:string[])=>void, edited:()=>void, redraw:(focus:()=>void)=>void, toast:(text:string, undo?:()=>void)=>void}} desk
+ *   arrange:(unsorted:string[], items:Object[], deleted?:string[])=>void, edited:()=>void, redraw:(focus:()=>void)=>void, toast:(text:string, undo?:()=>void)=>void,
+ *   ship:()=>string, setShip:(ship:string)=>void, request:(path:string)=>Promise<Object>}} desk
  *   edited: something in an item changed. redraw: draw whichever screen is showing, then focus
  * @returns {{enter:()=>void, draw:()=>void, refresh:()=>void, sync:()=>void}}
  */
-export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, newId, swap, arrange, edited, redraw, toast }) {
+export function createReviewScreen(root, desk) {
+    const { unsorted, looseCount, items, urlOf, newId, swap, arrange, edited, redraw, toast } = desk;
     root.innerHTML = SCREEN;
     const find = (selector) => root.querySelector(selector);
     const list = find('.bulk-list');
+    const side = createBatchSide(find('.bulk-side'), desk);
     const cardOf = (id) => list.querySelector(`[data-item="${id}"]`);
     let open = ''; // the open item's id
     let optionalOpen = false;
@@ -94,7 +104,7 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
                 ${isItem ? button(`data-move="${LOOSE}"`, 'Take out') : ''}
                 ${isItem && count === 1 && selected[0] !== ids[0] ? button('data-do="cover"', 'Make cover') : ''}
                 ${isItem && count === ids.length ? '' : button(`data-move="${NEW}"`, 'New item')}
-                ${button('data-do="delete"', 'Delete')}
+                <button type="button" class="bulk-quiet" data-do="delete">Delete</button>
                 ${rest ? `<div class="bulk-others"><span>Or add to:</span>${rest}</div>` : ''}`;
             if (actions.drawn !== html) actions.innerHTML = actions.drawn = html; // Else the keyboard would lose its place
         });
@@ -131,7 +141,7 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
                 <div class="bulk-strip" data-strip="${item.id}" data-sort>${photos(item.photoIds, true)}</div>
                 <div class="bulk-picked"><p role="status"></p><div></div></div>
                 ${form(item, optionalOpen)}
-                <div class="bulk-foot"><button type="button" class="btn btn-secondary" id="bulk-combine-${item.id}" data-do="combining" aria-expanded="${combining}"${items().length > 1 ? '' : ' hidden'}>Combine items</button><button type="button" class="btn btn-secondary" data-do="remove">Remove item</button><button type="button" class="btn" data-do="next"></button></div>
+                <div class="bulk-foot"><button type="button" class="btn btn-secondary" id="bulk-combine-${item.id}" data-do="combining" aria-expanded="${combining}"${items().length > 1 ? '' : ' hidden'}>Combine items</button><button type="button" class="bulk-quiet" data-do="remove">Remove item</button><button type="button" class="btn btn-primary" data-do="next"></button></div>
                 ${combining && items().length > 1 ? `<div class="bulk-combine"><b>Which item belongs with this one?</b><div class="bulk-others">${others(item.id, 'combine')}</div></div>` : ''}
             </div>` : ''}`;
         const cover = box.querySelector('.bulk-row img');
@@ -178,13 +188,8 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
             pill.textContent = missing.length ? '⚠ Needs review' : 'Ready to post';
             pill.classList.toggle('bulk-ready', !missing.length);
         });
-        const current = all.find(({ id }) => id === open);
-        root.querySelectorAll('[data-do="next"]').forEach((button) => {
-            button.textContent = nextAfter(open) ? 'Next item' : 'Done';
-            const isRed = !!current && !needs(current).length; // Red once there is nothing left to do here
-            button.classList.toggle('btn-primary', isRed);
-            button.classList.toggle('btn-secondary', !isRed);
-        });
+        root.querySelectorAll('[data-do="next"]').forEach((button) => { button.textContent = nextAfter(open) ? 'Next item' : 'Done'; });
+        side.draw();
     }
 
     // The next one that still needs something, going round to the top
