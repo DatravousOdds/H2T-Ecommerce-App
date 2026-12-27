@@ -3,6 +3,7 @@ import { checkUserStatus } from '../auth/auth.js';
 import { isReleaseLive, loadProducts, kidsRange, womenRange, mensRange, displayProducts, renderProductSkeletons } from '../core/global.js';
 import { setButtonLoading } from '../components/pageLoader.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
+import '../components/filterPanel.js';
 import { db, collection, where, query, getDocs, limit, startAfter, orderBy } from '../api/firebase-client.js';
 
 
@@ -25,17 +26,6 @@ const maxPrice = params.has("maxPrice") ? parseFloat(params.get("maxPrice")) : n
 const isOnSaleFilter = params.get("onSale") === "true";
 const isShopLanding = !activeFilter && !maxPrice && !isOnSaleFilter && params.get("sort") !== "newest";
 const isNewestFilter = isShopLanding || params.get("sort") === "newest";
-
-const filterPanel = document.querySelector(".shop-filters");
-const desktop = window.matchMedia("(min-width: 992px)");
-const syncFilterPanel = () => {
-  filterPanel.open = desktop.matches;
-  // On desktop the summary is only a heading, so keyboard users skip it too.
-  filterPanel.querySelector("summary").tabIndex = desktop.matches ? -1 : 0;
-};
-syncFilterPanel();
-desktop.addEventListener("change", syncFilterPanel);
-
 
 const state = {
   lastVisible: null,

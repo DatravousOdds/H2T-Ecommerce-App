@@ -142,6 +142,10 @@
   top: 80px; /* .navbar height in style2.css */
 }
 
+.product-page:has(.shop-filters) {
+  scroll-margin-top: 80px;
+}
+
 .shop-filters summary {
   cursor: pointer;
   padding-block: 0.625rem;
@@ -196,6 +200,10 @@
   .shop-filters {
     top: 64px; /* phone .navbar height in style2.css */
   }
+
+  .product-page:has(.shop-filters) {
+    scroll-margin-top: 64px;
+  }
 }
 
 @media (min-width: 992px) {
@@ -203,7 +211,7 @@
   .shop-filters {
     top: 96px;
     max-height: calc(100vh - 112px);
-    overflow-y: auto;
+    overflow: hidden auto;
     scrollbar-width: thin;
   }
 
