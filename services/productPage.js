@@ -1,6 +1,7 @@
 // Puts a listing's name, description and price into product.html before it is
 // sent. Crawlers read the raw HTML, and the page's own script only fills these
 // in later, so without this every product looks the same to them.
+const { canPurchase } = require('../public/js/core/inventory.mjs');
 const SITE_URL = "https://www.hexxo.store";
 
 // Listing text is typed by sellers, so everything going into HTML is escaped.
@@ -46,7 +47,7 @@ function renderProductPage(template, id, listing) {
     size: (listing.category !== "collectibles" && listing.size) || undefined,
     itemCondition: condition,
     offers: price
-      ? { "@type": "Offer", url, price, priceCurrency: "USD", availability: "https://schema.org/InStock", itemCondition: condition }
+      ? { "@type": "Offer", url, price, priceCurrency: "USD", availability: canPurchase(listing) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock", itemCondition: condition }
       : undefined,
   };
 

@@ -1,6 +1,7 @@
+import { canPurchase } from '../core/inventory.mjs';
 import { enableCategoryTilt } from "../components/categoryTilt.js";
 import { checkUserStatus } from '../auth/auth.js';
-import { loadProducts, displayProducts, getCartCount, renderProductSkeletons, getCartItems, isReleaseLive } from '../core/global.js';
+import { loadProducts, displayProducts, getCartCount, renderProductSkeletons, getCartItems } from '../core/global.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
 import { db, orderBy, limit, getDocs, query, collection, where } from '../api/firebase-client.js';
 import { showPageLoader, hidePageLoader } from '../components/pageLoader.js';
@@ -59,7 +60,7 @@ const justDropped = async () => {
   );
 
     const querySnapshot = await getDocs(q);
-    displayProducts(querySnapshot.docs.filter(doc => isReleaseLive(doc.data())), "justDropped");
+    displayProducts(querySnapshot.docs.filter(doc => canPurchase(doc.data())), "justDropped");
 
   } catch (error) {
     console.error("Error fetching just dropped products:", error);
@@ -78,7 +79,7 @@ const mensCollection = async () => {
   );
 
   const querySnapshot = await getDocs(q);
-  displayProducts(querySnapshot.docs.filter(doc => isReleaseLive(doc.data())), "menCollection");
+  displayProducts(querySnapshot.docs.filter(doc => canPurchase(doc.data())), "menCollection");
 
 };
 
@@ -91,7 +92,7 @@ const womenCollection = async () => {
   );
 
   const querySnapshot = await getDocs(q);
-  displayProducts(querySnapshot.docs.filter(doc => isReleaseLive(doc.data())), "womenCollection");
+  displayProducts(querySnapshot.docs.filter(doc => canPurchase(doc.data())), "womenCollection");
 
 };
 
@@ -104,7 +105,7 @@ const collectiblesCollection = async () => {
   );
 
   const querySnapshot = await getDocs(q);
-  displayProducts(querySnapshot.docs.filter(doc => isReleaseLive(doc.data())), "collectiblesCollection");
+  displayProducts(querySnapshot.docs.filter(doc => canPurchase(doc.data())), "collectiblesCollection");
 
 };
 
@@ -123,7 +124,7 @@ const belowRetailPrices = async () => {
 
   const querySnapshot = await getDocs(q);
   const filtered = querySnapshot.docs
-    .filter(doc => isReleaseLive(doc.data()))
+    .filter(doc => canPurchase(doc.data()))
     .filter(doc => doc.data().listingPrice < doc.data().originalPrice)
     .slice(0, 7);
 
@@ -161,7 +162,7 @@ async function loadHomepageCounts() {
   try {
     const q = query(collection(db, "listings"), where("status", "==", "active"));
     const querySnapshot = await getDocs(q);
-    const activeListings = querySnapshot.docs.map(doc => doc.data());
+    const activeListings = querySnapshot.docs.map(doc => doc.data()).filter(item => canPurchase(item));
 
     updateBrandCounts(brandBanners, activeListings);
     updatePriceTierCounts(priceTiers, activeListings);

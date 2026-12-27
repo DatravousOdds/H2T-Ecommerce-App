@@ -7,6 +7,7 @@ const { renderProductPage, renderProductSitemap } = require("../services/product
 
 const template = fs.readFileSync(path.join(__dirname, "../public/shop/product.html"), "utf8");
 const listing = {
+  status: "active",
   productName: "Jordan 11 Retro Low", description: "Worn twice", listingPrice: 150, brand: "Jordan",
   category: "sneakers", size: "10", condition: "like new", color: null,
   images: [{ url: "https://img.test/b.jpg" }, { url: "https://img.test/a.jpg?x=1&y=2", isPrimary: true }],

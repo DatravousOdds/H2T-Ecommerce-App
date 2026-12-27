@@ -1,8 +1,8 @@
 import { db, collection, query, where, orderBy, limit, getDocs } from '../api/firebase-client.js';
-import { isReleaseLive } from '../core/global.js';
+import { canPurchase } from '../core/inventory.mjs';
 
 // Same query/live-filter as home.js's justDropped() -- limit(7) rather than
-// 5 for the same reason: isReleaseLive() can still exclude a few (scheduled-
+// 5 for the same reason: canPurchase() can still exclude a few (scheduled-
 // but-not-yet-live drops), so overfetching a little keeps this from
 // regularly coming up short of 5 real items.
 async function fetchNewReleases() {
@@ -16,7 +16,7 @@ async function fetchNewReleases() {
 
     const snapshot = await getDocs(q);
     return snapshot.docs
-      .filter(doc => isReleaseLive(doc.data()))
+      .filter(doc => canPurchase(doc.data()))
       .slice(0, 5)
       .map(doc => ({ id: doc.id, productName: doc.data().productName || "Untitled listing" }));
   } catch (error) {

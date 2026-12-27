@@ -1,3 +1,4 @@
+import { canPurchase } from '../core/inventory.mjs';
 import { getDoc, getDocs, getCountFromServer, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
 import { formatFirebaseDate, addToCart, createCartItemInFirebase, getUserProfile, updateResultsCount, handleFavoriteClick, getCartItems, renderProductSkeletons, renderRatingStars, isReleaseLive, getPriceMomentum, revealImageWhenLoaded } from '../core/global.js';
 import { checkUserStatus } from '../auth/auth.js';
@@ -156,6 +157,12 @@ async function initActions() {
         // link instead, same ownership check as renderSellerOffersPanel()
         // below uses for the seller-offers panel.
         const isOwnListing = !!user && data.userId === user.userId;
+        if (!isOwnListing && isReleaseLive(data) && !canPurchase(data)) {
+            actions.textContent = 'Currently unavailable';
+            actions.inert = false;
+            actions.removeAttribute('aria-busy');
+            return;
+        }
         offerBtn.style.display = isOwnListing ? 'none' : '';
         addToCartBtn.style.display = isOwnListing ? 'none' : '';
         buyBtn.style.display = isOwnListing ? 'none' : '';
@@ -867,7 +874,7 @@ async function loadRelateProducts() {
     const q = query(productsCollection, ...baseConstraints, limit(20));
 
     const querySnapshot = await getDocs(q);
-    const visibleDocs = querySnapshot.docs.filter((doc) => isReleaseLive(doc.data()));
+    const visibleDocs = querySnapshot.docs.filter((doc) => canPurchase(doc.data()));
 
     if (visibleDocs.length > 0) {
         return visibleDocs;
@@ -890,7 +897,7 @@ async function loadRelateProducts() {
     const fallbackSnapshot = await getDocs(fallbackQuery);
 
     return fallbackSnapshot.docs
-        .filter((doc) => doc.id !== productId && isReleaseLive(doc.data()))
+        .filter((doc) => doc.id !== productId && canPurchase(doc.data()))
         .slice(0, FALLBACK_LIMIT);
 }
 
