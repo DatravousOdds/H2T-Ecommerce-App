@@ -30,7 +30,7 @@
 
       <header class="content-header">
         <h1>Delivery Confirmation Review</h1>
-        <p class="subheader">Buyer-submitted confirmations awaiting payout approval</p>
+        <p class="subheader">Deliveries, reported problems and payouts that need a decision</p>
       </header>
 
       <!-- hidden until the admin check passes -->
@@ -45,36 +45,65 @@
         <p>You don't have access to this page.</p>
       </section>
 
+      <!-- hidden until the admin check passes, so non-admins never see the tiles -->
+      <dl id="review-stats" class="review-stats" hidden>
+        <div class="review-stat">
+          <dt>Reported problems</dt>
+          <dd data-stat="dispute">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Failed payouts</dt>
+          <dd data-stat="failed">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>Ready to approve</dt>
+          <dd data-stat="confirmation">--</dd>
+        </div>
+        <div class="review-stat">
+          <dt>In transit</dt>
+          <dd data-stat="transit">--</dd>
+        </div>
+      </dl>
+
+      <!-- hidden until there are orders to list -->
+      <section id="review-queue" class="review-queue" hidden>
+        <div class="review-toolbar">
+          <h2>Queue</h2>
+          <input id="review-search" type="search" placeholder="Order # or buyer" aria-label="Search orders" />
+          <select id="review-status-filter" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="dispute">Problem reported</option>
+            <option value="failed">Payout failed</option>
+            <option value="confirmation">Ready to approve</option>
+            <option value="transit">In transit</option>
+          </select>
+        </div>
+        <p id="review-no-match" class="review-no-match" role="status" hidden>No orders match your search or filter.</p>
+        <div class="review-table-wrap">
+          <table class="review-table review-table--orders">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Item</th>
+                <th scope="col">Details</th>
+                <th scope="col">Status</th>
+                <th scope="col" class="review-col-action">Action</th>
+              </tr>
+            </thead>
+            <tbody id="review-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
       <section id="review-list" class="review-list">
-        <p class="default-paragraph">Loading confirmations...</p>
+        <p class="default-paragraph">Loading orders...</p>
       </section>
 
-      <header class="content-header">
-        <h1>Disputes</h1>
-        <p class="subheader">Reported problems awaiting a decision -- refund the buyer or release the seller's payout</p>
-      </header>
-
-      <section id="disputes-list" class="review-list">
-        <p class="default-paragraph">Loading disputes...</p>
-      </section>
-
-      <header class="content-header">
-        <h1>Failed Payouts</h1>
-        <p class="subheader">Approved confirmations whose payout couldn't be released -- retry once resolved</p>
-      </header>
-
-      <section id="failed-payouts-list" class="review-list">
-        <p class="default-paragraph">Loading failed payouts...</p>
-      </section>
-
-      <header class="content-header">
-        <h1>In Transit</h1>
-        <p class="subheader">Prepaid-label orders awaiting the carrier's delivery scan -- mark delivered only after checking the carrier's tracking page</p>
-      </header>
-
-      <section id="in-transit-list" class="review-list">
-        <p class="default-paragraph">Loading in-transit orders...</p>
-      </section>
+      <!-- One shared side panel; JS fills it with the order that was clicked -->
+      <dialog id="review-panel" class="review-panel" aria-label="Order details">
+        <button type="button" class="review-panel-close" aria-label="Close">&times;</button>
+        <div id="review-panel-body"></div>
+      </dialog>
     </main>
 
     <section id="newsletter" class="">

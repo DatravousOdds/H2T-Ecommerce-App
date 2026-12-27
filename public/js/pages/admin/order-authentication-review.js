@@ -1,7 +1,7 @@
 "use strict";
 
 import { escapeHtml } from "../../core/escapeHtml.js";
-import { adminRequest, formatDate, photoGrid, shortId, startReviewQueue } from "./reviewQueue.js";
+import { adminRequest, formatDate, itemCell, photoGrid, shortId, startReviewQueue } from "./reviewQueue.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STATUS_BADGE = `<span class="status-badge status-submitted">Submitted</span>`;
@@ -26,25 +26,6 @@ function longestWait(items) {
 function renderStats(items) {
   document.querySelector('[data-stat="total"]').textContent = items.length;
   document.querySelector('[data-stat="oldest"]').textContent = longestWait(items);
-}
-
-// Item names, brands and photo links come from sellers, so every value goes
-// through escapeHtml: this page runs in an admin's session.
-function itemCell(item, meta) {
-  // lazy: sellers' photos are full size, so a long list only downloads the ones near the screen.
-  const thumb = item.photoUrls[0]
-    ? `<img class="review-thumb" loading="lazy" src="${escapeHtml(item.photoUrls[0])}" alt="" />`
-    : `<span class="review-thumb"></span>`;
-
-  return `
-    <div class="review-cell">
-      ${thumb}
-      <span class="review-item-name">
-        ${escapeHtml(item.itemName)}
-        <span class="review-meta">${escapeHtml(meta)}</span>
-      </span>
-    </div>
-  `;
 }
 
 function renderRow(item) {
@@ -90,7 +71,7 @@ function renderCard(item) {
 
       <section class="review-panel-section">
         <label for="review-notes-input">Notes</label>
-        <textarea id="review-notes-input" class="review-notes"></textarea>
+        <textarea id="review-notes-input" class="review-notes" data-draft></textarea>
         <p class="review-meta">Required if you fail the item.</p>
       </section>
 
