@@ -1,13 +1,17 @@
-// Bulk upload on the listing page: the card that opens it, and adding photos.
+// Bulk upload on the listing page: the card that opens it, adding photos, and saving.
+// Putting photos into items is in bulkGroup.js.
 // seller.js loads this last, so nothing here can stop the one-item form.
 import { auth, collection, db, doc } from '../api/firebase-client.js';
 import { LIMITS } from '../core/bulkItem.js';
 import { photoProblem, shrinkPhoto } from '../core/photoFiles.js';
+import { createGroupScreen } from './bulkGroup.js';
 
 const SAVE_DELAY = 800;
 const UPLOADS_AT_ONCE = 4; // the server refuses a 9th
 const UPLOAD_TRIES = 3;
 const HASH = '#bulk';
+const GROUP_HASH = '#bulk-group';
+const TOAST_MS = 6000;
 
 const PICTURES = ['dunk.jpg', 'blackTee.jpg', 'jordan.jpg', 'tag.svg', 'kaws.jpg'];
 const pictures = (names) => names.map((name) => `<img src="/images/bulk/${name}" alt="">`).join('');
@@ -18,10 +22,11 @@ const CARD = `
     <span class="bulk-card-go"><span>Bulk upload</span><svg width="44" height="44" viewBox="-10 -10 44 44" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16M13 5l7 7-7 7"/></svg></span>`;
 
 const SCREEN = `
-    <button type="button" class="bulk-back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg>List one item instead</button>
+    <button type="button" class="bulk-back"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"/></svg><span></span></button>
     <p class="bulk-message" role="alert"></p>
     <input type="file" class="bulk-input" multiple accept="image/*" hidden>
     <div class="bulk-start">
+        <p class="bulk-waiting" hidden><span></span> <button type="button" class="btn btn-secondary" data-bulk="group">See your items</button></p>
         <div class="bulk-drop">
             <div class="bulk-drop-text">
                 <h2 tabindex="-1">Drop all your photos in at once</h2>
@@ -45,8 +50,11 @@ const SCREEN = `
         <div class="bulk-bar">
             <button type="button" class="btn btn-secondary" data-bulk="clear">Start over</button>
             <p role="status"></p>
+            <button type="button" class="btn btn-primary" data-bulk="group">Sort my photos</button>
         </div>
-    </div>`;
+    </div>
+    <div class="bulk-group" hidden></div>
+    <div class="bulk-toast" role="status"><span></span><button type="button" hidden>Undo</button></div>`;
 
 // Throws when no answer came back, or only part of one. Some refusals, like one for a file that is too big, aren't JSON.
 let seller;
@@ -84,14 +92,16 @@ export async function initBulkUpload() {
     form.before(card, root);
 
     const find = (selector) => root.querySelector(selector);
-    const [input, start, added, tray, more, message] = ['.bulk-input', '.bulk-start', '.bulk-added', '.bulk-tray', '.bulk-more', '.bulk-message'].map(find);
+    const [input, start, added, tray, more, message, group, toast] = ['.bulk-input', '.bulk-start', '.bulk-added', '.bulk-tray', '.bulk-more', '.bulk-message', '.bulk-group', '.bulk-toast'].map(find);
     const say = (text) => { message.textContent = text; };
 
     // ---- The desk: what the server keeps for this seller ----
 
-    let { rev, ship, items } = first.desk;
-    // state: waiting, sending, done or failed. kept: the server has it on the desk.
-    let photos = first.desk.unsorted.map(fromServer);
+    // Every photo here, by id. state: waiting, sending, done or failed. kept: the server has it on the desk.
+    const all = new Map();
+    let rev, ship, items; // An item holds only its photos' ids
+    let photos; // Those not in an item
+    read(first.desk);
     let changed = false; // something the server hasn't been sent
     let pending = null; // sent, not answered
     let sending = false;
@@ -112,9 +122,9 @@ export async function initBulkUpload() {
         if (sending || !(pending || changed)) return;
         if (!pending) {
             const unsorted = photos.filter(({ state }) => state === 'done').map(({ id }) => id);
-            // Links to the photos would take a full desk over the server's size limit
-            const plain = items.map(({ photos: _photos, match, filled, why, ...item }) => item);
-            pending = { ids: new Set(unsorted), body: JSON.stringify({ rev, ship, unsorted, items: plain }) };
+            // Only what a seller may change
+            const plain = items.map(({ match, filled, why, ...item }) => item);
+            pending = { ids: new Set([...unsorted, ...items.flatMap(({ photoIds }) => photoIds)]), body: JSON.stringify({ rev, ship, unsorted, items: plain }) };
             changed = false;
         }
         sending = true;
@@ -129,7 +139,7 @@ export async function initBulkUpload() {
             refused = answer.status === 400;
             if (answer.ok) {
                 rev = answer.desk.rev;
-                photos.forEach((photo) => { if (ids.has(photo.id)) photo.kept = true; });
+                all.forEach((photo) => { if (ids.has(photo.id)) photo.kept = true; });
             } else {
                 if (answer.desk) adopt(answer.desk);
                 say(answer.message);
@@ -145,29 +155,42 @@ export async function initBulkUpload() {
         draw();
     }
 
+    // The desk as the server has it. Links to the photos stay out of the items: sent
+    // back, they would take a full desk over the server's size limit.
+    function read(desk) {
+        const known = ({ id, url }) => {
+            if (!all.has(id)) newPhoto({ id, url, state: 'done' });
+            all.get(id).kept = true;
+            return all.get(id);
+        };
+        ({ rev, ship } = desk);
+        photos = desk.unsorted.map(known);
+        items = desk.items.map(({ photos: its, ...item }) => {
+            its.forEach(known);
+            return item;
+        });
+    }
+
     // Another tab got there first: show its desk, plus photos added here that it doesn't have
     function adopt(desk) {
-        ({ rev, ship, items } = desk);
-        const there = new Set([...desk.unsorted, ...items.flatMap((item) => item.photos)].map(({ id }) => id));
-        const mine = photos.filter((photo) => !photo.kept && !there.has(photo.id));
-        const known = new Map(photos.map((photo) => [photo.id, photo]));
-        photos.forEach(({ tile }) => tile.remove()); // draw() puts them back in the new order
-        photos = [...desk.unsorted.map((photo) => known.get(photo.id) ?? fromServer(photo)), ...mine];
-        photos.forEach((photo) => { if (there.has(photo.id)) photo.kept = true; });
-        changed = mine.some(({ state }) => state === 'done');
+        const mine = [...all.values()].filter((photo) => !photo.kept);
+        const there = new Set([...desk.unsorted, ...desk.items.flatMap((item) => item.photos)].map(({ id }) => id));
+        read(desk);
+        photos.push(...mine.filter((photo) => !there.has(photo.id)));
+        all.forEach((photo) => { if (!there.has(photo.id) && !mine.includes(photo)) forget(photo); });
+        changed = photos.some(({ state, kept }) => state === 'done' && !kept);
+        hideToast(); // Undo would bring back what was here before
+        if (view === 'group') viewNow() === 'group' ? screen.draw() : showScreen();
     }
 
     // ---- Photos ----
-
-    function fromServer({ id, url }) {
-        return newPhoto({ id, url, state: 'done', kept: true });
-    }
 
     function newPhoto(photo) {
         const tile = document.createElement('div');
         tile.className = 'bulk-tile';
         tile.innerHTML = `<img alt="" hidden><button type="button" class="bulk-retry" hidden>Try again</button><button type="button" class="bulk-x"><span aria-hidden="true">×</span></button>`;
         photo.tile = tile;
+        all.set(photo.id, photo);
         tile.querySelector('.bulk-x').addEventListener('click', () => remove(photo));
         tile.querySelector('.bulk-retry').addEventListener('click', () => {
             photo.state = 'waiting';
@@ -177,6 +200,9 @@ export async function initBulkUpload() {
         });
         return photo;
     }
+
+    // Firestore's own ids: short enough for checkout, and they work on a phone over plain http
+    const newId = () => doc(collection(db, 'listings')).id;
 
     function add(files) {
         const problems = [];
@@ -188,9 +214,9 @@ export async function initBulkUpload() {
         const room = LIMITS.unsorted - photos.length;
         if (picked.length > room) problems.push(`You can add up to ${LIMITS.unsorted} photos at a time, so we left out ${picked.length - room}.`);
         picked = picked.slice(0, Math.max(0, room));
+        hideToast();
         say([...new Set(problems)].join(' '));
-        // Firestore's own ids: short enough for checkout, and they work on a phone over plain http
-        photos.push(...picked.map((file) => newPhoto({ id: doc(collection(db, 'listings')).id, file, name: file.name, state: 'waiting', kept: false })));
+        photos.push(...picked.map((file) => newPhoto({ id: newId(), file, name: file.name, state: 'waiting', kept: false })));
         draw();
         for (let i = 0; i < UPLOADS_AT_ONCE; i++) uploadNext();
     }
@@ -210,6 +236,7 @@ export async function initBulkUpload() {
             else {
                 photo.file = null;
                 saveSoon();
+                if (view === 'group') screen.draw();
             }
             draw();
         }
@@ -240,6 +267,7 @@ export async function initBulkUpload() {
     }
 
     function forget(photo) {
+        all.delete(photo.id);
         photo.tile.remove();
         if (photo.url?.startsWith('blob:')) URL.revokeObjectURL(photo.url);
     }
@@ -263,8 +291,9 @@ export async function initBulkUpload() {
     }
 
     function draw() {
+        [...tray.children].forEach((tile) => { if (tile !== more && !photos.some((photo) => photo.tile === tile)) tile.remove(); });
         photos.forEach(({ tile, url, state }, i) => {
-            if (tile.parentNode !== tray) more.before(tile);
+            if (tray.children[i] !== tile) tray.insertBefore(tile, tray.children[i]);
             const image = tile.querySelector('img');
             if (url && image.getAttribute('src') !== url) image.src = url;
             image.hidden = !url;
@@ -283,6 +312,10 @@ export async function initBulkUpload() {
         const statusLine = find('.bulk-bar [role="status"]');
         if (statusLine.textContent !== status) statusLine.textContent = status;
         more.hidden = photos.length >= LIMITS.unsorted;
+        find('.bulk-bar [data-bulk="group"]').disabled = done < photos.length;
+        find('.bulk-waiting').hidden = !items.length;
+        find('.bulk-waiting span').textContent = `You have ${items.length} item${items.length === 1 ? '' : 's'} waiting.`;
+        if (view === 'group') return;
         if (added.hidden === !photos.length) return;
         const show = () => {
             start.hidden = photos.length > 0;
@@ -292,41 +325,98 @@ export async function initBulkUpload() {
         root.hidden ? show() : swap(show);
     }
 
-    let openedHere = false;
+    let toastTimer;
+    function hideToast() {
+        clearTimeout(toastTimer);
+        toast.className = 'bulk-toast';
+        toast.firstChild.textContent = '';
+        toast.lastChild.hidden = true;
+    }
+    function showToast(text, undo) {
+        clearTimeout(toastTimer);
+        toast.classList.add('bulk-shown');
+        toast.firstChild.textContent = text;
+        toast.lastChild.hidden = !undo;
+        toast.lastChild.onclick = () => {
+            hideToast();
+            undo();
+        };
+        toastTimer = setTimeout(hideToast, TOAST_MS);
+    }
+
+    const screen = createGroupScreen(group, {
+        // One still uploading isn't on the server yet, so it can't go into an item
+        unsorted: () => photos.filter(({ state }) => state === 'done').map(({ id }) => id),
+        items: () => items,
+        urlOf: (id) => all.get(id)?.url,
+        newId,
+        swap,
+        arrange(unsorted, nextItems) {
+            const inItems = new Set(nextItems.flatMap(({ photoIds }) => photoIds));
+            // Undo's list is from earlier: a photo that finished uploading since then isn't on it, and stays
+            photos = [...new Set([...unsorted.map((id) => all.get(id)), ...photos])].filter(({ id }) => !inItems.has(id));
+            items = nextItems;
+            saveSoon();
+            draw();
+        },
+        toast: showToast,
+    });
+
+    // Which screen the address asks for
+    const viewNow = () => {
+        if (location.hash === GROUP_HASH && (items.length || photos.some(({ state }) => state === 'done'))) return 'group';
+        return location.hash === HASH || location.hash === GROUP_HASH ? 'add' : 'form';
+    };
+    let view = 'form';
     function showScreen() {
-        const open = location.hash === HASH;
-        if (open === !root.hidden) return;
+        const next = viewNow();
+        // Nothing to group: leave that address, or the link back would seem dead
+        if (next === 'add' && location.hash === GROUP_HASH) history.state?.bulk ? history.back() : history.replaceState(null, '', HASH);
+        if (next === view) return;
+        const before = view;
+        view = next;
+        hideToast();
+        if (!failures && !refused) say('');
         swap(() => {
+            const open = view !== 'form';
             root.hidden = !open;
             card.hidden = form.hidden = open;
             document.body.classList.toggle('bulk-open', open);
+            group.hidden = view !== 'group';
+            start.hidden = view === 'group' || photos.length > 0;
+            added.hidden = view === 'group' || !photos.length;
+            find('.bulk-back span').textContent = view === 'group' ? 'Add more photos' : 'List one item instead';
             // There is one promo banner, and seller.js fills it in wherever it is
-            if (open) {
+            if (open && before === 'form') {
                 promo.replaceWith(promoHome);
                 find('.bulk-promo').append(promo);
-            } else {
+            } else if (!open) {
                 promoHome.replaceWith(promo);
             }
+            if (view === 'group') screen.draw();
             scrollTo(0, 0);
-            (open ? find(photos.length ? '.bulk-added h2' : '.bulk-start h2') : card).focus({ preventScroll: true });
+            (open ? root.querySelector(':scope > :not([hidden]) h2') : card).focus({ preventScroll: true });
         });
     }
 
-    // In the address, so the phone's Back button returns to the form and a refresh stays here
-    card.addEventListener('click', () => {
-        openedHere = true;
-        location.hash = HASH;
-    });
+    // Each screen has its own address, so the phone's Back button goes back one and a refresh stays put
+    function go(hash) {
+        history.pushState({ bulk: true }, '', hash);
+        showScreen();
+    }
+    card.addEventListener('click', () => go(HASH));
     find('.bulk-back').addEventListener('click', () => {
-        if (openedHere) return history.back();
-        history.replaceState(null, '', location.pathname + location.search);
+        if (history.state?.bulk) return history.back();
+        // Opened by its address, so the screen before it isn't in the history
+        history.replaceState(null, '', view === 'group' ? HASH : location.pathname + location.search);
         showScreen();
     });
-    addEventListener('hashchange', showScreen);
+    addEventListener('popstate', showScreen);
 
     root.addEventListener('click', (event) => {
         const action = event.target.closest('[data-bulk]')?.dataset.bulk;
         if (action === 'add') input.click();
+        if (action === 'group') go(GROUP_HASH);
         if (action === 'clear' && confirm(photos.length === 1 ? 'Remove this photo?' : `Remove all ${photos.length} photos?`)) {
             photos.forEach(forget);
             photos = [];
@@ -342,7 +432,7 @@ export async function initBulkUpload() {
     });
 
     // Anywhere on the page: a photo dropped beside the panel would open in place of it
-    const holdsFiles = (event) => !root.hidden && event.dataTransfer?.types.includes('Files');
+    const holdsFiles = (event) => view === 'add' && event.dataTransfer?.types.includes('Files');
     addEventListener('dragover', (event) => {
         if (!holdsFiles(event)) return;
         event.preventDefault();
