@@ -4,6 +4,7 @@ import { collection, setDoc } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
+import { pacificDay, pacificMidnight } from '../core/pacificTime.js';
 import { estimateTakeHome, initListingSummary } from './sellerSummary.js';
 
 // Maps this page's seller-listing categories onto the 5 categories
@@ -273,6 +274,7 @@ let listing = {
 // Set from the existing doc when editing so collectListingInfo() can tell
 // whether the seller actually changed the price (see price-drop logic there).
 let previousListingPrice = null;
+let previousReleaseDay = '';
 
 // Set by populateFormFromAuthRequest() when the auth intake category was
 // gendered (Sneakers/Shoes/Apparel) and so couldn't be auto-selected -- the
@@ -853,11 +855,8 @@ function populateFormForEdit(existing) {
     if (currentUser.isAdmin && existing.listingType === 'release' && existing.releaseDate) {
         productListingType.value = 'release';
         releaseDateSection.style.display = '';
-        const d = existing.releaseDate.toDate();
-        // toISOString() would shift back a day in US timezones (UTC-based) --
-        // build the YYYY-MM-DD string from local getters instead.
-        const localIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        productReleaseDate.value = localIso;
+        previousReleaseDay = pacificDay(existing.releaseDate.toDate());
+        productReleaseDate.value = previousReleaseDay;
     }
 
     restoreShippingSelection(existing.shipping);
@@ -1344,11 +1343,9 @@ function releaseDateError() {
     if (!(currentUser.isAdmin && productListingType?.value === 'release')) return '';
     const releaseDateValue = productReleaseDate.value;
     if (!releaseDateValue) return 'Please pick a release date';
-    const [year, month, day] = releaseDateValue.split('-').map(Number);
-    const releaseDate = new Date(year, month - 1, day);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return releaseDate <= today ? 'Release date must be in the future' : '';
+    // A drop that is already out keeps its date when it's edited.
+    if (releaseDateValue === previousReleaseDay) return '';
+    return releaseDateValue <= pacificDay(new Date()) ? 'Release date must be in the future' : '';
 }
 
 // `done` may be stricter than the validators, never looser, so 5 of 5 means
@@ -1421,19 +1418,11 @@ function collectListingInfo(status = 'active') {
 
     // Release-type listings (admin-only, see listingTypeSection) get held off
     // the normal shop pages until releaseDate -- see loadProducts() in
-    // global.js for the visibility check. releaseMonth/releaseDay are
-    // denormalized here so releasesProductTemplate (releases.js) can render
-    // the calendar tile without a second lookup.
+    // global.js for the visibility check. The date is midnight Pacific
+    // whatever the lister's own time zone, to match the release countdown.
     if (currentUser.isAdmin && productListingType?.value === 'release') {
         listing.listingType = 'release';
-        // new Date("YYYY-MM-DD") parses as UTC, which shifts the date back a
-        // day in US timezones once read back with local getters below -- the
-        // multi-arg constructor always builds in local time instead.
-        const [year, month, day] = productReleaseDate.value.split('-').map(Number);
-        const releaseDate = Timestamp.fromDate(new Date(year, month - 1, day));
-        listing.releaseDate = releaseDate;
-        listing.releaseMonth = releaseDate.toDate().toLocaleString('en-US', { month: 'short' }).toUpperCase();
-        listing.releaseDay = String(releaseDate.toDate().getDate());
+        listing.releaseDate = Timestamp.fromDate(pacificMidnight(productReleaseDate.value));
     } else {
         listing.listingType = 'standard';
     }
