@@ -12,7 +12,8 @@ function slice(start, end) {
 }
 
 const start = Date.parse("2027-01-01T08:00:00Z");
-let now = start, intent;
+let now = start, intent, holding = false, payments = 0;
+const cancelled = [], paid = {};
 const records = {
   listings: { shoes: { status: "active", userId: "seller", listingPrice: 250, productName: "Dunk Low", brand: "Nike", size: "10" } },
   userProfiles: { seller: {}, buyer: {} },
@@ -42,15 +43,19 @@ vm.runInNewContext([
   ...require("../services/releaseDates"),
   findAgreedPrice: require("../services/offers").findAgreedPrice,
   canPurchase: require('../public/js/core/inventory.mjs').canPurchase,
-  inventory: { reserve: async () => { throw Error("Test checkout must leave live inventory alone"); } },
+  claimOffer: require("../services/offers").claimOffer,
+  inventory: { reserve: async () => { if (holding) return true; throw Error("Test checkout must leave live inventory alone"); } },
   isAuthenticationEligible: () => false,
-  db: { collection: name => ({ doc: id => ({ get: async () => ({
+  db: { runTransaction: run => run({ get: ref => ref.get(), update: (ref, change) => Object.assign(records.offers[ref.id], change) }),
+    collection: name => ({ doc: id => ({ id, get: async () => ({
     exists: !!records[name][id], data: () => records[name][id]
   }) }) }) },
   stripe: {
     paymentIntents: {
-      create: async data => (intent = { ...data, client_secret: "secret", livemode: false }),
-      retrieve: async () => intent,
+      create: async data => (intent = { ...data, id: "pi_" + ++payments, status: "requires_payment_method", client_secret: "secret", livemode: false }),
+      cancel: async id => { cancelled.push(id); return { status: "canceled" }; },
+      // A finished payment is looked up by its own id; everything else uses the open one.
+      retrieve: async id => paid[id] || intent,
       update: async (_, data) => {
         intent = { ...data, metadata: { ...intent.metadata, ...data.metadata } };
       }
@@ -174,6 +179,24 @@ async function request(path, body, uid = "buyer") {
   await request("/create-checkout-session", { priceData: [shirt] });
   assert.equal((await request("/tax/calculate", { ...shirtTax, welcomeCode: "valid" })).welcomeCents, 720);
   assert.equal(payout({ subtotal: intent.amount / 100, item: JSON.parse(intent.metadata.item) }), 13392);
+  assert.equal(offer.checkoutPaymentId, undefined, "test payments never use up a real offer");
+  // With holds on, reopening checkout cancels the old payment, and a paid offer is refused.
+  env.FIRESTORE_EMULATOR_HOST = "fixture";
+  holding = true;
+  await request("/create-checkout-session", { priceData: [shirt] });
+  const first = offer.checkoutPaymentId;
+  await request("/create-checkout-session", { priceData: [shirt] });
+  assert.deepEqual(cancelled, [first]);
+  assert.equal(intent.metadata.offer_id, "shirt_buyer");
+  paid[offer.checkoutPaymentId] = { status: "requires_capture" };
+  let refused;
+  await routes["/create-checkout-session"]({ body: { priceData: [shirt] }, token: { uid: "buyer" } }, {
+    status(code) { refused = code; return this; }, json(body) { assert.equal(body.clientSecret, undefined); }
+  });
+  assert.equal(refused, 409);
+  assert.equal(cancelled.at(-1), intent.id, "the refused payment is cancelled too");
+  delete env.FIRESTORE_EMULATOR_HOST;
+  holding = false;
   // Without a usable offer, nothing changes: listing price, promo discount allowed.
   offer.respondedAt = { toMillis: () => Date.now() - 25 * 60 * 60 * 1000 };
   const normal = await request("/order-summary", { listingId: "shirt" });

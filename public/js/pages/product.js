@@ -1211,6 +1211,7 @@ function displayProducts(products) {
 function offerStatusLabel(offer) {
     if (offer.status === "accepted") return "Offer accepted! The seller has 24 hours to complete the sale.";
     if (offer.status === "rejected") return "Offer declined.";
+    if (offer.status === "purchased") return `You bought this item for your $${offer.offerAmount} offer.`;
     if (offer.turn === "buyer") return `Seller countered with $${offer.offerAmount} — your move`;
     return `Offer pending — $${offer.offerAmount} sent to seller`;
 }

@@ -3,7 +3,7 @@ require("dotenv").config();
 
 // importing packages
 const inventory = require('./services/inventory');
-const { findAgreedPrice } = require('./services/offers');
+const { findAgreedPrice, claimOffer, paidOfferRef } = require('./services/offers');
 const { canPurchase } = require('./public/js/core/inventory.mjs');
 const express = require("express");
 const fs = require("fs");
@@ -4433,6 +4433,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
           ...(holdStock ? { inventory_hold: "1" } : {}),
           // Locks the agreed price, so it can't change if the offer runs out mid-checkout.
           ...(offerPrice ? { offer_price: String(offerPrice) } : {}),
+          // Same rule as the stock hold: test payments must not use up real offers.
+          ...(offerPrice && holdStock ? { offer_id: `${item.listingId}_${req.token.uid}` } : {}),
           // Always 0 -- the buyer is never charged for shipping (see
           // /order-summary and /tax/calculate). A Hexxo prepaid label's cost
           // is deducted from the seller's payout instead, via the
@@ -4466,6 +4468,10 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
     if (paymentIntent.livemode !== stripeLive) {
       await stripe.paymentIntents.cancel(paymentIntent.id);
       throw new Error('Unexpected payment mode');
+    }
+    if (metadata.offer_id && !await claimOffer(db, stripe, metadata.offer_id, paymentIntent.id)) {
+      await stripe.paymentIntents.cancel(paymentIntent.id);
+      return res.status(409).json({message: 'Offer already used'});
     }
     if (holdStock && !await inventory.reserve(db, paymentIntent, listing.listingPrice)) {
       await stripe.paymentIntents.cancel(paymentIntent.id);
@@ -5688,6 +5694,12 @@ async function handlePaymentIntentAuthorized(paymentData) {
 
     console.log(`order for payment intent ${paymentData.id} now pending authentication`);
 
+    // The card is approved, so the offer is used now, not when the item passes days later.
+    await db.runTransaction(async (tx) => {
+      const paidOffer = await paidOfferRef(db, tx, paymentData);
+      if (paidOffer) tx.update(paidOffer, { status: 'purchased', updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+    }).catch((error) => console.error(`Offer not marked used for ${paymentData.id}:`, error.message));
+
     await createNotification(
       data.sellerId,
       "order_status",
@@ -5899,10 +5911,12 @@ async function handlePaymentIntentSucceeded(paymentData){
         });
       }
 
+      const paidOffer = await paidOfferRef(db, tx, paymentData);
       // Settlement reads the hold and listing before staging the first writes.
       if (paymentData.metadata.inventory_hold === '1' && !await inventory.settle(db, tx, paymentData)) {
         throw new Error('Missing inventory hold for paid order');
       }
+      if (paidOffer) tx.update(paidOffer, { status: 'purchased', updatedAt: admin.firestore.FieldValue.serverTimestamp() });
       if (receipt) {
         for (const [ref, change] of deductions) tx.update(ref, change);
         tx.create(receipt, {
