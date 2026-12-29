@@ -13,6 +13,15 @@
   display: none;
 }
 
+/* Log out is an action, so it is a button; on larger screens it looks like the links above it. */
+#logout-btn button {
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
 @media (max-width: 768px) {
   .nav-wrapper {
     flex-direction: column;
@@ -84,7 +93,7 @@
     transition: none;
   }
 
-  .lf-wrapper li a {
+  .lf-wrapper li :is(a, button) {
     justify-content: space-between;
     min-height: 52px;
     padding: 0;
@@ -189,16 +198,12 @@
   }
 
   /* Same look as .btn-secondary, whose !important rules would also change the desktop sidebar. */
-  #logout-btn a {
+  #logout-btn button {
     box-sizing: border-box;
     justify-content: center;
     border: 1px solid var(--color-border-primary);
     border-radius: 8px;
     font-weight: 600;
-  }
-
-  #logout-btn a::after {
-    content: none;
   }
 }
 
