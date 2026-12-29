@@ -22,7 +22,7 @@ export const itemName = (item, items) => item.title.trim() || `Item ${items.inde
 
 // Nothing about it is known yet, so it needs the seller's review before posting
 export const newItem = (id, photoIds) => ({
-    id, photoIds, title: '', brand: '', category: '', color: '', size: '', condition: '', price: null, description: '',
+    id, photoIds, title: '', brand: '', category: '', color: '', size: '', condition: '', price: null, quantity: 1, description: '',
     ship: '', answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: '',
 });
 

@@ -387,7 +387,7 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       tx.create(db.collection("listings").doc(itemId), {
         ...listingFields(item),
         ...(kindOf(item) === "found" && { styleCode: item.match.sku }),
-        listingId: itemId, userId: uid, quantity: 1, images, shipping, listingType: "standard", status: "active", createdAt: new Date(now()),
+        listingId: itemId, userId: uid, quantity: item.quantity, images, shipping, listingType: "standard", status: "active", createdAt: new Date(now()),
       });
       tx.set(deskRef(uid), { ...latest.desk, items: latest.desk.items.filter(({ id }) => id !== itemId), rev: latest.desk.rev + 1, updatedAt: now() });
       return null;
@@ -501,14 +501,15 @@ async function clean(edits) {
   for (const item of edits.items) {
     if (!isId(item?.id) || !Array.isArray(item.photoIds)) return refuse("We couldn't read one of your items. Refresh the page and try again.");
     if (item.photoIds.length > LIMITS.photosPerItem) return refuse(`An item can have up to ${LIMITS.photosPerItem} photos.`);
-    const { id, photoIds, title, brand, category, color, size, condition, price, description, ship, answer, sizeOk, checked } = item;
+    const { id, photoIds, title, brand, category, color, size, condition, price, quantity, description, ship, answer, sizeOk, checked } = item;
     const valid = isText(title, LIMITS.title) && isText(brand, LIMITS.brand) && isText(description, LIMITS.description) &&
       isBlankOr(category, CATEGORIES) && isBlankOr(color, colors.map(({ value }) => value)) && isBlankOr(condition, CONDITIONS) &&
       typeof size === "string" && (price === null || (Number.isFinite(price) && price >= 0)) &&
+      (quantity === null || (Number.isSafeInteger(quantity) && quantity >= 1)) &&
       isBlankOr(ship, ["prepaid", "own"]) && [null, "yes", "no"].includes(answer) && typeof sizeOk === "boolean" && typeof checked === "boolean";
     if (!valid) return refuse("One of your items has a detail we can't save. Check it and try again.");
     // A size left over from another category is dropped
-    items.push({ id, photoIds, title, brand, category, color, size: sizeOptions(category).includes(size) ? size : "", condition, price, description, ship, answer, sizeOk, checked });
+    items.push({ id, photoIds, title, brand, category, color, size: sizeOptions(category).includes(size) ? size : "", condition, price, quantity, description, ship, answer, sizeOk, checked });
   }
 
   const photoIds = [...edits.unsorted, ...items.flatMap((item) => item.photoIds)];

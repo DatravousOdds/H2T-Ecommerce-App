@@ -59,17 +59,24 @@ const dollars = (cents) => money.format(cents / 100);
  * code is only sure to cover one sale, so it goes on the cheapest.
  * shortcut: a seller with both sees 7% on the rest, as the server leaves the allowance out while
  * a code is active. Send both if that ever happens.
- * @param {number[]} prices in dollars
+ * @param {{price:number, quantity:number}[]} items price in dollars, for one
  * @returns {{sumCents:number, regularCents:number, feeCents:number}}
  */
-export function batchFees(prices, { codeWaiver, remainingCents = 0 } = {}) {
+export function batchFees(items, { codeWaiver, remainingCents = 0 } = {}) {
     let sumCents = 0, regularCents = 0, feeCents = 0;
-    [...prices].sort((a, b) => a - b).forEach((price, i) => {
-        const promotion = { codeWaiver: codeWaiver && i === 0, remainingCents: Math.max(0, remainingCents - sumCents) };
-        regularCents += estimateTakeHome(price)?.feeCents ?? 0;
-        feeCents += estimateTakeHome(price, promotion)?.feeCents ?? 0;
-        sumCents += estimateTakeHome(price)?.priceCents ?? 0;
-    });
+    for (const { price, quantity } of [...items].sort((a, b) => a.price - b.price)) {
+        const one = estimateTakeHome(price);
+        if (!one) continue;
+        regularCents += one.feeCents * quantity;
+        let left = quantity;
+        // One at a time only while an offer lasts, as a quantity can be huge
+        for (; left && ((codeWaiver && !sumCents) || remainingCents > sumCents); left--) {
+            feeCents += estimateTakeHome(price, { codeWaiver: codeWaiver && !sumCents, remainingCents: remainingCents - sumCents }).feeCents;
+            sumCents += one.priceCents;
+        }
+        feeCents += one.feeCents * left;
+        sumCents += one.priceCents * left;
+    }
     return { sumCents, regularCents, feeCents };
 }
 
@@ -117,20 +124,21 @@ export function createBatchSide(root, { items, ship, setShip, request, bar, side
 
     function draw() {
         const all = items(), ready = all.filter((item) => !needs(item).length);
-        const kinds = ready.filter(isPrepaid).map(({ category }) => packageKind(category));
-        const missing = [...new Set(kinds)].filter((kind) => !prices.has(kind)).sort();
+        const count = (some) => some.reduce((sum, { quantity }) => sum + quantity, 0);
+        const labeled = ready.filter(isPrepaid), labels = count(labeled); // Each one sold ships on its own
+        const missing = [...new Set(labeled.map(({ category }) => packageKind(category)))].filter((kind) => !prices.has(kind)).sort();
         ask(missing);
 
         find('h3').textContent = `${ready.length} of ${all.length} ready`;
         find('.bulk-meter div').style.width = `${all.length ? ready.length / all.length * 100 : 0}%`;
-        const { sumCents, regularCents, feeCents } = batchFees(ready.map(({ price }) => price), promotion);
+        const { sumCents, regularCents, feeCents } = batchFees(ready, promotion);
         const { codeWaiver, remainingCents } = promotion ?? {};
-        const labelsCents = kinds.reduce((sum, kind) => sum + (prices.get(kind) ?? 0), 0);
+        const labelsCents = labeled.reduce((sum, item) => sum + (labelCents(item) ?? 0) * item.quantity, 0);
         set('sum', dollars(sumCents));
-        set('feeLabel', `Seller fee (${codeWaiver ? (ready.length > 1 ? '0% on one sale' : '0%') : !remainingCents ? '7%' : feeCents ? `7% above ${dollars(remainingCents)}` : '0%'})`);
+        set('feeLabel', `Seller fee (${codeWaiver ? (count(ready) > 1 ? '0% on one sale' : '0%') : !remainingCents ? '7%' : feeCents ? `7% above ${dollars(remainingCents)}` : '0%'})`);
         set('regular', promotion && feeCents < regularCents ? dollars(regularCents) : '');
         set('fee', promotion ? dollars(-feeCents || 0) : '—');
-        set('labelsLabel', `Est. label cost${kinds.length ? ` (${kinds.length})` : ''}`);
+        set('labelsLabel', `Est. label cost${labels ? ` (${labels})` : ''}`);
         set('labels', !missing.length ? dollars(-labelsCents || 0) : asking ? 'Checking…' : '—');
         set('net', promotion && !missing.length ? dollars(sumCents - feeCents - labelsCents) : '—');
         set('note', codeWaiver || remainingCents ? 'Payment processing fees still apply.'

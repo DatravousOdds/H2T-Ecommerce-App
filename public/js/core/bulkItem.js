@@ -61,6 +61,7 @@ export function needs(item) {
         [sizes.includes(item.size) && sourceOf(item, 'size') === 'tag' && !item.sizeOk, 'confirm size'],
         [!CONDITIONS.includes(item.condition), 'condition'],
         [!(Number.isFinite(item.price) && item.price >= 0.01), 'price'],
+        [!(Number.isSafeInteger(item.quantity) && item.quantity >= 1), 'quantity'],
         [!item.description.trim(), 'description'],
         [!item.photoIds.length, 'a photo'],
         [kind === 'review' && !item.checked, 'your review'],

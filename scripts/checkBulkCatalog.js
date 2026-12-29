@@ -141,7 +141,7 @@ const DAY = 24 * 60 * 60 * 1000;
   const facts = { title: panda.title, brand: "Nike", category: "men-sneakers", size: "10", description: `${panda.title}. Main color: white. Style code DD1391-100.` };
   const sure = await one();
   assert.deepEqual(sure, {
-    photoIds: ["front", "tag"], ...facts, color: "white", condition: "", price: null, ship: "", answer: null, sizeOk: false, checked: false,
+    photoIds: ["front", "tag"], ...facts, color: "white", condition: "", price: null, quantity: 1, ship: "", answer: null, sizeOk: false, checked: false,
     match: { sku: "DD1391-100", proof: "tag", image: panda.image, facts },
     filled: {
       title: { from: "catalog", value: facts.title }, brand: { from: "catalog", value: "Nike" }, category: { from: "ai", value: "men-sneakers" },

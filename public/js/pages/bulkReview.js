@@ -87,6 +87,7 @@ function form(item, optionalOpen) {
             ${size}
             ${field(id, 'condition', 'Condition', select('condition', choices('condition')))}
             ${field(id, 'price', 'Your price', input('price', 'type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="$0"'))}
+            ${field(id, 'quantity', 'Quantity', input('quantity', `type="number" min="1" step="1" inputmode="numeric" aria-describedby="bulk-same-${id}"`) + `<p class="bulk-hint" id="bulk-same-${id}">Count only identical ones: same size, color and condition.</p>`)}
             ${field(id, 'description', 'Description', `<textarea id="bulk-description-${id}" data-field="description" maxlength="${LIMITS.description}" aria-describedby="bulk-hint-${id}"></textarea><p class="bulk-hint" id="bulk-hint-${id}">Add any flaws and what's included, like the box.</p>`, true)}
         </div>
         <details class="bulk-optional"${optionalOpen ? ' open' : ''}>
@@ -435,6 +436,7 @@ export function createReviewScreen(root, { unsorted, looseCount, items, urlOf, n
         // Changed in place: an undo from before this keeps what was typed since
         if (name === 'checked' || name === 'sizeOk') item[name] = target.checked;
         else if (name === 'price') item.price = target.value !== '' && target.valueAsNumber >= 0 ? target.valueAsNumber : null;
+        else if (name === 'quantity') item.quantity = Number.isSafeInteger(target.valueAsNumber) && target.valueAsNumber >= 1 ? target.valueAsNumber : null;
         else item[name] = target.value;
         if (name === 'size') item.sizeOk = true; // They picked it themselves
         if (name === 'category') {

@@ -40,15 +40,18 @@ export function createPostScreen(root, { items, urlOf, request, labelCents, ensu
         const cents = labelCents(item);
         const size = item.size && `${CATEGORY_FIELDS[item.category.split('-')[1]]?.sizeLabel ? '' : 'Size '}${item.size}`;
         const condition = document.querySelector(`#condition option[value="${item.condition}"]`).textContent.trim();
-        return [size, condition, cents === undefined ? 'Prepaid label' : cents ? `Prepaid label ${money.format(cents / 100)}` : 'Ship it yourself'].filter(Boolean).join(' · ');
+        const isMany = item.quantity > 1;
+        return [size, condition, isMany && `Quantity ${item.quantity}`, cents === undefined ? 'Prepaid label' : cents ? `Prepaid label ${money.format(cents / 100)}${isMany ? ' each' : ''}` : 'Ship it yourself'].filter(Boolean).join(' · ');
     }
+
+    const priceOf = ({ price, quantity }) => `<strong>${money.format(price)}${quantity > 1 ? ' each' : ''}</strong>`;
 
     function draw() {
         if (state === 'posting') return;
         const all = items(), these = ready(), rest = all.length - these.length;
         heading.textContent = `Post ${listings(these.length)}?`;
         lead.textContent = `Buyers will see ${these.length === 1 ? 'it' : 'them'} right away.${rest ? ` Your other ${rest === 1 ? 'item stays' : `${rest} items stay`} here to finish.` : ''}`;
-        const html = these.map((item) => `<li class="bulk-line-item"><img src="${escapeHtml(urlOf(item.photoIds[0]))}" alt=""><span><b>${escapeHtml(itemName(item, all))}</b><small>${escapeHtml(about(item))}</small></span><strong>${money.format(item.price)}</strong><button type="button" class="bulk-quiet" data-edit="${item.id}" aria-label="Edit ${escapeHtml(itemName(item, all))}">Edit</button></li>`).join('');
+        const html = these.map((item) => `<li class="bulk-line-item"><img src="${escapeHtml(urlOf(item.photoIds[0]))}" alt=""><span><b>${escapeHtml(itemName(item, all))}</b><small>${escapeHtml(about(item))}</small></span>${priceOf(item)}<button type="button" class="bulk-quiet" data-edit="${item.id}" aria-label="Edit ${escapeHtml(itemName(item, all))}">Edit</button></li>`).join('');
         if (lines.drawn !== html) lines.innerHTML = lines.drawn = html; // Else the keyboard would lose its place
     }
 
@@ -71,7 +74,7 @@ export function createPostScreen(root, { items, urlOf, request, labelCents, ensu
         if (!isReady) return stop();
         state = 'posting';
         // What the seller sees now is what gets posted, with what each label costs
-        const batch = ready().map((item) => ({ id: item.id, name: itemName(item, items()), about: about(item), price: item.price, labelCost: labelCents(item) / 100 }));
+        const batch = ready().map((item) => ({ id: item.id, name: itemName(item, items()), about: about(item), price: item.price, quantity: item.quantity, labelCost: labelCents(item) / 100 }));
 
         const live = [], failed = [];
         let newest, done = 0, contactAgain;
@@ -126,7 +129,7 @@ export function createPostScreen(root, { items, urlOf, request, labelCents, ensu
         box.innerHTML = `
             <h2 tabindex="-1">${live.length ? `${listings(live.length)} ${live.length === 1 ? 'is' : 'are'} live` : failed.every(({ isUnsure }) => isUnsure) ? 'Check your listings' : "Your listings didn't post"}</h2>
             ${failed.length ? `<div>${failed.map(({ name, message }) => `<p><b>${escapeHtml(name)}</b> ${escapeHtml(message)}</p>`).join('')}${ready().length ? '<button type="button" class="btn btn-secondary" data-bulk="post">Try again</button>' : ''}</div>` : ''}
-            ${live.length ? `<ul>${live.map(({ id, name, about, price, coverUrl }) => `<li class="bulk-line-item"><img src="${escapeHtml(coverUrl)}" alt=""><span><b>${escapeHtml(name)}</b><small>${escapeHtml(about)}</small></span><strong>${money.format(price)}</strong><a class="bulk-quiet" href="/shop/product.html?id=${id}" target="_blank" aria-label="View listing, ${escapeHtml(name)}">View listing</a></li>`).join('')}</ul>` : ''}`;
+            ${live.length ? `<ul>${live.map(({ id, name, about, price, quantity, coverUrl }) => `<li class="bulk-line-item"><img src="${escapeHtml(coverUrl)}" alt=""><span><b>${escapeHtml(name)}</b><small>${escapeHtml(about)}</small></span>${priceOf({ price, quantity })}<a class="bulk-quiet" href="/shop/product.html?id=${id}" target="_blank" aria-label="View listing, ${escapeHtml(name)}">View listing</a></li>`).join('')}</ul>` : ''}`;
     }
 
     root.addEventListener('click', (event) => {

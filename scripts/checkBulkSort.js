@@ -63,7 +63,7 @@ process.exitCode = 1;
   const tray = [id("one"), id("two"), id("three")];
   const seed = (uid, changes) => put(`bulkDesks/${uid}`, { rev: 1, ship: "own", unsorted: tray, items: [], updatedAt: 1, ...changes });
   const finish = async (sort, answer = { groups: [group([id("one"), id("two")])], unsorted: [id("three")] }) => { answer instanceof Error ? sort.reject(answer) : sort.resolve(answer); await settle(); };
-  const old = (n) => ({ id: id(`old${n}x`), photoIds: [], title: "", brand: "", category: "", color: "", size: "", condition: "", price: null, description: "", ship: "", answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: "" });
+  const old = (n) => ({ id: id(`old${n}x`), photoIds: [], title: "", brand: "", category: "", color: "", size: "", condition: "", price: null, quantity: 1, description: "", ship: "", answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: "" });
   const errors = [], logs = [];
   const say = console.log;
   console.error = (...parts) => errors.push(parts.join(" "));

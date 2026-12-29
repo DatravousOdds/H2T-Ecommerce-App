@@ -49,7 +49,7 @@ function fakeDb() {
 const id = (name) => name.padEnd(20, "0");
 const item = (name, changes) => ({
   id: id(name), photoIds: [id(`${name}Front`), id(`${name}Tag`)], title: "Dunk Low", brand: "Nike", category: "men-sneakers", color: "black",
-  size: "10", condition: "good", price: 120, description: "Worn twice.", ship: "", answer: null, sizeOk: false, checked: false, ...changes,
+  size: "10", condition: "good", price: 120, quantity: 1, description: "Worn twice.", ship: "", answer: null, sizeOk: false, checked: false, ...changes,
 });
 const edits = (rev, items = [], unsorted = [], ship = "prepaid") => ({ rev, ship, unsorted, items });
 
@@ -151,6 +151,7 @@ const edits = (rev, items = [], unsorted = [], ship = "prepaid") => ({ rev, ship
     ["unknown category", edits(0, [item("a", { category: "men-hoodies" })])], ["unknown color", edits(0, [item("a", { color: "teal" })])],
     ["unknown condition", edits(0, [item("a", { condition: "mint" })])], ["size as a number", edits(0, [item("a", { size: 10 })])],
     ["price as text", edits(0, [item("a", { price: "120" })])], ["negative price", edits(0, [item("a", { price: -1 })])], ["endless price", edits(0, [item("a", { price: Infinity })])],
+    ...[undefined, 0, -1, 1.5, "2", 2 ** 53].map((quantity) => [`quantity ${quantity}`, edits(0, [item("a", { quantity })])]),
     ["missing price", edits(0, [item("a", { price: undefined })])], ["unknown item shipping", edits(0, [item("a", { ship: "pigeon" })])],
     ["unknown answer", edits(0, [item("a", { answer: "maybe" })])], ["a tick as text", edits(0, [item("a", { checked: "yes" })])], ["size tick as text", edits(0, [item("a", { sizeOk: 1 })])],
   ]) {

@@ -51,7 +51,7 @@ const address = { address: "1 Main St", city: "Austin", state: "TX", zipCode: "7
 const phone = { firstName: "Ann", lastName: "Lee", shipping: { phoneNumber: "+1 (415) 555-0142", ...address } };
 const item = (name, changes) => ({
   id: id(name), photoIds: [id(`${name}Front`), id(`${name}Tag`)], title: " Dunk Low ", brand: "Nike ", category: "men-sneakers", color: "black",
-  size: "10", condition: "good", price: 120, description: "Worn twice.\n", ship: "", answer: null, sizeOk: false, checked: true,
+  size: "10", condition: "good", price: 120, quantity: 1, description: "Worn twice.\n", ship: "", answer: null, sizeOk: false, checked: true,
   match: null, filled: {}, why: "", ...changes,
 });
 
@@ -141,6 +141,7 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   };
   assert.equal((await posted({ color: "" })).color, null);
   assert.equal((await posted({ price: 19.999 })).listingPrice, 20);
+  assert.equal((await posted({ quantity: 5 })).quantity, 5);
   let bag = await posted({ category: "women-bags", size: "" });
   assert.deepEqual([bag.category, bag.categoryMeta, bag.size], ["bags", "women", ""]);
   bag = await posted({ category: "other", size: "" });
@@ -160,6 +161,7 @@ function setup(items, { ship = "own", profile = phone } = {}) {
     assert.deepEqual([one.listings().length, one.files.size, one.desk()], [0, stored, before]);
   };
   await refused("not_ready", { checked: false }, {}, /your review/);
+  await refused("not_ready", { quantity: null }, {}, /quantity/);
   await refused("not_ready", { price: null, title: " " }, {}, /title, price/);
   await refused("not_ready", { match: { ...match, proof: null } }, {}, /confirm the product/);
   await refused("not_ready", { photoIds: [] });

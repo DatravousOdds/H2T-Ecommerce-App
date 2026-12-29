@@ -41,7 +41,7 @@ const FIREBASE = `
     export const ref = () => {}, uploadString = ref, getDownloadURL = ref, serverTimestamp = ref, setDoc = ref, updateDoc = ref, deleteDoc = ref, runTransaction = ref;`.replace('updateDoc = ref', "updateDoc = async (_, data) => { const answer = await fetch('/test/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); if (!answer.ok) throw new Error('down'); }");
 const PICTURE = fs.readFileSync(path.join(root, 'images/bulk/dunk.jpg'));
 const photo = name => ({ name, mimeType: 'image/jpeg', buffer: PICTURE });
-const item = { id: 'item'.padEnd(20, '0'), photoIds: ['itemphoto'.padEnd(20, '0')], title: 'Waiting', brand: '', category: '', color: '', size: '', condition: '', price: null, description: '', ship: '', answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: '' };
+const item = { id: 'item'.padEnd(20, '0'), photoIds: ['itemphoto'.padEnd(20, '0')], title: 'Waiting', brand: '', category: '', color: '', size: '', condition: '', price: null, quantity: 1, description: '', ship: '', answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: '' };
 
 // One seller's desk and photos
 const store = new Map(), files = new Map();
@@ -1268,6 +1268,16 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await saved();
             assert.equal(await page.locator('.bulk-message').textContent(), '', 'the server would refuse a price below zero');
             await set('price', '110.5');
+            assert.equal(await page.inputValue('[data-field="quantity"]'), '1', 'one, unless the seller says so');
+            for (const wrong of ['0', '-2', '1.5', '']) {
+                await set('quantity', wrong);
+                assert.match(await need(0), /: quantity, description, your review/, wrong);
+                await saved();
+                assert.deepEqual([desk().items[0].quantity, await page.locator('.bulk-message').textContent()], [null, ''], `${wrong}: half-filled is still saved`);
+                await set('quantity', '2');
+                await saved();
+            }
+            await set('quantity', '3');
             await set('description', 'Worn twice');
             await page.locator('.bulk-optional summary').click();
             await set('color', 'black');
@@ -1281,12 +1291,12 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.locator('.bulk-check:visible', { hasText: 'I checked' }).click();
             assert.deepEqual([await pill(0), await need(0), await box(0).locator('.bulk-row strong').textContent()], ['Ready to post', 'Everything is filled in', '<b>"Nike" Dunk</b>']);
             await saved();
-            const { title, brand, category, size, condition, price, description, color, checked } = desk().items[0];
-            assert.deepEqual([title, brand, category, size, condition, price, description, color, checked], ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', 'like new', 110.5, 'Worn twice', 'black', true]);
+            const { title, brand, category, size, condition, price, quantity, description, color, checked } = desk().items[0];
+            assert.deepEqual([title, brand, category, size, condition, price, quantity, description, color, checked], ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', 'like new', 110.5, 3, 'Worn twice', 'black', true]);
             await go('#bulk-review');
             await pause(page); await box(0).locator('.bulk-row').click();
             const shown = await page.locator('[data-field]').evaluateAll(all => all.map(one => one.type === 'checkbox' ? one.checked : one.value));
-            assert.deepEqual(shown, ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', true, 'like new', '110.5', 'Worn twice', 'black', '', true], 'all there after a refresh');
+            assert.deepEqual(shown, ['<b>"Nike" Dunk</b>', 'Nike', 'men-sneakers', '10.5', true, 'like new', '110.5', '3', 'Worn twice', 'black', '', true], 'all there after a refresh');
             console.log('PASS fill in an item until it is ready; it is saved, and there after a refresh');
 
             // A size only stays while its category has it
@@ -1430,6 +1440,13 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.locator('[data-field="price"]').fill('200');
             await labels('-$15.50');
             assert.deepEqual([await total('sum'), await total('net'), quotes.length], ['$350.00', '$310.00', 3]);
+            // Two bags are two sales, so two fees and two labels
+            await page.locator('[data-field="quantity"]').fill('2');
+            await labels('-$22.00');
+            assert.deepEqual([await total('sum'), await total('fee'), await total('labelsLabel'), await total('net'), await page.locator('.bulk-totals h3').textContent(), quotes.length],
+                ['$550.00', '-$38.50', 'Est. label cost (4)', '$489.50', '3 of 3 ready', 3]);
+            await page.locator('[data-field="quantity"]').fill('1');
+            await labels('-$15.50');
             console.log('PASS totals: ready items, the fee, and what their labels cost');
 
             // The same shipping cards as on the one-item form, plus one line about the batch
@@ -1510,6 +1527,15 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             assert.deepEqual(await fees({ remainingCents: 1000000 }), ['Seller fee (0%)', '$10.50', '$0.00', '$150.00', note]);
             assert.deepEqual(await fees({ remainingCents: 10000 }), ['Seller fee (7% above $100.00)', '$10.50', '-$3.50', '$146.50', note]);
             assert.deepEqual(await fees({ codeWaiver: true, remainingCents: 0 }), ['Seller fee (0% on one sale)', '$10.50', '-$7.00', '$143.00', note]);
+            // Several of one item: the offer covers them one sale at a time
+            const five = [ready('A', 'men-sneakers', 100, { quantity: 5 })];
+            assert.deepEqual(await fees({ remainingCents: 25000 }, five), ['Seller fee (7% above $250.00)', '$35.00', '-$17.50', '$482.50', note]);
+            assert.deepEqual(await fees({ codeWaiver: true, remainingCents: 0 }, five), ['Seller fee (0% on one sale)', '$35.00', '-$28.00', '$472.00', note]);
+            // The cheapest one sells first, however many there are of it
+            const mixed = [ready('A', 'men-sneakers', 100), ready('B', 'men-apparel', 50, { quantity: 5 })];
+            assert.deepEqual(await fees({ codeWaiver: true, remainingCents: 0 }, mixed), ['Seller fee (0% on one sale)', '$24.50', '-$21.00', '$329.00', note]);
+            assert.deepEqual(await fees({ remainingCents: 30000 }, mixed), ['Seller fee (7% above $300.00)', '$24.50', '-$3.50', '$346.50', note]);
+            assert.equal((await fees({ remainingCents: 1000000 }, [ready('A', 'men-sneakers', 100, { quantity: 1e9 })]))[2], '-$6,999,999,300.00', 'a huge one is worked out at once');
             assert.deepEqual(await fees(null), ['Seller fee (7%)', '', '-$10.50', '$139.50', 'Showing standard fees. Any eligible waiver will apply at checkout.']);
             // The one-item form's price says nothing about this batch
             promotion = { enrollmentOpen: false, remainingCents: 1000000 };
@@ -1596,12 +1622,12 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
 
             if (part === 'posting') {
                 // The last look: what goes live, for how much, and what its label costs
-                await open(batch());
+                await open(batch().map((one, i) => ({ ...one, quantity: i ? 1 : 2 })));
                 assert.equal(await bar('post').textContent(), 'Post all ready (2)');
                 await look();
                 onPost();
                 assert.deepEqual([await page.locator('.bulk-look h2').textContent(), await page.locator('.bulk-look > p').first().textContent(), await rows('.bulk-look'), await bar('confirm').textContent(), await page.locator('.bulk-main').isVisible(), hash()],
-                    ['Post 2 listings?', 'Buyers will see them right away. Your other item stays here to finish.', ['A | Size 10 · Like new · Prepaid label $5.50 | $100.00', 'B | Size M · Like new · Ship it yourself | $50.00'], 'Post 2 listings', false, '#bulk-post']);
+                    ['Post 2 listings?', 'Buyers will see them right away. Your other item stays here to finish.', ['A | Size 10 · Like new · Quantity 2 · Prepaid label $5.50 each | $100.00 each', 'B | Size M · Like new · Ship it yourself | $50.00'], 'Post 2 listings', false, '#bulk-post']);
                 assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Post 2 listings?');
                 await shot(page, 'look');
                 await page.locator('[name="bulk-ship"][value="own"]').click();
@@ -1610,7 +1636,8 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 await press('confirm');
                 await done('2 listings are live');
                 assert.deepEqual([listed(), desk().items.map(({ title }) => title), await rows('.bulk-done'), await page.locator('.bulk-count').textContent(), hash(), await page.locator('.bulk-message').textContent()],
-                    [['iA', 'iB'], ['C'], ['A | Size 10 · Like new · Prepaid label $5.50 | $100.00', 'B | Size M · Like new · Ship it yourself | $50.00'], '1 left to finish', '#bulk-review', '']);
+                    [['iA', 'iB'], ['C'], ['A | Size 10 · Like new · Quantity 2 · Prepaid label $5.50 each | $100.00 each', 'B | Size M · Like new · Ship it yourself | $50.00'], '1 left to finish', '#bulk-review', '']);
+                assert.deepEqual(['A', 'B'].map(name => store.get(`listings/${id(`i${name}`)}`).quantity), [2, 1]);
                 assert.deepEqual([store.get(`listings/${id('iA')}`).shipping.estimateRate, store.get(`listings/${id('iB')}`).shipping], [5.5, '']);
                 assert.equal(await page.evaluate(() => document.activeElement.textContent), '2 listings are live');
                 assert.equal(await page.locator('.bulk-done a').first().getAttribute('href'), `/shop/product.html?id=${id('iA')}`);

@@ -22,7 +22,7 @@ const path = require("node:path");
   const looksLike = { ...sure, proof: null };
   const ready = {
     id: "a", photoIds: ["front", "tag"], title: "Dunk Low", brand: "Nike", category: "men-sneakers", color: "", size: "10",
-    condition: "good", price: 120, description: "Worn twice.", ship: "", answer: null, sizeOk: false, checked: false,
+    condition: "good", price: 120, quantity: 1, description: "Worn twice.", ship: "", answer: null, sizeOk: false, checked: false,
     match: sure, filled: {}, why: "",
   };
   const kind = (changes) => kindOf({ ...ready, ...changes });
@@ -61,6 +61,8 @@ const path = require("node:path");
     [{ price: 0.001 }, ["price"]],
     [{ price: NaN }, ["price"]],
     [{ price: "120" }, ["price"]],
+    ...[null, undefined, 0, -1, 1.5, NaN, Infinity, "2"].map((quantity) => [{ quantity }, ["quantity"]]),
+    [{ quantity: 5 }, []],
     [{ description: "\n" }, ["description"]],
     [{ photoIds: [], match: null, checked: true }, ["a photo"]],
   ]) assert.deepEqual(missing(changes), expected, JSON.stringify(changes));

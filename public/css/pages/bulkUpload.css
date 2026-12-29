@@ -504,7 +504,9 @@ a.bulk-quiet { display: flex; align-items: center; }
     .bulk-main:not([hidden]) ~ .bulk-side > :not(.bulk-post-bar) { display: none; }
     .bulk-ship { order: -1; }
     .bulk-side-promo { order: 1; }
-    .bulk-line-item { grid-template-columns: 56px minmax(0, 1fr) auto; }
+    .bulk-line-item { grid-template-columns: 56px minmax(0, 1fr) min-content; }
+    .bulk-line-item strong { text-align: right; }
+    .bulk-line-item .bulk-quiet { white-space: nowrap; }
     .bulk-line-item > :first-child, .bulk-line-item > :nth-child(2) { grid-row: 1 / 3; }
     .bulk-line-item > :nth-child(n + 3) { grid-column: 3; justify-self: end; }
     .bulk-card { grid-template-columns: 114px minmax(0, 1fr) auto; gap: 14px; height: 138px; padding-right: 14px; }

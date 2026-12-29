@@ -77,7 +77,7 @@ async function matchGroups(groups, catalog) {
     else why = key ? WHY.code(styleCode) : WHY.name(group.brand);
 
     return {
-      photoIds: group.photoIds, ...fields, condition: "", price: null, ship: "", answer: null, sizeOk: false, checked: false,
+      photoIds: group.photoIds, ...fields, condition: "", price: null, quantity: 1, ship: "", answer: null, sizeOk: false, checked: false,
       match, filled: Object.fromEntries(Object.entries(from).filter(([field]) => fields[field]).map(([field, source]) => [field, { from: source, value: fields[field] }])), why,
     };
   }));
