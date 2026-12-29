@@ -7,13 +7,13 @@ const HOLD_MS = 15 * 60 * 1000;
 const holds = db => db.collection('inventoryHolds');
 
 async function reserve(db, intent, expectedPrice, now = Date.now()) {
-  const { listing_id, seller_id } = intent.metadata;
+  const { listing_id, seller_id, buyer_id = null } = intent.metadata;
   const ref = db.collection('listings').doc(listing_id);
   return db.runTransaction(async tx => {
     const item = (await tx.get(ref)).data();
     if (!canPurchase(item, now) || item.userId !== seller_id || item.listingPrice !== expectedPrice) return false;
     tx.create(holds(db).doc(intent.id), {
-      listingId: listing_id, sellerId: seller_id, live: intent.livemode,
+      listingId: listing_id, sellerId: seller_id, buyerId: buyer_id, live: intent.livemode,
       expiresAt: new Date(now + HOLD_MS)
     });
     tx.update(ref, { quantity: stockCount(item), reservedQuantity: (item.reservedQuantity || 0) + 1 });
@@ -63,6 +63,18 @@ async function expire(db, stripe, id) {
   await holds(db).doc(id).update({expiresAt: new Date(Date.now() + 3600000)});
 }
 
+// Frees the unit this buyer's own earlier checkout is holding, so refreshing
+// the page doesn't tell them their item is gone. The old payment is cancelled
+// first, so two open tabs can't both pay. A paid or approved one keeps its unit.
+async function releaseOwn(db, stripe, listingId, buyerId, live) {
+  const found = await holds(db).where('listingId', '==', listingId).get();
+  for (const doc of found.docs) {
+    if (doc.get('buyerId') !== buyerId || doc.get('live') !== live) continue;
+    try { await expire(db, stripe, doc.id); }
+    catch (error) { console.error('Own hold not released', doc.id, error.message); }
+  }
+}
+
 function schedule(db, stripe, live) {
   let running = false;
   const timer = setInterval(async () => {
@@ -80,4 +92,4 @@ function schedule(db, stripe, live) {
   }, 60000);
   timer.unref();
 }
-module.exports = { reserve, settle, release, schedule, expire };
+module.exports = { reserve, settle, release, releaseOwn, schedule, expire };

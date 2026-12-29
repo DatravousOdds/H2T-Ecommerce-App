@@ -4397,6 +4397,7 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       if (typeof item.listingId !== 'string' || !/^[\w-]{1,128}$/.test(item.listingId)) {
         return res.status(400).json({ error: "Listing required" });
       }
+      await inventory.releaseOwn(db, stripe, item.listingId, req.token.uid, stripeLive);
       listing = (await db.collection("listings").doc(item.listingId).get()).data();
       if (!listing) return res.status(404).json({ error: "Listing not found" });
       if (listing.userId === req.token.uid) return res.status(400).json({ error: "Cannot buy your own listing" });
@@ -4617,6 +4618,8 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
         });
       }
 
+      // Checkout loads this first, so a refresh must free the buyer's own hold here too.
+      await inventory.releaseOwn(db, stripe, listingId, req.token.uid, stripeLive);
       const docRef = await db.collection("listings").doc(listingId).get();
       const listing = docRef.data();
       if (!listing) return res.status(404).json({message: 'Listing not found'});

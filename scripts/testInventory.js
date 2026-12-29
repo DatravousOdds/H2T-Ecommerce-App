@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { canPurchase, stockCount, availableUnits } = require('../public/js/core/inventory.mjs');
-const { reserve, settle, release, expire } = require('../services/inventory');
+const { reserve, settle, release, releaseOwn, expire } = require('../services/inventory');
 const { renderProductPage } = require('../services/productPage');
 
 function fixture(fields = {}) {
@@ -13,7 +13,10 @@ function fixture(fields = {}) {
     collection: name => ({ doc: id => ({
       key: name + '/' + id,
       update(change) { Object.assign(records.get(this.key), change); }
-    }) }),
+    }), where: (field, _op, value) => ({ get: async () => ({
+      docs: [...records].filter(([key, data]) => key.startsWith(name + '/') && data[field] === value)
+        .map(([key, data]) => ({ id: key.split('/')[1], get: name => data[name] }))
+    }) }) }),
     runTransaction(fn) {
       const result = queue.then(async () => {
         const copy = structuredClone(records);
@@ -32,10 +35,10 @@ function fixture(fields = {}) {
       return result;
     }
   };
-  const payment = (id, status) => ({ id, status, livemode: false,
-    metadata: {listing_id:'shoe', seller_id:'seller'} });
+  const payment = (id, status, buyer_id = 'buyer') => ({ id, status, livemode: false,
+    metadata: {listing_id:'shoe', seller_id:'seller', buyer_id} });
   return {db, payment, item: () => records.get('listings/shoe'),
-    hold: id => reserve(db, payment(id), 50),
+    hold: (id, buyer) => reserve(db, payment(id, undefined, buyer), 50),
     pay: id => db.runTransaction(tx => settle(db, tx, payment(id,'succeeded'))),
     cancel: id => release(db, payment(id,'canceled'))};
 }
@@ -91,4 +94,34 @@ test('draft, malformed, depleted, previously sold legacy and future listings can
   const item = {status:'active',listingType:'release',releaseDate:{toDate:()=>new Date(100)}};
   assert.equal(canPurchase(item,99),false);
   assert.equal(canPurchase(item,100),true);
+});
+
+test('refreshing checkout frees only your own unpaid hold', async () => {
+  const f = fixture();
+  const statuses = { mine: 'requires_payment_method' };
+  const stripe = { paymentIntents: {
+    retrieve: async id => f.payment(id, statuses[id]),
+    cancel: async id => f.payment(id, statuses[id] = 'canceled')
+  } };
+  const refresh = (buyer, live = false) => releaseOwn(f.db, stripe, 'shoe', buyer, live);
+  await f.hold('mine', 'buyer');
+  await refresh('stranger');
+  await refresh('buyer', true);
+  assert.equal(availableUnits(f.item()), 0, 'another buyer or Stripe mode cannot free it');
+  assert.equal(statuses.mine, 'requires_payment_method');
+
+  await refresh('buyer');
+  assert.equal(statuses.mine, 'canceled', 'the old payment can no longer be paid');
+  assert.equal(availableUnits(f.item()), 1);
+  assert.equal(await f.hold('again', 'buyer'), true);
+
+  for (const status of ['requires_capture', 'processing', 'succeeded']) {
+    statuses.again = status;
+    await refresh('buyer');
+    assert.equal(availableUnits(f.item()), 0, status + ' keeps the unit');
+  }
+  statuses.again = 'requires_payment_method';
+  stripe.paymentIntents.cancel = async () => { throw Error('payment raced us'); };
+  await refresh('buyer');
+  assert.equal(availableUnits(f.item()), 0, 'an unclear answer from Stripe keeps the unit');
 });

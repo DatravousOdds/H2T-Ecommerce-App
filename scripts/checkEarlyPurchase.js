@@ -39,6 +39,7 @@ const listings = {
 const snapshot = (id) => ({ id, exists: id in listings, data: () => listings[id], get: (field) => listings[id][field] });
 let payments = 0;
 let offers = 0;
+let freed = [];
 const query = { where: () => query, select: () => query, get: async () => ({ docs: Object.keys(listings).map(snapshot) }) };
 const db = {
   collection: (name) => name === "listings" ? { ...query, doc: (id) => ({ get: async () => snapshot(id) }) } : { doc: (id) => ({ id }) },
@@ -48,7 +49,7 @@ const routes = {};
 const app = { post: (url, ...handlers) => { routes[url] = handlers.at(-1); }, get: (url, ...handlers) => { routes[url] = handlers.at(-1); } };
 const scope = {
   canPurchase: require('../public/js/core/inventory.mjs').canPurchase,
-  inventory: { reserve: async () => true },
+  inventory: { reserve: async () => true, releaseOwn: async (_db, _stripe, listingId, buyerId) => { freed.push([listingId, buyerId]); } },
   app, db, isReleaseLive, NOT_RELEASED_MESSAGE, verifyAuth: null, stripeLive: false, staticPth: "/site", path,
   process: { env: { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8181", STRIPE_PUBLISHABLE_KEY: "pk_test_x" } },
   console: { log() {}, error() {} },
@@ -94,11 +95,13 @@ assert.equal(releaseDateError("2026-12-02", "2026-12-01"), "Release date must be
   for (const [id, allowed] of [["upcoming", false], ["out", true], ["normal", true]]) {
     const code = allowed ? 200 : 403;
     payments = offers = 0;
+    freed = [];
     // The sent type and date are a shopper's lie; only the database counts.
     const pay = await call("/create-checkout-session", { body: { priceData: [{ listingId: id, listingType: "standard", releaseDate: 0 }] } });
     assert.equal(pay.code, code, `payment for ${id}`);
     assert.equal(payments, allowed ? 1 : 0);
     const summary = await call("/order-summary", { body: { listingId: id } });
+    assert.deepEqual(freed, [[id, "buyer"], [id, "buyer"]], "both checkout steps free the buyer's own old hold");
     assert.equal(summary.code, code, `summary for ${id}`);
     const offer = await call("/api/products/:id/offer", { params: { id }, body: { offerAmount: 50 } });
     assert.equal(offer.code, code, `offer on ${id}`);
