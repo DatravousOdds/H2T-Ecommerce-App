@@ -3,6 +3,7 @@ require("dotenv").config();
 
 // importing packages
 const inventory = require('./services/inventory');
+const { findAgreedPrice } = require('./services/offers');
 const { canPurchase } = require('./public/js/core/inventory.mjs');
 const express = require("express");
 const fs = require("fs");
@@ -4392,7 +4393,7 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
     // eligible item must not be able to, so this can't depend on anything
     // the client provides, not even as one half of an AND.
     let authenticationRequested = false;
-    let listing, pricing;
+    let listing, pricing, offerPrice;
     if (!isAuthPayment) {
       if (typeof item.listingId !== 'string' || !/^[\w-]{1,128}$/.test(item.listingId)) {
         return res.status(400).json({ error: "Listing required" });
@@ -4404,7 +4405,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       if (!isReleaseLive(listing)) return res.status(403).json({ error: NOT_RELEASED_MESSAGE });
       if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
       authenticationRequested = isAuthenticationEligible(listing);
-      pricing = await computePromoPricing(listing, req.token.uid);
+      offerPrice = await findAgreedPrice(db, listing, { listingId: item.listingId, buyerId: req.token.uid });
+      pricing = await computePromoPricing(listing, req.token.uid, { offerPrice });
     }
 
     // Authentication payments carry no seller/listing/shipping -- tagging
@@ -4429,6 +4431,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
           seller_id: listing.userId,
           listing_id: item.listingId,
           ...(holdStock ? { inventory_hold: "1" } : {}),
+          // Locks the agreed price, so it can't change if the offer runs out mid-checkout.
+          ...(offerPrice ? { offer_price: String(offerPrice) } : {}),
           // Always 0 -- the buyer is never charged for shipping (see
           // /order-summary and /tax/calculate). A Hexxo prepaid label's cost
           // is deducted from the seller's payout instead, via the
@@ -4555,17 +4559,21 @@ function listingPaymentMetadata(item, pricing, salesTax) {
   };
 }
 
-async function computePromoPricing(listing, buyerId, welcome = false) {
+// offerPrice is the agreed price of an accepted offer. It replaces the listing
+// price everywhere, including the order record that sales history reads.
+async function computePromoPricing(listing, buyerId, { welcome = false, offerPrice = null } = {}) {
+  const askingPrice = offerPrice ?? listing.listingPrice;
   const [{ codeWaiver: promoFeeWaived, remainingCents }, buyerProfileSnap] = await Promise.all([
     getSellerPromotion(listing.userId),
     db.collection('userProfiles').doc(buyerId).get()
   ]);
   const buyerProfile = buyerProfileSnap.exists ? buyerProfileSnap.data() : null;
-  const promoDiscountApplied = !welcome && !!(buyerProfile?.promoCodeValid && buyerProfile.buyerDiscountRemaining > 0);
+  // The promo discount comes out of the seller's money, so it never lowers an agreed price.
+  const promoDiscountApplied = !welcome && offerPrice === null && !!(buyerProfile?.promoCodeValid && buyerProfile.buyerDiscountRemaining > 0);
 
   const listingPrice = promoDiscountApplied
-    ? listing.listingPrice * (1 - PROMO_BUYER_DISCOUNT_RATE)
-    : listing.listingPrice;
+    ? askingPrice * (1 - PROMO_BUYER_DISCOUNT_RATE)
+    : askingPrice;
 
   const welcomeCents = welcome ? Math.round(Math.round(listingPrice * 100) * 0.05) : 0;
   const buyerPrice = welcome ? (Math.round(listingPrice * 100) - welcomeCents) / 100 : listingPrice;
@@ -4581,7 +4589,7 @@ async function computePromoPricing(listing, buyerId, welcome = false) {
     ? Math.round((priceCents - zeroFee2027WaivedCents) * MARKETPLACE_FEE_RATE) / 100
     : welcome && !promoFeeWaived ? Math.round(priceCents * MARKETPLACE_FEE_RATE) / 100 : marketplaceFee;
 
-  return { listingPrice: buyerPrice, welcomeCents, originalPrice: listing.listingPrice, marketplaceFee, sellerFee,
+  return { listingPrice: buyerPrice, welcomeCents, originalPrice: askingPrice, marketplaceFee, sellerFee,
     zeroFee2027WaivedCents, promoFeeWaived, promoDiscountApplied };
 }
 
@@ -4629,7 +4637,8 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
       if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
       if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
 
-      const { listingPrice, marketplaceFee, promoDiscountApplied } = await computePromoPricing(listing, req.token.uid);
+      const offerPrice = await findAgreedPrice(db, listing, { listingId, buyerId: req.token.uid });
+      const { listingPrice, originalPrice, marketplaceFee, promoDiscountApplied } = await computePromoPricing(listing, req.token.uid, { offerPrice });
 
       // A Hexxo prepaid label's courier rate is a seller cost, not a buyer
       // one -- it's deducted from the seller's payout (see the sellerDebts
@@ -4644,7 +4653,7 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
       return res.status(200).json({
         marketplaceFee: marketplaceFee.toFixed(2),
         price: listingPrice,
-        originalPrice: listing.listingPrice,
+        originalPrice,
         promoDiscountApplied: promoDiscountApplied,
         tax: "0.00",
         taxPending: true,
@@ -4709,7 +4718,10 @@ app.post("/tax/calculate", verifyAuth, async (req, res) => {
       });
     }
     // Only a server-written Stripe quote or a successful reservation can grant this.
-    const pricing = await computePromoPricing(listing, req.token.uid, !!(currentItem.welcomeCents || code));
+    const pricing = await computePromoPricing(listing, req.token.uid, {
+      welcome: !!(currentItem.welcomeCents || code),
+      offerPrice: Number(paymentIntent.metadata.offer_price) || null
+    });
     const { listingPrice, marketplaceFee } = pricing;
 
     // Same reasoning as /order-summary -- the buyer never pays the courier

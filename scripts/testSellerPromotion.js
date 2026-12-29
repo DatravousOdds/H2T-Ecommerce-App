@@ -16,7 +16,8 @@ let now = start, intent;
 const records = {
   listings: { shoes: { status: "active", userId: "seller", listingPrice: 250, productName: "Dunk Low", brand: "Nike", size: "10" } },
   userProfiles: { seller: {}, buyer: {} },
-  sellerPromos: {}
+  sellerPromos: {},
+  offers: {}
 };
 const routes = {};
 const env = { STRIPE_SECRET_KEY: "sk_test_fixture", STRIPE_PUBLISHABLE_KEY: "pk_test_fixture" };
@@ -39,6 +40,7 @@ vm.runInNewContext([
   app: { get: register, post: register }, verifyAuth,
   Date: class extends Date { static now() { return now; } },
   ...require("../services/releaseDates"),
+  findAgreedPrice: require("../services/offers").findAgreedPrice,
   canPurchase: require('../public/js/core/inventory.mjs').canPurchase,
   inventory: { reserve: async () => { throw Error("Test checkout must leave live inventory alone"); } },
   isAuthenticationEligible: () => false,
@@ -141,5 +143,44 @@ async function request(path, body, uid = "buyer") {
   assert.equal(intent.amount, 25513);
   const payout = vm.runInNewContext(slice("function calculateSellerPayoutCents(", "\n}") + "\n}\ncalculateSellerPayoutCents");
   assert.equal(payout({ subtotal: intent.amount / 100, item: paidItem }), 23250);
-  console.log("Seller promotion listing and checkout checks passed.");
+
+  // Accepted offers. The lookup uses the real clock, so acceptance times do too.
+  records.userProfiles.buyer = { promoCodeValid: true, buyerDiscountRemaining: 5 };
+  records.listings.shirt = { ...records.listings.shoes, listingPrice: 160 };
+  const shirt = { ...item, listingId: "shirt" }, shirtTax = { ...tax, listingId: "shirt" };
+  const offer = records.offers.shirt_buyer = {
+    productId: "shirt", buyerId: "buyer", sellerId: "seller", status: "accepted"
+  };
+  // [agreed price, buyer total before $1 tax, seller payout], with 7% fees each side
+  for (const [amount, total, sellerGets] of [[144, 154.08, 133.92], [200, 214, 186]]) {
+    offer.offerAmount = amount;
+    offer.respondedAt = { toMillis: () => Date.now() };
+    const summary = await request("/order-summary", { listingId: "shirt" });
+    assert.deepEqual([summary.price, summary.originalPrice, summary.total], [amount, amount, total]);
+    assert.equal(summary.promoDiscountApplied, false, "no promo discount on top of an offer");
+    await request("/create-checkout-session", { priceData: [shirt] });
+    assert.equal(intent.amount, Math.round(total * 100), "charge matches the summary");
+    offer.respondedAt = { toMillis: () => Date.now() - 25 * 60 * 60 * 1000 };
+    const quote = await request("/tax/calculate", shirtTax);
+    assert.equal(Number(quote.total), total + 1, "price holds if the offer runs out mid-checkout");
+    const order = JSON.parse(intent.metadata.item);
+    assert.deepEqual([order.listingPrice, order.originalPrice], [amount, amount], "sales history records the agreed price");
+    assert.equal(payout({ subtotal: intent.amount / 100, item: order }), Math.round(sellerGets * 100));
+    console.log(`$${amount} offer on $160: buyer pays $${(total + 1).toFixed(2)} with $1 test tax, seller gets $${sellerGets.toFixed(2)}`);
+  }
+  // The welcome code still works on top, paid for by Hexxo and not the seller.
+  offer.offerAmount = 144;
+  offer.respondedAt = { toMillis: () => Date.now() };
+  await request("/create-checkout-session", { priceData: [shirt] });
+  assert.equal((await request("/tax/calculate", { ...shirtTax, welcomeCode: "valid" })).welcomeCents, 720);
+  assert.equal(payout({ subtotal: intent.amount / 100, item: JSON.parse(intent.metadata.item) }), 13392);
+  // Without a usable offer, nothing changes: listing price, promo discount allowed.
+  offer.respondedAt = { toMillis: () => Date.now() - 25 * 60 * 60 * 1000 };
+  const normal = await request("/order-summary", { listingId: "shirt" });
+  assert.deepEqual([normal.originalPrice, normal.promoDiscountApplied], [160, true]);
+  await request("/create-checkout-session", { priceData: [shirt] });
+  assert.equal(intent.metadata.offer_price, undefined);
+  records.offers.shirt_buyer.respondedAt = { toMillis: () => Date.now() };
+  assert.equal((await request("/order-summary", { listingId: "shirt" }, "stranger")).originalPrice, 160, "other buyers pay the listing price");
+  console.log("Seller promotion, offer and checkout checks passed.");
 })().catch(error => { console.error(error); process.exitCode = 1; });
