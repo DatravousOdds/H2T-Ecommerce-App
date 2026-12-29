@@ -475,6 +475,10 @@
     .detail-trigger i {
         transition: none;
     }
+
+    .offer-sent .icon-wrapper i {
+        animation: none;
+    }
 }
 
 /* CTA buttons */
@@ -809,6 +813,24 @@
 }
 
 /* modal styles */
+
+.offer-modal,
+.offer-sent {
+    /* The site's muted grey is too light to read easily at these small sizes. */
+    --color-text-muted: #666;
+    font-variant-numeric: tabular-nums;
+}
+
+.offer-modal button:focus-visible,
+.offer-sent button:focus-visible {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: 2px;
+}
+
+/* A closed drawer sits just off screen, but its shadow still showed. */
+.cart-drawer:not(.is-open) {
+    box-shadow: none;
+}
 
 .offer-modal {
     padding: 1.25rem;
@@ -1391,12 +1413,11 @@
 
 .send-offer-btn {
     width: 100%;
-    background-color: #fff;
     padding: 1rem;
     border: none;
     color: white;
     font-weight: 700;
-    background-color: #D13023;
+    background-color: var(--color-button-primary);
     border-radius: 0.25rem;
     transition: all 0.3s;
     cursor: pointer;
@@ -1513,22 +1534,150 @@
 
     .offer-suggestions {
         gap: 0.5rem;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
-    /* Offer popups become bottom sheets. :has() scopes this to them, since
-       the review modal shares the same overlay and should stay centred. */
-    .modal-overlay:has(.offer-modal.active, .offer-sent.active) {
-        align-items: flex-end;
+    .modal-overlay {
+        background: rgba(0, 0, 0, 0.5);
     }
 
+    /* Offer popups become bottom sheets. Absolute, so "Offer sent" can slide
+       in over the offer sheet instead of sitting beside it. */
     .offer-modal,
     .offer-sent {
+        position: absolute;
+        inset: auto 0 0;
         width: 100%;
-        max-height: 90vh;
+        max-height: calc(100% - 1rem);
         border-radius: 16px 16px 0 0;
+        outline: none;
         /* Keeps the button clear of the iPhone home bar. */
-        padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+        padding: 0.5rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
     }
+
+    .offer-modal .offer-header,
+    .offer-sent .offer-header {
+        margin-bottom: 0.5rem;
+    }
+
+    .offer-header .modal-close {
+        width: 44px;
+        height: 44px;
+        margin-right: -0.75rem;
+        display: grid;
+        place-items: center;
+    }
+
+    #offerBody {
+        /* The 4px gives focus rings room inside the scroll area. */
+        padding: 4px;
+        margin: -4px;
+        gap: 0;
+        overscroll-behavior: contain;
+    }
+
+    .offer-info {
+        gap: 0.75rem;
+        padding-bottom: 1rem;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid var(--color-border-primary);
+    }
+
+    .offer-info img {
+        width: 64px;
+        height: 64px;
+        object-fit: cover;
+        border-radius: 8px;
+    }
+
+    .offer-info .product-info {
+        min-width: 0;
+    }
+
+    .offer-info p {
+        margin: 0;
+    }
+
+    .offer-info .product-brand {
+        color: var(--color-text-primary);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .offer-input,
+    .offer-suggestions,
+    .offer-modal .offer-tooltip {
+        margin-bottom: 1rem;
+    }
+
+    .offer-input-field {
+        border-radius: 8px;
+    }
+
+    .offer-input-field span,
+    #offerInput {
+        font-size: 1.5rem;
+    }
+
+    /* By id, to beat the grey box forms.css puts on every number input. */
+    #offerInput {
+        padding: 0.625rem 0;
+        background: none;
+        border: none;
+        box-shadow: none;
+        caret-color: var(--color-button-primary);
+    }
+
+    .offer-suggestion span:nth-child(2) {
+        font-size: 1rem;
+    }
+
+    /* On very short screens the note scrolls under the pinned button. The
+       white edge and fade keep its text from looking sliced. */
+    #offerBody .send-offer-btn {
+        box-shadow: 0 0 0 4px var(--color-background-primary);
+    }
+
+    #offerBody .send-offer-btn::before {
+        content: "";
+        position: absolute;
+        inset: auto 0 100%;
+        height: 1rem;
+        background: linear-gradient(to top, var(--color-background-primary) 4px, transparent);
+        pointer-events: none;
+    }
+
+    .send-offer-btn {
+        min-height: 52px;
+        border-radius: 8px;
+    }
+
+    /* Hover styles stick after a tap on touch screens. */
+    .send-offer-btn:hover {
+        transform: none;
+        box-shadow: none;
+    }
+
+    .offer-suggestion:not(.active):hover {
+        border-color: rgba(0, 0, 0, 0.14);
+    }
+
+    .send-offer-btn:active,
+    .offer-suggestion:active {
+        transform: scale(0.98);
+    }
+
+    .offer-sent .icon-wrapper {
+        min-height: 0;
+        padding: 1.5rem 0;
+    }
+
+    .offer-sent .icon-wrapper i {
+        font-size: 4rem;
+    }
+
     .product-details-wrapper {
         flex-direction: column;
         gap: 0.25rem;
@@ -1548,5 +1697,46 @@
 
     .product-breadcrumb {
         margin: 1rem 0;
+    }
+}
+
+/* Slide the offer sheets up and down on phones. allow-discrete keeps them on
+   screen until the closing slide ends; older browsers just show and hide. */
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+    .modal-overlay {
+        /* Not opacity: that would make the sliding sheet see-through. */
+        background: transparent;
+        transition: background-color 0.3s ease, display 0.3s allow-discrete;
+    }
+
+    .modal-overlay.show {
+        background: rgba(0, 0, 0, 0.5);
+    }
+
+    /* Taps go to the page while the sheet slides away. */
+    .modal-overlay:not(.show) {
+        pointer-events: none;
+    }
+
+    .offer-modal,
+    .offer-sent {
+        transform: translateY(100%);
+        transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), display 0.3s allow-discrete;
+    }
+
+    .offer-modal.active,
+    .offer-sent.active {
+        transform: none;
+    }
+
+    @starting-style {
+        .modal-overlay.show {
+            background: transparent;
+        }
+
+        .offer-modal.active,
+        .offer-sent.active {
+            transform: translateY(100%);
+        }
     }
 }
