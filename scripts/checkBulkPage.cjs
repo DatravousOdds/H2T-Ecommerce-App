@@ -177,11 +177,14 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.fill('#title', 'Half typed');
             await page.locator('#zeroFeePromo').waitFor();
             await shot(page, 'card');
+            const colors = () => page.evaluate(() => ['body', '.header', '#draftBtn', '.listing-form section'].map(one => getComputedStyle(document.querySelector(one)).backgroundColor));
+            assert.deepEqual(await colors(), ['rgb(240, 237, 237)', 'rgb(255, 255, 255)', 'rgb(43, 39, 43)', 'rgb(255, 255, 255)']);
             await page.click('.bulk-card');
             await page.locator('.bulk-drop').waitFor();
             assert.deepEqual([await page.locator('.listing-layout').isVisible(), await page.locator('.bulk-card').isVisible(), await page.locator('.bulk-promo #promoHeadline').isVisible()], [false, false, true]);
             assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Drop all your photos in at once');
             await shot(page, 'start');
+            assert.deepEqual((await colors()).slice(0, 2), ['rgb(240, 237, 237)', 'rgb(255, 255, 255)'], 'the bulk screens have the same page');
             for (const leave of [() => page.click('.bulk-back'), () => page.goBack()]) {
                 await leave();
                 await page.locator('.listing-layout').waitFor();

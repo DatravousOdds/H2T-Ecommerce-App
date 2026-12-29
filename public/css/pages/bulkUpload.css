@@ -8,8 +8,6 @@
 
 /* seller.css gives <main> a display, which would beat the hidden attribute */
 .listing-layout[hidden], .bulk [hidden], .bulk[hidden], .bulk-card[hidden] { display: none !important; }
-.bulk-open { background: #f0eded; }
-.bulk-open .header { background: #fff; }
 
 .bulk {
     max-width: 1200px;
