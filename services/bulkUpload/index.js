@@ -387,7 +387,7 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       tx.create(db.collection("listings").doc(itemId), {
         ...listingFields(item),
         ...(kindOf(item) === "found" && { styleCode: item.match.sku }),
-        listingId: itemId, userId: uid, images, shipping, listingType: "standard", status: "active", createdAt: new Date(now()),
+        listingId: itemId, userId: uid, quantity: 1, images, shipping, listingType: "standard", status: "active", createdAt: new Date(now()),
       });
       tx.set(deskRef(uid), { ...latest.desk, items: latest.desk.items.filter(({ id }) => id !== itemId), rev: latest.desk.rev + 1, updatedAt: now() });
       return null;

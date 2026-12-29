@@ -104,7 +104,7 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   const link = (photo) => `https://firebasestorage.googleapis.com/v0/b/photos-bucket/o/listings%2Fann%2F${id("a")}%2F${id(photo)}.jpg?alt=media&token=${id(photo)}`;
   assert.deepEqual(shop.listing("a"), {
     listingId: id("a"), userId: "ann", productName: "Dunk Low", listingPrice: 120, description: "Worn twice.", brand: "Nike", condition: "good",
-    size: "10", color: "black", category: "sneakers", categoryMeta: "men", listingType: "standard", status: "active", shipping: "",
+    size: "10", color: "black", category: "sneakers", categoryMeta: "men", quantity: 1, listingType: "standard", status: "active", shipping: "",
     images: [
       { url: link("aFront"), path: `listings/ann/${id("a")}/${id("aFront")}.jpg`, isPrimary: true, index: 0 },
       { url: link("aTag"), path: `listings/ann/${id("a")}/${id("aTag")}.jpg`, isPrimary: false, index: 1 },

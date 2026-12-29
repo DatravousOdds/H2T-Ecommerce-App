@@ -38,7 +38,7 @@ const FIREBASE = `
     export const collection = (_, name) => name;
     export const doc = () => ({ id: 'p' + String(Date.now()) + String(++ids).padStart(6, '0') });
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => ({ userId: 'seller1', productName: 'Old', category: 'other', categoryMeta: 'other', images: [], shipping: '' }) });
-    export const ref = () => {}, uploadString = ref, getDownloadURL = ref, serverTimestamp = ref, setDoc = ref, updateDoc = ref, deleteDoc = ref;`.replace('updateDoc = ref', "updateDoc = async (_, data) => { const answer = await fetch('/test/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); if (!answer.ok) throw new Error('down'); }");
+    export const ref = () => {}, uploadString = ref, getDownloadURL = ref, serverTimestamp = ref, setDoc = ref, updateDoc = ref, deleteDoc = ref, runTransaction = ref;`.replace('updateDoc = ref', "updateDoc = async (_, data) => { const answer = await fetch('/test/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); if (!answer.ok) throw new Error('down'); }");
 const PICTURE = fs.readFileSync(path.join(root, 'images/bulk/dunk.jpg'));
 const photo = name => ({ name, mimeType: 'image/jpeg', buffer: PICTURE });
 const item = { id: 'item'.padEnd(20, '0'), photoIds: ['itemphoto'.padEnd(20, '0')], title: 'Waiting', brand: '', category: '', color: '', size: '', condition: '', price: null, description: '', ship: '', answer: null, sizeOk: false, checked: false, match: null, filled: {}, why: '' };
@@ -136,11 +136,15 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
         const status = text => page.locator('.bulk-bar [role="status"]').filter({ hasText: text }).waitFor();
         const message = text => page.locator('.bulk-message').filter({ hasText: text }).waitFor();
         const heading = () => page.locator('.bulk-added h2').textContent();
-        const fresh = async (saved, query = '#bulk') => {
+        const fresh = async (saved, query = '#bulk', profile) => {
             hook = null;
+            // The last page's save would land on this desk, as every desk starts at the same rev
+            await page.goto('about:blank');
+            await new Promise(done => setTimeout(done, 100));
             sorts.forEach(({ fail }) => fail()); // A seller may only have two going
             store.clear();
             if (saved) store.set('bulkDesks/seller1', saved);
+            if (profile) store.set('userProfiles/seller1', profile);
             saves.length = 0;
             await go(query);
             await page.locator('.bulk').waitFor();
@@ -1407,11 +1411,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             let zip = 10000; // Prices are remembered for 10 minutes, so each start ships from somewhere else
             const address = () => ({ address: '1 Main St', city: 'Austin', state: 'TX', zipCode: String(zip++), country: 'US' });
             const open = async (saved, profile = { shipping: address() }) => {
-                await page.goto('about:blank');
-                store.set('userProfiles/seller1', profile);
-                const later = fresh(saved, '#bulk-review');
-                store.set('userProfiles/seller1', profile); // fresh() empties the store first
-                await later;
+                await fresh(saved, '#bulk-review', profile);
                 await page.locator('.bulk-post-bar').waitFor();
             };
             const total = name => page.locator(`[data-total="${name}"]`).textContent();
