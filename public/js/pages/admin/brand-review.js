@@ -1,410 +1,301 @@
 "use strict";
 
-import { checkUserStatus } from "../../auth/auth.js";
-import { auth } from "../../api/firebase-client.js";
+import { renderUpcomingBrandCard } from "../../core/brandCards.js";
 import { escapeHtml } from "../../core/escapeHtml.js";
-import { renderUpcomingBrandCard } from "../../components/brandCarousel.js";
+import { adminRequest, formatDate, startReviewQueue } from "./reviewQueue.js";
 
-const listEl = document.getElementById("review-list");
-const guardEl = document.getElementById("not-authorized");
-const messageEl = document.getElementById("review-message");
-const undoEl = document.getElementById("undo-visibility");
-const layoutEl = document.querySelector(".brand-layout");
-const tabsEl = document.getElementById("review-tabs");
+const ORDINAL = { one: "st", two: "nd", few: "rd", other: "th" };
+const ordinal = (n) => `${n}${ORDINAL[new Intl.PluralRules("en-US", { type: "ordinal" }).select(n)]}`;
 
-// Every field on these cards was typed by an applicant, so it's escaped
-// before going into innerHTML. It must escape quotes too: several values go
-// inside attributes (data-brand-name, href), where an unescaped " in a
-// brand name would let it add its own attributes, e.g. an onmouseover.
-
-// One tab per status an admin acts on. Each offers only the actions the
-// server allows from that status (services/brandReview.js). `confirm` makes
-// an action take two clicks: used where it emails the owner right away.
-const TABS = {
+// One per brand status the page lists, in the order the list shows them. Each key is
+// the server's status name, which is also a tile's data-stat and a filter option's value.
+const KINDS = {
   pending_review: {
-    empty: "No new applications",
-    notesLabel: "Note to the brand owner (required to reject, included in the email)",
-    actions: [
-      { action: "approved", label: "Approve", className: "approve-btn btn btn-primary", done: "Approved", pending: "Approving…",
-        confirm: "Confirm approve", confirmMessage: "approve {name} and email the owner" },
-      { action: "rejected", label: "Reject", className: "reject-btn", done: "Rejected", pending: "Rejecting…", needsNote: true },
-    ],
+    badge: (item) => `<span class="status-badge status-submitted">${item.applicationCount > 1 ? `Reapplied (${ordinal(item.applicationCount)} time)` : "New"}</span>`,
+    body: newBody,
   },
   assets_submitted: {
-    badge: "images to review",
-    empty: "No images waiting for review",
-    notesLabel: "What should the owner change? (required to request changes, included in the email)",
-    actions: [
-      { action: "publish", label: "Publish", className: "approve-btn btn btn-primary", done: "Published", pending: "Publishing…",
-        confirm: "Confirm publish", confirmMessage: "put {name} on the homepage and email the owner" },
-      { action: "request_changes", label: "Request changes", className: "reject-btn", done: "Sent back for changes:", pending: "Sending…", needsNote: true },
-    ],
+    // The amber pill; its class name comes from the authentication page.
+    badge: () => `<span class="status-badge status-pending_review">Images to review</span>`,
+    body: imagesBody,
   },
   published: {
-    badge: "live",
-    empty: "No brands are live",
-    hint: "Republish a brand from Not featured or publish one after reviewing its images.",
-    actions: [{ action: "unpublish", inverse: "republish", label: "Unpublish", className: "reject-btn", done: "Unpublished", pending: "Unpublishing…" }],
+    badge: () => `<span class="status-badge status-live">Live</span>`,
+    body: liveBody,
   },
   unpublished: {
-    badge: "not featured",
-    empty: "No hidden brands",
-    hint: "Brands you unpublish will appear here, ready to republish.",
-    actions: [{ action: "republish", inverse: "unpublish", label: "Republish", className: "approve-btn btn btn-primary", done: "Republished", pending: "Republishing…" }],
+    badge: () => `<span class="status-badge">Not featured</span>`,
+    body: notFeaturedBody,
   },
 };
+const KIND_ORDER = Object.keys(KINDS);
 
-const ACTIONS = Object.fromEntries(Object.values(TABS).flatMap((tab) => tab.actions.map((a) => [a.action, a])));
+// Each decision the page can send. The server checks the brand's status allows it.
+// sendsNote: the note box goes to the owner (the server shows it on their status page).
+const ACTIONS = {
+  approved: { done: "approved", sendsNote: true, question: (name) => `Approve ${name}? The owner is emailed right away.` },
+  rejected: { done: "rejected", sendsNote: true, needsNote: true, question: (name) => `Reject ${name}? The owner is emailed your note right away.` },
+  publish: { done: "published", question: (name) => `Publish ${name}? It goes on the homepage and the owner is emailed right away.` },
+  request_changes: { done: "sent back for changes", sendsNote: true, needsNote: true, question: (name) => `Send ${name} back for changes? The owner is emailed your note right away.` },
+  unpublish: { done: "unpublished", question: (name) => `Unpublish ${name}? It comes off the homepage. You can republish it later.` },
+  republish: { done: "republished", question: (name) => `Republish ${name}? It goes back on the homepage.` },
+};
 
-// Opens the tab named in the URL (#assets_submitted, from the "images ready"
-// email), otherwise new applications.
-let currentStatus = Object.hasOwn(TABS, location.hash.slice(1)) ? location.hash.slice(1) : "pending_review";
+async function fetchItems() {
+  // All at once: if one list fails, the page says so instead of looking clear.
+  const lists = await Promise.all(KIND_ORDER.map(async (kind) => {
+    const { items } = await adminRequest(`/api/admin/brand-applications?status=${kind}`);
+    // Kind in the id: a brand moves between these lists under the same uid.
+    return items.map((item) => ({ ...item, id: `${kind}:${item.uid}`, kind }));
+  }));
 
-function formatDate(ms) {
-  if (!ms) return "--";
-  return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  // The server sends newest first. Whoever has waited longest goes first.
+  return lists.flatMap((items) => items.reverse());
 }
 
-function detailRow(label, valueHtml) {
+function renderStats(items) {
+  for (const kind of KIND_ORDER) {
+    document.querySelector(`[data-stat="${kind}"]`).textContent = items.filter((item) => item.kind === kind).length;
+  }
+}
+
+// Brand names, handles, emails, links and descriptions are all typed by applicants,
+// so every value goes through escapeHtml: this page runs in an admin's session.
+function initialCell(item, title, meta) {
+  const initial = [...(item.brandName || "").trim()][0]?.toUpperCase() || "?";
   return `
-    <div class="detail-row">
-      <span class="detail-label">${label}</span>
-      <span class="detail-value">${valueHtml}</span>
+    <div class="review-cell">
+      <span class="brand-initial" aria-hidden="true">${escapeHtml(initial)}</span>
+      <span class="review-item-name">
+        ${escapeHtml(title)}
+        <span class="review-meta">${escapeHtml(meta)}</span>
+      </span>
     </div>
+  `;
+}
+
+const datedLine = (item) => (item.kind === "published" ? `Live since ${formatDate(item.publishedAt)}` : `Applied ${formatDate(item.submittedAt)}`);
+
+function renderRow(item) {
+  const kind = KINDS[item.kind];
+  const searchText = `${item.brandName} @${item.founderHandle} ${item.contactEmail} ${item.category} ${item.instagram || ""}`.toLowerCase();
+
+  return `
+    <tr data-search="${escapeHtml(searchText)}" data-status="${item.kind}">
+      <td class="review-c-item">${initialCell(item, item.brandName, datedLine(item))}</td>
+      <td class="review-c-req">
+        <span class="review-item-name">
+          @${escapeHtml(item.founderHandle)}
+          <span class="review-meta">${escapeHtml(item.contactEmail)}</span>
+        </span>
+      </td>
+      <td class="review-c-match">${escapeHtml(item.category)}</td>
+      <td class="review-c-status">${kind.badge(item)}</td>
+      <td class="review-c-act review-col-action">
+        <button type="button" class="review-open-btn" data-open-item="${escapeHtml(item.id)}">Review</button>
+      </td>
+    </tr>
+  `;
+}
+
+function aboutSection(item) {
+  return `
+    <section class="review-panel-section">
+      <h3>About the brand</h3>
+      <p class="brand-about">${escapeHtml(item.description)}</p>
+    </section>
   `;
 }
 
 // The card exactly as the homepage will show it, plus the logo and cover.
-// inert: the preview card is a real shop link, and clicking it here would
-// leave the review page.
-function assetsPreview(item) {
-  if (!item.assets) return "";
-  const image = (url, alt) => (url ? `<img src="${escapeHtml(url)}" alt="${alt}" loading="lazy" />` : "<span>Missing</span>");
+// inert: the preview card is a real shop link, and clicking it here would leave the page.
+function imagesSection(item) {
+  const assets = item.assets || {};
+  const missing = "<span>Missing</span>";
+  const image = (url, alt) => (url ? `<img src="${escapeHtml(url)}" alt="${alt}" loading="lazy" />` : missing);
+  const card = assets.card
+    ? `<div inert>${renderUpcomingBrandCard({ name: item.brandName, founderHandle: item.founderHandle, category: item.category, image: assets.card })}</div>`
+    : missing;
 
   return `
-    <div class="brand-review-assets">
-      <figure class="brand-review-asset brand-review-asset--card">
-        <div inert>${renderUpcomingBrandCard({ name: item.brandName, founderHandle: item.founderHandle, category: item.category, image: item.assets.card })}</div>
-        <figcaption>Card, as shown on the homepage</figcaption>
-      </figure>
-      <figure class="brand-review-asset brand-review-asset--logo">${image(item.assets.logo, "Logo")}<figcaption>Logo</figcaption></figure>
-      <figure class="brand-review-asset brand-review-asset--cover">${image(item.assets.cover, "Cover photo")}<figcaption>Cover photo</figcaption></figure>
+    <section class="review-panel-section">
+      <h3>Images</h3>
+      <div class="brand-review-assets">
+        <figure class="brand-review-asset brand-review-asset--card">${card}<figcaption>Homepage card</figcaption></figure>
+        <div class="brand-review-asset-stack">
+          <figure class="brand-review-asset brand-review-asset--logo">${image(assets.logo, "Logo")}<figcaption>Logo</figcaption></figure>
+          <figure class="brand-review-asset brand-review-asset--cover">${image(assets.cover, "Cover photo")}<figcaption>Cover photo</figcaption></figure>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function brandDetails(item) {
+  const handle = String(item.instagram || "").replace(/^@/, "");
+  const instagram = handle
+    ? `<a href="${escapeHtml(`https://instagram.com/${encodeURIComponent(handle)}`)}" target="_blank" rel="noopener noreferrer">@${escapeHtml(handle)}</a>`
+    : "None";
+  // The server only stores http(s) addresses; checked again so a bad value is text, not a link.
+  const website = /^https?:\/\//i.test(item.website || "")
+    ? `<a href="${escapeHtml(item.website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.website)}</a>`
+    : escapeHtml(item.website || "None");
+  const ein = item.einLast4
+    ? `<span class="brand-ein" aria-live="polite">••-•••${escapeHtml(item.einLast4)}</span>
+       <button type="button" class="brand-ein-btn" data-show-ein="${escapeHtml(item.uid)}" aria-label="Show full EIN">Show</button>`
+    : "Not provided";
+  const rows = [["Email", escapeHtml(item.contactEmail)], ["Category", escapeHtml(item.category)], ["Instagram", instagram], ["Website", website], ["EIN", ein]];
+
+  return `
+    <section class="review-panel-section">
+      <h3>Brand details</h3>
+      <dl class="review-panel-details">
+        ${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("")}
+      </dl>
+    </section>
+  `;
+}
+
+function notesField(label, hint) {
+  return `
+    <section class="review-panel-section">
+      <label for="review-notes-input">${label}</label>
+      <textarea id="review-notes-input" class="review-notes" maxlength="1000" aria-describedby="review-notes-hint" data-draft></textarea>
+      <p id="review-notes-hint" class="review-meta">${hint}</p>
+    </section>
+  `;
+}
+
+function newBody(item) {
+  return `
+    ${aboutSection(item)}
+    ${brandDetails(item)}
+    ${notesField("Note to the brand owner", "Required to reject. It goes in the email they get.")}
+
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Both ask you to confirm, then email the owner.</p>
+      <button type="button" class="approve-btn" data-action="approved">Approve</button>
+      <button type="button" class="reject-btn" data-action="rejected">Reject</button>
     </div>
   `;
 }
 
-function reviewCard(item) {
-  const tab = TABS[currentStatus];
-  const instagram = escapeHtml(item.instagram);
-  // The server only stores http(s) URLs, so this can't be a javascript: link
-  const website = item.website
-    ? `<a href="${escapeHtml(item.website)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.website)}</a>`
-    : "None";
-  const ein = item.einLast4
-    ? `<span class="brand-review-ein">••-•••${escapeHtml(item.einLast4)}</span>
-       <button type="button" class="brand-review-link-btn" data-action="show-ein">Show</button>`
-    : "Not provided";
-  const badge = currentStatus === "pending_review"
-    ? (item.applicationCount > 1 ? `reapply #${item.applicationCount}` : "new")
-    : tab.badge;
-  const dateLine = item.publishedAt ? `${currentStatus === "published" ? "Live since" : "First published"} ${formatDate(item.publishedAt)}` : `Submitted ${formatDate(item.submittedAt)}`;
-  const notes = tab.notesLabel
-    ? `<label class="brand-review-notes-label" for="notes-${escapeHtml(item.uid)}">${tab.notesLabel}</label>
-       <textarea class="review-notes" id="notes-${escapeHtml(item.uid)}" maxlength="1000"></textarea>`
-    : "";
-
+function imagesBody(item) {
   return `
-    <article class="review-card" data-uid="${escapeHtml(item.uid)}" data-brand-name="${escapeHtml(item.brandName)}">
-      <div class="review-card-header">
-        <div class="review-card-heading">
-          <h3>${escapeHtml(item.brandName)}</h3>
-          <span class="review-submitted-date">${dateLine}</span>
-        </div>
-        <span class="status-badge status-${currentStatus}">${badge}</span>
-      </div>
+    ${imagesSection(item)}
+    ${aboutSection(item)}
+    ${brandDetails(item)}
+    ${notesField("What should the owner change?", "Required to ask for changes. It goes in the email they get.")}
 
-      ${assetsPreview(item)}
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Both ask you to confirm, then email the owner. Publishing puts the brand on the homepage within a few minutes.</p>
+      <button type="button" class="approve-btn" data-action="publish">Publish</button>
+      <button type="button" class="reject-btn" data-action="request_changes">Request changes</button>
+    </div>
+  `;
+}
 
-      <div class="review-product-details">
-        ${detailRow("Founder", `@${escapeHtml(item.founderHandle)} · ${escapeHtml(item.contactEmail)}`)}
-        ${detailRow("Category", escapeHtml(item.category))}
-        ${detailRow("Instagram", `<a href="https://instagram.com/${instagram}" target="_blank" rel="noopener noreferrer">@${instagram}</a>`)}
-        ${detailRow("Website", website)}
-        ${detailRow("EIN", ein)}
-      </div>
+// Unpublish and republish don't email the owner (the server sends nothing for them).
+function liveBody(item) {
+  return `
+    ${aboutSection(item)}
+    ${brandDetails(item)}
 
-      <p class="brand-review-description">${escapeHtml(item.description)}</p>
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Asks you to confirm, then takes the brand off the homepage within a few minutes. You can bring it back later. No email is sent.</p>
+      <button type="button" class="reject-btn" data-action="unpublish">Unpublish</button>
+    </div>
+  `;
+}
 
-      <div class="brand-review-decision">
-        ${notes}
-        <div class="review-actions">
-          ${tab.actions.map((a) => `<button type="button" class="${a.className}" data-action="${a.action}">${a.label}</button>`).join("")}
-        </div>
-        <div class="brand-review-confirm" role="status" hidden></div>
-      </div>
+function notFeaturedBody(item) {
+  return `
+    ${aboutSection(item)}
+    ${brandDetails(item)}
+
+    <div class="review-actions review-actions--hint">
+      <p class="review-meta">Asks you to confirm, then puts the brand back on the homepage within a few minutes. No email is sent.</p>
+      <button type="button" class="approve-btn" data-action="republish">Republish</button>
+    </div>
+  `;
+}
+
+function renderCard(item) {
+  const kind = KINDS[item.kind];
+  return `
+    <article class="review-card" data-item-id="${escapeHtml(item.id)}">
+      <header class="review-panel-head">
+        <h2>${escapeHtml(item.brandName)} ${kind.badge(item)}</h2>
+        ${initialCell(item, `@${item.founderHandle}`, datedLine(item))}
+      </header>
+      ${kind.body(item)}
     </article>
   `;
 }
 
-async function authorizedFetch(url, options = {}) {
-  // Force refresh -- same reasoning as the other admin pages: a cached
-  // token issued before the admin claim was granted won't carry it.
-  const idToken = await auth.currentUser.getIdToken(true);
-
-  return fetch(url, {
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${idToken}`,
-      ...options.headers,
-    },
-  });
-}
-
-function showMessage(text, tone, undo = null) {
-  messageEl.querySelector("span").textContent = text;
-  messageEl.dataset.tone = tone;
-  undoEl.hidden = !undo;
-  undoEl.onclick = undo;
-  messageEl.hidden = false;
-}
-
-function emptyQueue(status) {
-  const empty = document.getElementById("brand-empty").content.cloneNode(true);
-  const { empty: title, hint } = TABS[status];
-  empty.querySelector("h2").textContent = title;
-  if (hint) empty.querySelector("p").textContent = hint;
-  else empty.querySelector("p").remove();
-  if (status !== "published") empty.querySelector("button").remove();
-  return empty;
-}
-
-let countsRequest = 0;
-async function refreshCounts() {
-  const request = ++countsRequest;
-  let counts = {};
-  try {
-    const response = await authorizedFetch("/api/admin/brand-applications/counts");
-    if (!response.ok) throw new Error("Counts unavailable");
-    counts = (await response.json()).counts;
-  } catch (error) {
-    console.warn("Could not refresh brand counts", error);
+function confirmAction(item, action, notes) {
+  const step = ACTIONS[action];
+  if (step?.needsNote && !notes) {
+    alert("Add a note first. The owner sees it in their email.");
+    return false;
   }
-  if (request !== countsRequest) return;
-  for (const button of tabsEl.querySelectorAll("[data-status]")) {
-    // The displayed list is authoritative for the active queue.
-    if (button.dataset.status !== currentStatus) {
-      button.querySelector("span").textContent = counts[button.dataset.status] ?? "–";
-    }
-  }
+  // An optional note (Approve) is easy to forget once typed, so say it goes out.
+  const noteLine = notes && step.sendsNote && !step.needsNote ? " Your note goes in the email." : "";
+  return window.confirm(step.question(item.brandName) + noteLine);
 }
 
-let listRequest = 0;
-async function loadReviewScreen() {
-  const request = ++listRequest;
-  const status = currentStatus;
-  for (const tab of tabsEl.querySelectorAll("[data-status]")) {
-    tab.setAttribute("aria-pressed", String(tab.dataset.status === status));
-  }
-  listEl.setAttribute("aria-busy", "true");
-  listEl.innerHTML = '<div class="brand-empty">Loading…</div>';
-  const count = tabsEl.querySelector(`[data-status="${status}"] span`);
-  try {
-    const response = await authorizedFetch(`/api/admin/brand-applications?status=${status}`);
-    const result = await response.json();
-    if (request !== listRequest) return;
-    if (!response.ok) throw new Error(result.message || "Failed to load applications");
-    count.textContent = result.items.length;
-    if (result.items.length) listEl.innerHTML = result.items.map(reviewCard).join("");
-    else listEl.replaceChildren(emptyQueue(status));
-  } catch (error) {
-    if (request !== listRequest) return;
-    console.error("Could not load brand queue", error);
-    count.textContent = "–";
-    listEl.innerHTML = '<div class="brand-empty">Could not load this queue.<button class="btn btn-secondary" data-retry>Try again</button></div>';
-  } finally {
-    if (request === listRequest) listEl.removeAttribute("aria-busy");
-  }
-}
-
-async function saveDecision(uid, brandName, decision, notes, isUndo = false) {
-  const action = ACTIONS[decision];
-  const response = await authorizedFetch(`/api/admin/brand-applications/${encodeURIComponent(uid)}/decision`, {
+async function sendAction(item, action, notes) {
+  // A new button must never send a decision this page doesn't know about.
+  if (!Object.hasOwn(ACTIONS, action)) throw new Error(`Unknown action "${action}"`);
+  const { emailSent } = await adminRequest(`/api/admin/brand-applications/${encodeURIComponent(item.uid)}/decision`, {
     method: "POST",
-    body: JSON.stringify({ decision, reviewerNotes: notes }),
+    body: JSON.stringify({ decision: action, reviewerNotes: ACTIONS[action].sendsNote ? notes : "" }),
   });
-  const result = await response.json();
-  if (response.status === 409) {
-    showMessage(result.message, "warning");
-  } else if (!response.ok) {
-    throw new Error(result.message || "Could not save the decision");
-  } else if (action.inverse) {
-    const undo = async () => {
-      undoEl.disabled = true;
-      try {
-        await saveDecision(uid, brandName, action.inverse, "", true);
-      } catch (error) {
-        showMessage(error.message, "error");
-      } finally {
-        undoEl.disabled = false;
-      }
-    };
-    showMessage(`${action.done} ${brandName}.`, "success", isUndo ? null : undo);
-  } else if (result.emailSent) {
-    showMessage(`${action.done} ${brandName}. The owner has been emailed.`, "success");
-  } else {
-    showMessage(`${action.done} ${brandName}, but the email to the owner didn't send. Contact them directly.`, "warning");
-  }
-  refreshCounts();
-  await loadReviewScreen();
+  // The decision is saved before the email goes out, so only the email can have failed.
+  if (emailSent === false) alert(`${item.brandName} was ${ACTIONS[action].done}, but the email to the owner didn't send. Contact them directly.`);
 }
 
-async function handleDecision(card, decision) {
-  const action = ACTIONS[decision];
-  const notesEl = card.querySelector(".review-notes");
-  const notes = notesEl ? notesEl.value.trim() : "";
-  const brandName = card.dataset.brandName;
+// The full EIN is fetched only when asked (the list never includes it) and hidden
+// again when the panel closes, so it isn't left in the page off screen.
+const panelEl = document.getElementById("review-panel");
 
-  if (action.needsNote && !notes) {
-    // Shown on the box itself, which may be far below the page's message bar
-    notesEl.setCustomValidity("Add a note first. The owner sees it in their email.");
-    notesEl.reportValidity();
-    notesEl.addEventListener("input", () => notesEl.setCustomValidity(""), { once: true });
-    return;
-  }
-
-  const buttons = card.querySelectorAll(".review-actions button");
-  const clicked = card.querySelector(`.review-actions button[data-action="${decision}"]`);
-  buttons.forEach((button) => { button.disabled = true; });
-  card.querySelector(".brand-review-confirm").hidden = true;
-  const armed = card.querySelector(".is-armed");
-  if (armed) {
-    armed.classList.remove("is-armed");
-    delete armed.dataset.armedUntil;
-    armed.textContent = ACTIONS[armed.dataset.action].label;
-  }
-  clicked.textContent = action.pending;
-
-  try {
-    await saveDecision(card.dataset.uid, brandName, decision, notes);
-  } catch (error) {
-    showMessage(error.message, "error");
-    clicked.textContent = action.label;
-    buttons.forEach((button) => { button.disabled = false; });
-  }
+function showEin(button, text, revealed) {
+  button.parentElement.querySelector(".brand-ein").textContent = text;
+  button.textContent = revealed ? "Hide" : "Show";
+  button.setAttribute("aria-label", revealed ? "Hide full EIN" : "Show full EIN");
+  button.dataset.revealed = revealed;
 }
 
-// Fetches the full EIN only when asked; the list never includes it.
-async function toggleEin(card, button) {
-  const einEl = card.querySelector(".brand-review-ein");
+panelEl.addEventListener("close", () => {
+  const button = panelEl.querySelector('[data-show-ein][data-revealed="true"]');
+  if (button) showEin(button, button.dataset.masked, false);
+});
 
-  if (button.dataset.revealed === "true") {
-    einEl.textContent = einEl.dataset.masked;
-    button.textContent = "Show";
-    button.dataset.revealed = "false";
-    return;
-  }
+panelEl.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-show-ein]");
+  if (!button) return;
+  if (button.dataset.revealed === "true") return showEin(button, button.dataset.masked, false);
 
   button.disabled = true;
   try {
-    const response = await authorizedFetch(`/api/admin/brand-applications/${encodeURIComponent(card.dataset.uid)}/ein`);
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.message || "Could not load the EIN");
-
-    einEl.dataset.masked = einEl.textContent;
-    einEl.textContent = result.ein;
-    button.textContent = "Hide";
-    button.dataset.revealed = "true";
+    const { ein } = await adminRequest(`/api/admin/brand-applications/${encodeURIComponent(button.dataset.showEin)}/ein`);
+    if (!panelEl.open) return; // closed while it loaded
+    button.dataset.masked = button.parentElement.querySelector(".brand-ein").textContent;
+    showEin(button, ein, true);
   } catch (error) {
-    showMessage(error.message, "error");
+    alert(`Couldn't load the EIN: ${error.message}`);
   } finally {
     button.disabled = false;
   }
-}
+});
 
-// Approve and Publish email the owner immediately and can't be taken back,
-// so they take two clicks: the first arms the button, a second within 5s
-// sends. Reject and Request changes are guarded by their required note.
-const CONFIRM_MS = 5000;
-
-function isArmed(button) {
-  return Number(button.dataset.armedUntil || 0) > Date.now();
-}
-
-function armButton(card, button, action) {
-  button.dataset.armedUntil = String(Date.now() + CONFIRM_MS);
-  button.textContent = action.confirm;
-  button.classList.add("is-armed");
-  const hint = card.querySelector(".brand-review-confirm");
-  hint.textContent = `Click "${action.confirm}" to ${action.confirmMessage.replace("{name}", () => card.dataset.brandName)}.`;
-  hint.hidden = false;
-
-  setTimeout(() => {
-    // Skip if it was re-armed since, or already sent (disabled / removed)
-    if (!button.isConnected || button.disabled || isArmed(button)) return;
-    hint.hidden = true;
-    delete button.dataset.armedUntil;
-    button.textContent = action.label;
-    button.classList.remove("is-armed");
-  }, CONFIRM_MS);
-}
-
-function wireActions() {
-  listEl.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-action]");
-    if (!button) return;
-
-    const card = button.closest(".review-card");
-    const action = ACTIONS[button.dataset.action];
-    if (button.dataset.action === "show-ein") {
-      toggleEin(card, button);
-    } else if (action.confirm && !isArmed(button)) {
-      armButton(card, button, action);
-    } else {
-      handleDecision(card, button.dataset.action);
-    }
-  });
-
-  document.getElementById("dismiss-message").onclick = () => { messageEl.hidden = true; };
-  layoutEl.addEventListener("click", (event) => {
-    const tab = event.target.closest("button[data-status]");
-    if (event.target.closest("[data-retry]")) {
-      refreshCounts();
-      loadReviewScreen();
-    } else if (tab && tab.dataset.status !== currentStatus) {
-      currentStatus = tab.dataset.status;
-      history.replaceState(null, "", `#${currentStatus}`);
-      messageEl.hidden = true;
-      loadReviewScreen();
-    }
-  });
-}
-
-async function init() {
-  const currentUser = await checkUserStatus();
-
-  if (!currentUser) {
-    window.location.href = `/login?returnTo=${encodeURIComponent("/admin/brand-review" + location.hash)}`;
-    return;
-  }
-
-  // UX-only gate -- real enforcement is the admin check on every
-  // /api/admin/brand-applications route.
-  const tokenResult = await auth.currentUser.getIdTokenResult(true);
-
-  if (tokenResult.claims.admin !== true) {
-    guardEl.hidden = false;
-    return;
-  }
-
-  document.getElementById("review-queues").hidden = false;
-  layoutEl.hidden = false;
-  wireActions();
-  refreshCounts();
-  await loadReviewScreen();
-}
-
-init().catch((error) => {
-  console.error("Failed to load brand review", error);
-  showMessage("Could not verify access. Refresh to try again.", "error");
+startReviewQueue({
+  emptyMessage: "No brands to review or manage.",
+  fetchItems,
+  renderStats,
+  renderRow,
+  renderCard,
+  confirmAction,
+  sendAction,
+  labelOf: (item) => item.brandName,
 });

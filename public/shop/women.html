@@ -4,6 +4,7 @@
   <!-- Google tag (gtag.js), skipped when the browser sends Global Privacy Control -->
   <script type="module" src="/js/core/analytics.js"></script>
   <script type="module" src="/js/components/tabBar.js" blocking="render"></script>
+  <script type="module" src="/js/components/filterPanel.js" blocking="render"></script>
     <meta charset="UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -87,8 +88,9 @@
     <section class="margin-l-r-sm product-page">
       
       <!-- Filter -->
-      <div id="filter-section" class="filter-section">
-          <h2>Filter by</h2>
+      <details class="shop-filters">
+        <summary><h2>Filter by</h2></summary>
+        <div id="filter-section" class="filter-section">
           
           <div class="filter-option" style="border: 2px solid transparent">
             <div class="expand-details filter">
@@ -183,6 +185,7 @@
             <hr style="width: 100%; text-align: left; margin-left: 0" />
           </div>
       </div>
+      </details>
 
       <!-- Main content: results/sort + product grid stack independently of the filter sidebar -->
       <div class="main-content">

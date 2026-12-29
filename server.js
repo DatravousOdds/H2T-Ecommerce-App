@@ -2,6 +2,8 @@
 require("dotenv").config();
 
 // importing packages
+const inventory = require('./services/inventory');
+const { canPurchase } = require('./public/js/core/inventory.mjs');
 const express = require("express");
 const fs = require("fs");
 const path = require("path");
@@ -17,9 +19,11 @@ const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDi
 const { getProfileReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
+const { merchantFeed } = require("./services/merchantFeed");
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
 const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
+const { isReleaseLive, NOT_RELEASED_MESSAGE } = require('./services/releaseDates');
 
 
 
@@ -344,8 +348,9 @@ app.get("/shop/product.html", async (req, res) => {
     if (!listing.exists) return sendNotFound(res);
 
     // This read skips the Firestore rules, so a paused listing's details
-    // must not go into the page.
-    if (listing.get("status") !== "active") {
+    // must not go into the page. Nor should search engines list an item
+    // for sale before its drop.
+    if (listing.get("status") !== "active" || !isReleaseLive(listing.data())) {
       return res.set("X-Robots-Tag", "noindex").sendFile(templatePath);
     }
 
@@ -370,7 +375,7 @@ app.get("/shop/shop.html", (req, res) => {
 app.use(
   express.static(staticPth, {
     setHeaders: (res, path) => {
-      if (path.endsWith(".js")) {
+      if (path.endsWith(".js") || path.endsWith(".mjs")) {
         res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       }
     }
@@ -378,26 +383,30 @@ app.use(
 );
 
 app.post('/webhook', express.raw({type: 'application/json'}), async (request, response) => {
-  let event = request.body;
-  // Only verify the event if you have an endpoint secret defined.
-  // Otherwise use the basic event deserialized with JSON.parse
-  if (endpointSecret) {
-    // Get the signature sent by Stripe
-    const signature = request.headers['stripe-signature'];
-    try {
-      event = stripe.webhooks.constructEvent(
-        request.body,
-        signature,
-        endpointSecret
-      );
-    } catch (err) {
-      console.log(`⚠️  Webhook signature verification failed.`, err.message);
-      return response.sendStatus(400);
-    }
+  // A webhook can now release or consume stock. Only Stripe may authorize it.
+  if (!endpointSecret) {
+    console.error('Missing STRIPE_ENDPOINT_SECRET');
+    return response.sendStatus(503);
+  }
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(request.body, request.headers['stripe-signature'], endpointSecret);
+  } catch (err) {
+    console.error('Stripe webhook signature verification failed');
+    return response.sendStatus(400);
   }
 
   // Handle the event
   switch (event.type) {
+    case 'payment_intent.canceled':
+      if (event.data.object.metadata?.inventory_hold === '1') {
+        try { await inventory.release(db, event.data.object); }
+        catch (error) {
+          console.error('Inventory release failed', error.message);
+          return response.sendStatus(500);
+        }
+      }
+      break;
     case 'payment_intent.succeeded':
       const paymentIntent = event.data.object;
       console.log(`PaymentIntent for ${paymentIntent.amount} was successful!`);
@@ -868,8 +877,8 @@ const BRAND_NEW_BADGE_MS = 30 * 24 * 60 * 60 * 1000;
 // Every homepage view calls this, and Firestore bills per document read, so
 // results are cached in memory for a minute: about one query per minute
 // instead of one per visitor. Concurrent requests share one in-flight query.
-// shortcut: per-process cache; each server instance keeps its own copy,
-// which is fine for a 60s TTL. Move to a shared cache if it ever needs to be exact.
+// shortcut: per-process cache, so an admin's change shows right away only on the
+// instance that handled it; others lag up to 60s. Use a shared cache if we run several.
 const UPCOMING_BRANDS_TTL_MS = 60 * 1000;
 let upcomingBrandsCache = { brands: null, expiresAt: 0, pending: null };
 
@@ -903,24 +912,34 @@ async function loadUpcomingBrands() {
     });
 }
 
-app.get('/api/upcoming-brands', async (req, res) => {
-  res.set('Cache-Control', 'public, max-age=300');
+// Call after an admin changes which brands are live. Swapping in new objects,
+// not just expiring the old ones, means a load that began before the change
+// can't put the old list back.
+function refreshUpcomingBrands() {
+  upcomingBrandsCache = { brands: null, expiresAt: 0, pending: null };
+  shopPages.brands = { html: null, expiresAt: 0, pending: null };
+}
 
-  if (upcomingBrandsCache.brands && Date.now() < upcomingBrandsCache.expiresAt) {
-    return res.json({ success: true, brands: upcomingBrandsCache.brands });
+app.get('/api/upcoming-brands', async (req, res) => {
+  // Cloudflare and browsers would keep showing a brand after it's unpublished
+  res.set('Cache-Control', 'no-store');
+
+  const cached = upcomingBrandsCache;
+  if (cached.brands && Date.now() < cached.expiresAt) {
+    return res.json({ success: true, brands: cached.brands });
   }
 
   try {
-    upcomingBrandsCache.pending ||= loadUpcomingBrands();
-    const brands = await upcomingBrandsCache.pending;
-    upcomingBrandsCache = { brands, expiresAt: Date.now() + UPCOMING_BRANDS_TTL_MS, pending: null };
-    return res.json({ success: true, brands });
+    cached.pending ||= loadUpcomingBrands();
+    cached.brands = await cached.pending;
+    cached.expiresAt = Date.now() + UPCOMING_BRANDS_TTL_MS;
+    cached.pending = null;
+    return res.json({ success: true, brands: cached.brands });
   } catch (error) {
-    upcomingBrandsCache.pending = null;
+    cached.pending = null;
     console.error('Error loading upcoming brands:', error);
     // Serve the last good list rather than hiding the carousel on a blip
-    if (upcomingBrandsCache.brands) return res.json({ success: true, brands: upcomingBrandsCache.brands });
-    res.set('Cache-Control', 'no-store');
+    if (cached.brands) return res.json({ success: true, brands: cached.brands });
     return res.status(500).json({ success: false, message: 'Could not load upcoming brands.' });
   }
 });
@@ -1182,25 +1201,6 @@ function formatBrandEmailDate(date) {
   return date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/Chicago' });
 }
 
-// Count inactive queues without transferring applicant details to the browser.
-app.get('/api/admin/brand-applications/counts', verifyAuth, async (req, res) => {
-  if (req.token.admin !== true) {
-    return res.status(403).json({ success: false, message: 'Admin only' });
-  }
-
-  try {
-    const statuses = ['pending_review', 'assets_submitted', 'published', 'unpublished'];
-    const counts = await Promise.all(statuses.map(async (status) => {
-      const snapshot = await db.collection('upcomingBrands').where('status', '==', status).count().get();
-      return [status, snapshot.data().count];
-    }));
-    res.json({ counts: Object.fromEntries(counts) });
-  } catch (error) {
-    console.error('Error counting brand applications:', error);
-    res.status(500).json({ success: false, message: 'Could not load queue counts.' });
-  }
-});
-
 // Applications in one status, newest first. The full EIN isn't in these
 // docs (it's in brandApplicationsPrivate), so whole docs are safe to return.
 app.get('/api/admin/brand-applications', verifyAuth, async (req, res) => {
@@ -1317,6 +1317,8 @@ app.post('/api/admin/brand-applications/:uid/decision', verifyAuth, async (req, 
     if (result.notFound) return res.status(404).json({ success: false, message: 'Application not found.' });
     if (result.conflict) return res.status(409).json({ success: false, message: result.conflict });
 
+    refreshUpcomingBrands();
+
     // After the commit: an email failure can't undo the decision, but the
     // admin is told so they can follow up with the owner.
     // emailSent stays null for actions that don't email anyone (the toggles)
@@ -1417,6 +1419,11 @@ const SHOP_PAGE_FILTERS = ["category", "brand", "maxPrice", "onSale", "sort"];
 const SHOP_PAGE_TTL_MS = 5 * 60 * 1000;
 const shopPages = {};
 
+const listingData = (doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) });
+const shopCardData = (snapshot) => snapshot.docs
+  .map(listingData)
+  .filter((listing) => canPurchase(listing));
+
 async function loadShopPage(page, templatePath) {
   const active = db.collection("listings").where("status", "==", "active");
   const file = fs.promises.readFile(templatePath, "utf8");
@@ -1427,34 +1434,31 @@ async function loadShopPage(page, templatePath) {
     return renderBrands(template, snapshot.docs.map(doc => doc.get("brand")), published);
   }
   if (page === "releases") {
-    // Same first page as loadProducts("listingType", "release") in releases.js.
-    const [template, snapshot] = await Promise.all([
-      file, active.where("listingType", "==", "release").limit(48).get(),
+    // Same two reads as releases.js: the drops, and the first page of new arrivals.
+    const [template, releases, newest] = await Promise.all([
+      file,
+      active.where("listingType", "==", "release").limit(48).get(),
+      SHOP_PAGE_LISTINGS.shop(active).limit(48).get(),
     ]);
-    return renderReleases(template, snapshot.docs, async () => {
-      // Only read new arrivals when the calendar has no dated releases.
-      const arrivals = await active.orderBy("createdAt", "desc").limit(8)
-        .select("productName", "listingType").get();
-      return arrivals.docs.map(doc => ({ ...doc.data(), id: doc.id }));
-    });
+    return renderReleases(template, releases.docs.map(listingData), shopCardData(newest), newest.size === 48);
   }
   const [template, snapshot] = await Promise.all([
     file,
     SHOP_PAGE_LISTINGS[page](active).limit(48).get(),
   ]);
-  const listings = snapshot.docs
-    .map((doc) => ({ ...doc.data(), id: doc.id, authenticationEligible: isAuthenticationEligible(doc.data()) }))
-    // Same rule as isReleaseLive() in public/js/core/global.js.
-    .filter((listing) => listing.listingType !== "release" || listing.releaseDate?.toDate() <= new Date());
-  return renderShopPage(template, listings);
+  return renderShopPage(template, shopCardData(snapshot));
 }
 
 function shopPage(page) {
   const templatePath = path.join(staticPth, `shop/${page}.html`);
   const catalog = page === "brands" || page === "releases";
-  const cached = (shopPages[page] = { html: null, expiresAt: 0, pending: null });
+  shopPages[page] = { html: null, expiresAt: 0, pending: null };
 
   return async (req, res) => {
+    // Without this, Cloudflare keeps the page for up to 2 hours
+    if (page === "brands") res.set("Cache-Control", "no-cache");
+    // Looked up per request: refreshUpcomingBrands() replaces the brands entry
+    const cached = shopPages[page];
     // Filtered links show other listings, which the page's script loads.
     if (!catalog && SHOP_PAGE_FILTERS.some((name) => name in req.query)) return res.sendFile(templatePath);
 
@@ -1842,9 +1846,9 @@ const productSitemap = { xml: null, expiresAt: 0, pending: null };
 async function loadProductSitemap() {
   const listings = await db.collection("listings")
     .where("status", "==", "active")
-    .select("createdAt", "lastUpdated")
+    .select("createdAt", "lastUpdated", "status", "quantity", "reservedQuantity", "totalSales", "listingType", "releaseDate")
     .get();
-  return renderProductSitemap(listings.docs.map((doc) => ({
+  return renderProductSitemap(listings.docs.filter(doc => canPurchase(doc.data())).map((doc) => ({
     id: doc.id,
     updatedAt: (doc.get("lastUpdated") || doc.get("createdAt"))?.toDate?.()
   })));
@@ -1864,6 +1868,10 @@ function refreshProductSitemap() {
       .finally(() => { productSitemap.pending = null; });
   }
   return productSitemap.pending;
+}
+
+for (const channel of ["hexxo", "marketplace"]) {
+  app.get(`/feeds/google/${channel}.xml`, merchantFeed(db, channel, MARKETPLACE_FEE_RATE, withTimeout));
 }
 
 app.get("/sitemap-products.xml", async (req, res) => {
@@ -2057,6 +2065,8 @@ app.post("/api/products/:id/offer", verifyAuth, async (req, res) => {
     if (sellerId === req.token.uid) {
       return res.status(400).json({ success: false, message: "You can't make an offer on your own listing" });
     }
+    if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
+    if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
 
     // One offer doc per (listing, buyer) pair, at a deterministic ID, rather
     // than a fresh auto-id per submission. That lets a resolved negotiation
@@ -2454,6 +2464,7 @@ app.put("/products/:id", verifyAuth, async (req, res) => {
       if (!docRef.exists) return res.status(404).json({ result: `Not listing found for ${docId}`});
 
       if(req.token.uid === docRef.data().userId) {
+        if (docRef.get('reservedQuantity') > 0) return res.status(409).json({message: 'Checkout in progress'});
         const updateData = {
           ...(data.images !== undefined && { images: data.images }),
           ...(data.description !== undefined && { description: data.description }),
@@ -2470,7 +2481,7 @@ app.put("/products/:id", verifyAuth, async (req, res) => {
         await db.collection("listings").doc(docId).update({
           ...updateData,
           lastUpdated: admin.firestore.FieldValue.serverTimestamp()
-        });
+        }, {lastUpdateTime: docRef.updateTime});
 
         res.status(200).json({update: true, message: "Update successful"});
 
@@ -4234,12 +4245,14 @@ app.delete("/products/:id", verifyAuth, async (req, res) => {
       if (!docRef.exists) return res.status(404).json({ success: false, message: "No document found!"});
 
       if (req.token.uid === docRef.data().userId) {
-        const images = docRef.data().images;
-        await Promise.all(images.map(image => 
+        if (docRef.get('reservedQuantity') > 0) return res.status(409).json({message: 'Checkout in progress'});
+        // A reservation created after the read must prevent deletion.
+        await docRef.ref.delete({ lastUpdateTime: docRef.updateTime });
+        const images = docRef.data().images || [];
+        await Promise.all(images.map(image =>
           admin.storage().bucket().file(image.path).delete()
+            .catch(error => console.error('Listing image cleanup failed', error.message))
         ));
-
-        await db.collection("listings").doc(docId).delete();
 
         return res.status(200).json({success: true, message: "Document successfully deleted"})
       } else {
@@ -4363,6 +4376,8 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
 
     const item = priceData[0];
     const isAuthPayment = item.itemType === 'authentication';
+    // Test Stripe accounts share production Firestore unless the emulator is active.
+    const holdStock = !isAuthPayment && (stripeLive || Boolean(process.env.FIRESTORE_EMULATOR_HOST));
 
     // Mandatory, not a buyer choice -- authentication triggers purely off
     // server-recomputed eligibility. item.authenticationRequested (or any
@@ -4373,10 +4388,15 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
     let authenticationRequested = false;
     let listing, pricing;
     if (!isAuthPayment) {
-      if (!item.listingId) return res.status(400).json({ error: "Listing required" });
+      if (typeof item.listingId !== 'string' || !/^[\w-]{1,128}$/.test(item.listingId)) {
+        return res.status(400).json({ error: "Listing required" });
+      }
       listing = (await db.collection("listings").doc(item.listingId).get()).data();
       if (!listing) return res.status(404).json({ error: "Listing not found" });
       if (listing.userId === req.token.uid) return res.status(400).json({ error: "Cannot buy your own listing" });
+      // The check that counts: every item payment starts here.
+      if (!isReleaseLive(listing)) return res.status(403).json({ error: NOT_RELEASED_MESSAGE });
+      if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
       authenticationRequested = isAuthenticationEligible(listing);
       pricing = await computePromoPricing(listing, req.token.uid);
     }
@@ -4402,6 +4422,7 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
           buyer_email: item.buyerEmail,
           seller_id: listing.userId,
           listing_id: item.listingId,
+          ...(holdStock ? { inventory_hold: "1" } : {}),
           // Always 0 -- the buyer is never charged for shipping (see
           // /order-summary and /tax/calculate). A Hexxo prepaid label's cost
           // is deducted from the seller's payout instead, via the
@@ -4431,6 +4452,15 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       metadata,
     });
 
+    // Never give the browser a confirmable payment until it owns a unit.
+    if (paymentIntent.livemode !== stripeLive) {
+      await stripe.paymentIntents.cancel(paymentIntent.id);
+      throw new Error('Unexpected payment mode');
+    }
+    if (holdStock && !await inventory.reserve(db, paymentIntent, listing.listingPrice)) {
+      await stripe.paymentIntents.cancel(paymentIntent.id);
+      return res.status(409).json({message: 'Item unavailable'});
+    }
     res.json({ clientSecret: paymentIntent.client_secret, livemode: paymentIntent.livemode, publishableKey: key });
   } catch (error) {
         console.error(error);
@@ -4583,13 +4613,15 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
 
       const docRef = await db.collection("listings").doc(listingId).get();
       const listing = docRef.data();
-      // console.log("listingData:", listing)
+      if (!listing) return res.status(404).json({message: 'Listing not found'});
 
       // Same guard as /listings/:id/offers -- a buyer can't purchase their
       // own listing.
       if (listing.userId === req.token.uid) {
         return res.status(400).json({ success: false, message: "You can't purchase your own listing" });
       }
+      if (!isReleaseLive(listing)) return res.status(403).json({ success: false, message: NOT_RELEASED_MESSAGE });
+      if (!canPurchase(listing)) return res.status(409).json({message: 'Item unavailable'});
 
       const { listingPrice, marketplaceFee, promoDiscountApplied } = await computePromoPricing(listing, req.token.uid);
 
@@ -5792,13 +5824,17 @@ async function handlePaymentIntentSucceeded(paymentData){
       console.error(`Failed to retrieve balance transaction for payment intent ${paymentData.id}:`, err.message);
     }
 
-    // Commit the order transition and allowance together: a failed write leaves
-    // both retriable, and concurrent deliveries can only claim the sale once.
+    const buyerDiscount = paymentData.metadata.promo_discount_applied === 'true';
     const outcome = await db.runTransaction(async (tx) => {
+      // Key by payment even when /orders/init hasn't created an order yet.
+      const receipt = (codeFeeWaived || buyerDiscount)
+        ? db.collection('promoDeductions').doc(paymentData.id) : null;
+      if (receipt && (await tx.get(receipt)).exists) return null;
+
       const existingOrder = await tx.get(db.collection('orders').where('id', '==', paymentData.id).limit(1));
       const orderDoc = existingOrder.docs[0];
       const data = orderDoc ? orderDoc.data() : buildOrderDataFromPaymentIntent(paymentData);
-      if (['processing', 'shipped', 'delivered', 'refunded'].includes(data.fulfillmentStatus)) {
+      if (['processing', 'shipped', 'delivered', 'refunded', 'cancelled'].includes(data.fulfillmentStatus)) {
         return null;
       }
 
@@ -5826,6 +5862,36 @@ async function handlePaymentIntentSucceeded(paymentData){
         // Only the seller fee changes; the buyer's paid total stays unchanged.
         data.item = { ...data.item,
           sellerFee: Math.round((priceCents - allocatedCents) * MARKETPLACE_FEE_RATE) / 100 };
+      }
+      const deductions = [];
+      if (receipt) {
+        const uses = [];
+        if (codeFeeWaived) uses.push([data.sellerId, 'sellerFeeWaiversRemaining']);
+        if (buyerDiscount) uses.push([data.buyerId, 'buyerDiscountRemaining']);
+        const profiles = await tx.getAll(...uses.map(([uid]) => {
+          if (!uid) throw new Error('Missing account for promo deduction');
+          return db.collection('userProfiles').doc(uid);
+        }));
+        profiles.forEach((profile, index) => {
+          const field = uses[index][1];
+          const remaining = profile.get(field);
+          if (!Number.isSafeInteger(remaining)) throw new Error('Missing or invalid ' + field);
+          // Two checkouts can already have been charged against the last use.
+          if (remaining > 0) deductions.push([profile.ref, { [field]: remaining - 1 }]);
+        });
+      }
+
+      // Settlement reads the hold and listing before staging the first writes.
+      if (paymentData.metadata.inventory_hold === '1' && !await inventory.settle(db, tx, paymentData)) {
+        throw new Error('Missing inventory hold for paid order');
+      }
+      if (receipt) {
+        for (const [ref, change] of deductions) tx.update(ref, change);
+        tx.create(receipt, {
+          sellerFeeWaived: codeFeeWaived,
+          buyerDiscountApplied: buyerDiscount,
+          createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
       }
       const appliedWaiver = codeFeeWaived || allocatedCents > 0;
       const orderRef = orderDoc ? orderDoc.ref : db.collection('orders').doc();
@@ -5857,31 +5923,6 @@ async function handlePaymentIntentSucceeded(paymentData){
     const { data, orderRef } = outcome;
 
     console.log(`order for payment intent ${paymentData.id} now processing`);
-
-    // Spends one of the seller's/buyer's promo uses -- decided once already,
-    // at /tax/calculate (the point that determined what actually got
-    // charged), not re-checked here. This only runs on the same "first time
-    // marking this order processing" path as everything below, so a
-    // redelivered webhook for an already-processed order can't double-spend.
-    if (codeFeeWaived && data.sellerId) {
-      try {
-        await db.collection('userProfiles').doc(data.sellerId).update({
-          sellerFeeWaiversRemaining: admin.firestore.FieldValue.increment(-1)
-        });
-      } catch (err) {
-        console.error(`Failed to decrement seller fee waiver for ${data.sellerId}:`, err.message);
-      }
-    }
-    if (paymentData.metadata.promo_discount_applied === 'true' && data.buyerId) {
-      
-      try {
-        await db.collection('userProfiles').doc(data.buyerId).update({
-          buyerDiscountRemaining: admin.firestore.FieldValue.increment(-1)
-        });
-      } catch (err) {
-        console.error(`Failed to decrement buyer discount for ${data.buyerId}:`, err.message);
-      }
-    }
 
     // Affiliate commission -- separate program from the promo perks above,
     // and not capped like they are: fires on every purchase by a buyer who
@@ -5949,11 +5990,10 @@ async function handlePaymentIntentSucceeded(paymentData){
 
       if (listingSnap.exists) {
         const listing = listingSnap.data();
-        const totalSales = listing.totalSales || 0;
-
-        await listingRef.update({
-          totalSales: totalSales + 1
-        });
+        // Reserved orders already counted the sale in the settlement transaction.
+        if (paymentData.livemode && paymentData.metadata.inventory_hold !== '1') {
+          await listingRef.update({ totalSales: admin.firestore.FieldValue.increment(1) });
+        }
 
         // Lets market stats split new from used later. Copied here, not via Stripe metadata,
         // which is near its 500-character limit. Best-effort, like salesCount below.
@@ -6060,5 +6100,6 @@ const port = process.env.PORT || 3030;
 
 app.listen(port, () => {
   zeroFeeSnapshot.schedule();
+  if (stripeLive || process.env.FIRESTORE_EMULATOR_HOST) inventory.schedule(db, stripe, stripeLive);
   console.log(`listening on port ${port}.......`);
 });

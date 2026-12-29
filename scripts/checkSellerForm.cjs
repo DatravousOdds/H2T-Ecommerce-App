@@ -51,6 +51,11 @@ const FIREBASE = `
     export const getDownloadURL = async path => 'https://photos.test/' + path;
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => window.existing });
     const save = kind => async (target, data) => { if (window.saveFails) throw new Error('offline'); window.saved.push({ kind, ...target, data: JSON.parse(JSON.stringify(data)) }); };
+    export const runTransaction = async (_, callback) => {
+        const writes = [];
+        await callback({get: getDoc, update: (...args) => writes.push(args)});
+        for (const args of writes) await updateDoc(...args);
+    };
     export const setDoc = save('set'), updateDoc = save('update');`;
 const USER = {
     userId: 'seller1', idToken: 'token', firstName: 'Jordan', lastName: 'Lee',
@@ -123,7 +128,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         };
         const listing = fields => ({
             userId: 'seller1', productName: 'Test item', brand: 'Nike', condition: 'like new', description: 'Worn twice.',
-            listingPrice: 120.5, status: 'active', listingType: 'standard', createdAt: 'SERVER_TIME', shipping: '', ...fields,
+            quantity: 1, listingPrice: 120.5, status: 'active', listingType: 'standard', createdAt: 'SERVER_TIME', shipping: '', ...fields,
         });
 
         await open();
@@ -153,9 +158,10 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         assert.equal(await page.locator('#sku').count(), 0);
         await fill({ category: 'men-sneakers', size: '10.5', color: 'black' });
         assert.equal(await page.locator('#sku').isVisible(), true, 'sneakers ask for a style code');
+        await page.fill('#quantity', '3');
         await page.locator('#yourShip').check();
         await page.click('#postBtn');
-        assert.deepEqual(await savedListing(), listing({ category: 'sneakers', categoryMeta: 'men', size: '10.5', color: 'black' }));
+        assert.deepEqual(await savedListing(), listing({ quantity: 3, category: 'sneakers', categoryMeta: 'men', size: '10.5', color: 'black' }));
         console.log('PASS ship it yourself listing');
 
         await open();
@@ -609,8 +615,8 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         const pause = fs.readFileSync(path.join(root, 'public/js/pages/profile/selling/products/products.js'), 'utf8').match(/async function pauseListing[\s\S]*?\n}\n/)[0];
         for (const [shipping, changes] of [['', { status: 'draft', shipping: 'own-shipping' }], [prepaid, { status: 'draft' }]]) {
             const writes = [];
-            await new Function('allListings', 'updateDoc', 'doc', 'db', 'refreshProductTables', pause + 'return pauseListing("a");')(
-                [{ id: 'a', status: 'active', shipping }], async (_, data) => writes.push(data), () => {}, {}, () => {});
+            await new Function('allListings', 'updateDoc', 'doc', 'db', 'refreshProductTables', 'renderListingCategories', pause + 'return pauseListing("a");')(
+                [{ id: 'a', status: 'active', shipping }], async (_, data) => writes.push(data), () => {}, {}, () => {}, () => {});
             assert.deepEqual(writes, [changes]);
         }
         console.log('PASS pausing a listing records how it ships');

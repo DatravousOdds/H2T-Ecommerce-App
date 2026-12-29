@@ -14,6 +14,7 @@ const card = (html) => html.match(/id="productsContainer">([\s\S]*)<\/div>/)[1];
 // Every real template has the slots
 for (const page of ["shop", "mens", "women", "accessories", "collectibles"]) {
   const template = fs.readFileSync(path.join(__dirname, `../public/shop/${page}.html`), "utf8");
+  assert(template.includes('<details class="shop-filters">') && template.includes('src="/js/components/filterPanel.js"'), `${page} is missing the filter panel or its script`);
   const html = renderShopPage(template, [listing, { ...listing, id: "def456" }]);
   assert.strictEqual(html.match(/class="pro"/g).length, 2, page);
   assert(html.includes('<a href="/shop/product.html?id=abc123">Jordan 11 Retro Low</a>'), page);

@@ -1,11 +1,13 @@
 import { checkUserStatus, updateCachedUser } from '../auth/auth.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app, getDoc, updateDoc, Timestamp } from '../api/firebase-client.js';
-import { collection, setDoc } from '../api/firebase-client.js';
+import { stockCount } from '../core/inventory.mjs';
+import { collection, setDoc, runTransaction } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
 import { colors, CATEGORY_DEFAULTS, CATEGORY_FIELDS, isCompleteShipFrom, rateRequest } from '../core/listingShape.js';
 import { getFileType, photoProblem, shrinkPhoto } from '../core/photoFiles.js';
+import { pacificDay, pacificMidnight } from '../core/pacificTime.js';
 import { estimateTakeHome, initListingSummary } from './sellerSummary.js';
 
 // Maps this page's seller-listing categories onto the 5 categories
@@ -61,6 +63,8 @@ const releaseDateSection = document.getElementById('releaseDateSection');
 const productReleaseDate = document.getElementById('releaseDate');
 const productCategory = document.getElementById('category');
 const productDescription = document.getElementById('description');
+const productQuantity = document.getElementById('quantity');
+let loadedCount;
 const productPrice = document.getElementById('price');
 const productSize = document.getElementById("size");
 const sizeInfo = document.getElementById("sizeInfo");
@@ -226,6 +230,7 @@ let listing = {
 // Set from the existing doc when editing so collectListingInfo() can tell
 // whether the seller actually changed the price (see price-drop logic there).
 let previousListingPrice = null;
+let previousReleaseDay = '';
 
 // The category an edited listing was loaded with, so changing it drops the old style code.
 let savedCategory = null;
@@ -763,6 +768,11 @@ function populateFormForEdit(existing) {
     productBrand.value = existing.brand || '';
     productColor.value = existing.color || '';
     productCondition.value = existing.condition || '';
+    loadedCount = stockCount(existing);
+    productQuantity.value = loadedCount;
+    productQuantity.min = '0';
+    if (!loadedCount) document.getElementById('quantity-help').textContent =
+        'Enter the units you still have to restock. Leave 0 to keep this listing unavailable.';
     productPrice.value = existing.listingPrice ?? '';
 
     productDescription.value = existing.description || '';
@@ -772,11 +782,8 @@ function populateFormForEdit(existing) {
     if (currentUser.isAdmin && existing.listingType === 'release' && existing.releaseDate) {
         productListingType.value = 'release';
         releaseDateSection.style.display = '';
-        const d = existing.releaseDate.toDate();
-        // toISOString() would shift back a day in US timezones (UTC-based) --
-        // build the YYYY-MM-DD string from local getters instead.
-        const localIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        productReleaseDate.value = localIso;
+        previousReleaseDay = pacificDay(existing.releaseDate.toDate());
+        productReleaseDate.value = previousReleaseDay;
     }
 
     restoreShippingSelection(existing.shipping);
@@ -1143,6 +1150,7 @@ function resetForm() {
     productTitle.value = '';
     productCategory.value = '';
     productDescription.value = '';
+    productQuantity.value = '1';
     productPrice.value = '';
     productBrand.value = '';
     productCondition.value = '';
@@ -1191,6 +1199,10 @@ function resetForm() {
 
 
 function validationInformation() {
+    if (!productQuantity.reportValidity() || !Number.isSafeInteger(productQuantity.valueAsNumber)) {
+        productQuantity.focus();
+        return false;
+    }
     if(!validateImages()) return false;
     if(!validateProductInfo()) return false;
     return true;
@@ -1293,11 +1305,9 @@ function releaseDateError() {
     if (!(currentUser.isAdmin && productListingType?.value === 'release')) return '';
     const releaseDateValue = productReleaseDate.value;
     if (!releaseDateValue) return 'Please pick a release date';
-    const [year, month, day] = releaseDateValue.split('-').map(Number);
-    const releaseDate = new Date(year, month - 1, day);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return releaseDate <= today ? 'Release date must be in the future' : '';
+    // A drop that is already out keeps its date when it's edited.
+    if (releaseDateValue === previousReleaseDay) return '';
+    return releaseDateValue <= pacificDay(new Date()) ? 'Release date must be in the future' : '';
 }
 
 // `done` may be stricter than the validators, never looser, so 5 of 5 means
@@ -1358,6 +1368,7 @@ function collectListingInfo(status = 'active') {
         listing.originalPrice = previousListingPrice;
     }
 
+    listing.quantity = productQuantity.valueAsNumber;
     listing.listingPrice = enteredPrice;
     listing.productName = productTitle.value.trim();
     listing.userId = currentUser.userId;
@@ -1380,19 +1391,11 @@ function collectListingInfo(status = 'active') {
 
     // Release-type listings (admin-only, see listingTypeSection) get held off
     // the normal shop pages until releaseDate -- see loadProducts() in
-    // global.js for the visibility check. releaseMonth/releaseDay are
-    // denormalized here so releasesProductTemplate (releases.js) can render
-    // the calendar tile without a second lookup.
+    // global.js for the visibility check. The date is midnight Pacific
+    // whatever the lister's own time zone, to match the release countdown.
     if (currentUser.isAdmin && productListingType?.value === 'release') {
         listing.listingType = 'release';
-        // new Date("YYYY-MM-DD") parses as UTC, which shifts the date back a
-        // day in US timezones once read back with local getters below -- the
-        // multi-arg constructor always builds in local time instead.
-        const [year, month, day] = productReleaseDate.value.split('-').map(Number);
-        const releaseDate = Timestamp.fromDate(new Date(year, month - 1, day));
-        listing.releaseDate = releaseDate;
-        listing.releaseMonth = releaseDate.toDate().toLocaleString('en-US', { month: 'short' }).toUpperCase();
-        listing.releaseDay = String(releaseDate.toDate().getDate());
+        listing.releaseDate = Timestamp.fromDate(pacificMidnight(productReleaseDate.value));
     } else {
         listing.listingType = 'standard';
     }
@@ -1816,11 +1819,21 @@ async function uploadVideoToFirebase(videoData, userId, listingId) {
 async function saveListingToFirebase(data) {
     try {
         if (isEditing) {
-            await updateDoc(doc(db, 'listings', listing.listingId), data);
+            const ref = doc(db, 'listings', listing.listingId);
+            await runTransaction(db, async tx => {
+                const current = (await tx.get(ref)).data();
+                if (!current || current.userId !== currentUser.userId || current.reservedQuantity > 0 ||
+                    stockCount(current) !== loadedCount) {
+                    throw Object.assign(new Error('Stock changed or checkout in progress. Refresh before editing.'), {stockConflict: true});
+                }
+                tx.update(ref, data);
+            });
+            loadedCount = data.quantity;
             // console.log("Document updated with the ID: ", listing.listingId);
             return listing.listingId;
         }
 
+        if (!Number.isSafeInteger(data.quantity) || data.quantity < 1) throw Error('Invalid quantity');
         await setDoc(doc(db, 'listings', listing.listingId), data);
         // console.log("Document written with the ID: ", listing.listingId);
         return listing.listingId;
@@ -1857,7 +1870,7 @@ async function uploadListing() {
     } catch (e) {
         savingModal.close();
         console.error("Error occurred when uploading listing: ", e);
-        alert("Something went wrong while posting your listing. Please try again.");
+        alert(e.stockConflict ? e.message : "Something went wrong while posting your listing. Please try again.");
     }
 }
 
@@ -1890,7 +1903,7 @@ async function saveDraft() {
         }
     } catch (e) {
         console.error("Error occurred when saving draft: ", e);
-        alert("Something went wrong while saving your draft. Please try again.");
+        alert(e.stockConflict ? e.message : "Something went wrong while saving your draft. Please try again.");
     } finally {
         hideLoader(mainEl);
     }

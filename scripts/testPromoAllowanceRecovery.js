@@ -15,7 +15,7 @@ const routeSource = slice("app.post('/webhook',", '\n// ShipStation API V2');
 const handlerSource = slice('async function handlePaymentIntentSucceeded(', '\napp.use((req, res) =>');
 const buildOrderSource = slice('function buildOrderDataFromPaymentIntent(', '\n// Authorization-time counterpart');
 
-function harness({ status = 'pending', missingOrder = false, waived = 50000, used = 0, promoExists = true } = {}) {
+function harness({ status = 'pending', missingOrder = false, waived = 50000, used = 0, promoExists = true, firestore, firebaseAdmin, metadata = {}, endpointSecret = "fixture" } = {}) {
   let orders = missingOrder ? {} : { order1: { id: 'pi_test', sellerId: 'seller', fulfillmentStatus: status, item: { name: 'Shoes' } } };
   let allowance = 0, failAllowance = false, sequence = 0, notifications = 0;
   let queue = Promise.resolve();
@@ -58,20 +58,43 @@ function harness({ status = 'pending', missingOrder = false, waived = 50000, use
   };
   let route;
   const context = {
-    MARKETPLACE_FEE_RATE: 0.07, db, console: { log() {}, error() {} }, endpointSecret: null,
+    inventory: require('../services/inventory'),
+    MARKETPLACE_FEE_RATE: 0.07, db: firestore || db, console: { log() {}, error() {} }, endpointSecret,
     app: { post: (_path, _middleware, handler) => { route = handler; } },
     express: { raw: () => null },
-    stripe: { paymentIntents: { retrieve: async () => ({ latest_charge: { balance_transaction: { fee: 100, available_on: 1 } } }) } },
-    admin: { firestore: { Timestamp: { fromMillis: v => v }, FieldValue: { serverTimestamp: () => 1, increment: value => ({ increment: value }) } } },
+    stripe: {
+      webhooks: { constructEvent(body, sig) {
+        if (sig !== 'test-signature') throw Error('Bad signature');
+        return body;
+      } },
+      paymentIntents: { retrieve: async () => ({ latest_charge: { balance_transaction: { fee: 100, available_on: 1 } } }) } },
+    admin: firebaseAdmin || { firestore: { Timestamp: { fromMillis: v => v }, FieldValue: { serverTimestamp: () => 1, increment: value => ({ increment: value }) } } },
     sendAdminNotification() {},
+    purchaseShippingLabel: async () => null,
     createNotification: async () => { notifications++; }
   };
-  vm.runInNewContext(slice('function calculateSellerPayoutCents(', '\n// Reads a seller') + '\n' + buildOrderSource + '\n' + handlerSource + '\n' + routeSource, context);
-  const payment = { id: 'pi_test', amount: 53500, status: 'succeeded', metadata: { seller_id: 'seller', item: JSON.stringify({ name: 'Shoes', listingPrice: 500, marketplaceFee: 35, sellerFee: Math.round((50000 - waived) * 0.07) / 100 }), zero_fee_2027_waived_cents: String(waived) } };
+  // Use the SDK's realm so Firestore recognizes the handler's plain objects.
+  const functions = [
+    slice('function calculateSellerPayoutCents(', '\n// Reads a seller'),
+    buildOrderSource, handlerSource, routeSource, 'return calculateSellerPayoutCents;'
+  ].join('\n');
+  const calculateSellerPayoutCents = vm.compileFunction(functions, Object.keys(context))(...Object.values(context));
+  const payment = {
+    id: 'pi_test', created: 123, livemode: false, amount: 53500, status: 'succeeded',
+    metadata: {
+      seller_id: 'seller',
+      item: JSON.stringify({
+        name: 'Shoes', listingPrice: 500, marketplaceFee: 35,
+        sellerFee: Math.round((50000 - waived) * 0.07) / 100
+      }),
+      zero_fee_2027_waived_cents: String(waived),
+      ...metadata
+    }
+  };
   return {
-    async deliver(id = 'pi_test') {
+    async deliver(id = 'pi_test', signature = 'test-signature', status = 'succeeded') {
       let code;
-      await route({ body: { type: 'payment_intent.succeeded', data: { object: { ...payment, id } } }, headers: {} }, { sendStatus: value => { code = value; } });
+      await route({ body: { type: 'payment_intent.' + status, data: { object: { ...payment, id, status } } }, headers: { 'stripe-signature': signature } }, { sendStatus: value => { code = value; } });
       // Also expose the old fire-and-forget route's eventual state.
       await new Promise(resolve => setImmediate(resolve));
       return code;
@@ -79,14 +102,22 @@ function harness({ status = 'pending', missingOrder = false, waived = 50000, use
     failNextAllowance: () => { failAllowance = true; },
     order: () => Object.values(orders)[0],
     orders: () => Object.values(orders),
-    payouts: () => Object.values(orders).map(context.calculateSellerPayoutCents),
+    payouts: () => Object.values(orders).map(calculateSellerPayoutCents),
     count: () => Object.keys(orders).length,
     allowance: () => allowance,
     notifications: () => notifications
   };
 }
 
-(async () => {
+module.exports = harness;
+
+if (require.main === module) (async () => {
+  const unsigned = harness({ endpointSecret: null });
+  assert.equal(await unsigned.deliver(), 503);
+  assert.equal(unsigned.allowance(), 0);
+  const forged = harness();
+  assert.equal(await forged.deliver('pi_test', 'bad'), 400);
+  assert.equal(forged.allowance(), 0);
   for (const missingOrder of [false, true]) {
     const h = harness({ missingOrder });
     h.failNextAllowance();

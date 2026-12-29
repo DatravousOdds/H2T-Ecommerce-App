@@ -1,6 +1,7 @@
 // Puts a listing's name, description and price into product.html before it is
 // sent. Crawlers read the raw HTML, and the page's own script only fills these
 // in later, so without this every product looks the same to them.
+const { canPurchase } = require('../public/js/core/inventory.mjs');
 const SITE_URL = "https://www.hexxo.store";
 
 // Listing text is typed by sellers, so everything going into HTML is escaped.
@@ -8,6 +9,13 @@ const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
 
 const productUrl = (id) => `${SITE_URL}/shop/product.html?id=${encodeURIComponent(id)}`;
+
+function productImages(listing) {
+  return (Array.isArray(listing.images) ? listing.images : [])
+    .filter((image) => typeof image?.url === "string" && /^https:\/\//.test(image?.url))
+    .sort((a, b) => Number(b.isPrimary === true) - Number(a.isPrimary === true))
+    .map((image) => image.url);
+}
 
 function renderProductPage(template, id, listing) {
   const name = String(listing.productName || "Product").trim();
@@ -25,10 +33,7 @@ function renderProductPage(template, id, listing) {
     description,
   ].filter(Boolean).join(" ").slice(0, 300);
 
-  const images = (Array.isArray(listing.images) ? listing.images : [])
-    .filter((image) => /^https:\/\//.test(image?.url))
-    .sort((a, b) => Number(b.isPrimary === true) - Number(a.isPrimary === true))
-    .map((image) => image.url);
+  const images = productImages(listing);
 
   const condition = `https://schema.org/${listing.condition === "new" ? "NewCondition" : "UsedCondition"}`;
   // JSON.stringify drops the undefined fields.
@@ -46,7 +51,7 @@ function renderProductPage(template, id, listing) {
     size: (listing.category !== "collectibles" && listing.size) || undefined,
     itemCondition: condition,
     offers: price
-      ? { "@type": "Offer", url, price, priceCurrency: "USD", availability: "https://schema.org/InStock", itemCondition: condition }
+      ? { "@type": "Offer", url, price, priceCurrency: "USD", availability: canPurchase(listing) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock", itemCondition: condition }
       : undefined,
   };
 
@@ -88,4 +93,4 @@ ${urls.join("\n")}
 `;
 }
 
-module.exports = { escapeHtml, renderProductPage, renderProductSitemap };
+module.exports = { productImages, productUrl, escapeHtml, renderProductPage, renderProductSitemap };

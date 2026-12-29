@@ -1,3 +1,5 @@
+const { renderShopPage, productCard } = require("./shopPage");
+
 // Use the browser's card templates so the first paint matches the interactive page.
 async function renderBrands(template, names, published) {
   const { brandGrids, renderUpcomingBrandCard } = await import("../public/js/core/brandCards.js");
@@ -15,17 +17,19 @@ async function renderBrands(template, names, published) {
   return html;
 }
 
-async function renderReleases(template, docs, loadArrivals) {
-  const { releasesProductTemplate, emptyReleases, calendarReleases } =
+async function renderReleases(template, releases, newest, hasMore) {
+  const { arrangeCalendar, isUpcoming, dropCard, dateTag, dayButtons, calendarNote, emptyReleases } =
     await import("../public/js/core/releaseCards.js");
-  const releases = calendarReleases(docs);
-  const cards = releases.map(doc =>
-    `<div class="pro pro-upcoming">${releasesProductTemplate(doc.data())}</div>`
-  ).join("");
-  const content = cards || emptyReleases(await loadArrivals?.());
-  return template
-    .replace("<!-- release cards -->", () => content)
-    .replace('id="pageResults">', tag => tag + releases.length + (releases.length === 1 ? " result" : " results"));
+  const items = arrangeCalendar(releases, newest, hasMore, listing => listing);
+  if (!items.length) {
+    return template
+      .replace("<!-- release cards -->", () => emptyReleases)
+      .replace('id="pageResults">', tag => tag + "0 results");
+  }
+  const card = listing => isUpcoming(listing) ? dropCard(listing) : productCard(listing, dateTag(listing));
+  return renderShopPage(template, items, card)
+    .replace('id="dayButtons" hidden>', () => 'id="dayButtons">' + dayButtons(items, "", hasMore))
+    .replace(/(id="releaseNote">)[^<]*/, (_, open) => open + calendarNote(items[0]));
 }
 
 module.exports = { renderBrands, renderReleases };

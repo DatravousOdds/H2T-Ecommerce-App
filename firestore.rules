@@ -1,0 +1,140 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Holds are created and settled only by the checkout backend.
+    match /inventoryHolds/{paymentId} {
+      allow read, write: if false;
+    }
+
+    match /listings/{listingId} {
+      function validQuantity(minimum) {
+        let units = request.resource.data.quantity;
+        return units is int && units >= minimum && units <= 9007199254740991;
+      }
+
+      function noReservations() {
+        return resource.data.get('reservedQuantity', 0) == 0;
+      }
+
+      function safeListingUpdate() {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        return !changed.hasAny(['verifiedLabel', 'takenDownAt', 'reservedQuantity', 'totalSales'])
+          && (!changed.hasAny(['quantity']) || validQuantity(0));
+      }
+
+      allow read: if resource.data.status == "active"
+        || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && !request.resource.data.keys().hasAny(['verifiedLabel', 'takenDownAt', 'reservedQuantity', 'totalSales'])
+        // Older clients omit quantity for single items.
+        && (!('quantity' in request.resource.data) || validQuantity(1));
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && resource.data.get('status', '') != 'taken_down'
+        && noReservations() && safeListingUpdate();
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid
+        && noReservations();
+    }
+
+    match /carts/{userId}/items/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /favorites/{userId}/items/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /notifications/{userId}/items/{itemId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+    }
+    match /follows/{followUid} {
+      allow read, write: if request.auth.uid == followUid;
+    }
+
+    match /offers/{userId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && request.auth.uid == resource.data.offerorId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.offerorId;
+      allow delete: if request.auth != null && request.auth.uid == resource.data.offerorId;
+    }
+
+    match /orders/{orderId} {
+      allow read: if request.auth != null
+        && (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid)
+        || resource.data.userId == request.auth.uid;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow delete: if false;
+    }
+
+    match /userProfiles/{userId} {
+      // Only the backend can assign Stripe identities or grant and consume benefits.
+      function serverFields() {
+        return [
+          'stripeCustomerId', 'stripeConnectAccountId',
+          'connectOnboardingStatus', 'connectPayoutsEnabled',
+          'promoCode', 'promoCodeValid', 'buyerDiscountRemaining', 'sellerFeeWaiversRemaining',
+          'freeAuthCheckAvailable', 'freeAuthCheckUsed'
+        ];
+      }
+
+      function followerChangeOnly() {
+        return request.auth.uid != userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stats'])
+          && request.resource.data.stats.diff(resource.data.stats).affectedKeys().hasOnly(['followers'])
+          && (request.resource.data.stats.followers == resource.data.stats.followers + 1
+            || request.resource.data.stats.followers == resource.data.stats.followers - 1);
+      }
+
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && !request.resource.data.keys().hasAny(serverFields());
+      allow update: if request.auth != null
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(serverFields())
+        && ((request.auth.uid == userId && resource.data.userId == userId
+              && request.resource.data.userId == userId)
+            || followerChangeOnly());
+      allow delete: if false;
+
+      match /{subcollection}/{document=**} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    match /authenticationRequests/{requestId} {
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow read: if request.auth != null
+        && (resource.data.userId == request.auth.uid || request.auth.token.admin == true);
+      allow update: if request.auth != null && resource.data.userId == request.auth.uid
+        && resource.data.status == 'pending';
+      allow delete: if false;
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == request.resource.data.reviewerId;
+      allow update: if request.auth != null && request.auth.uid == resource.data.reviewerId;
+      allow delete: if request.auth != null && request.auth.uid == resource.data.reviewerId;
+    }
+
+    match /upcomingBrands/{document=**} {
+      allow read, write: if false;
+    }
+    match /brandApplicationsPrivate/{document=**} {
+      allow read, write: if false
+    }
+    match /sellerPromos/{document=**} {
+      allow read, write: if false
+    }
+  }
+}
