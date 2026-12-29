@@ -93,7 +93,9 @@ function setup(items, { ship = "own", profile = phone } = {}) {
       { carrierCode: "stamps_com", serviceCode: "usps_priority_mail", serviceName: "USPS Priority Mail", shipmentCost: 11, otherCost: 0 },
     ];
   };
-  const bulk = createBulkUpload({ db, bucket, quoteRates, now: () => clock.now });
+  const real = createBulkUpload({ db, bucket, quoteRates, now: () => clock.now });
+  // The seller agreed to $99, unless a check says otherwise
+  const bulk = { ...real, postItem: (uid, itemId, ...cost) => real.postItem(uid, itemId, ...(cost.length ? cost : [99])) };
   return { clock, quotes, db, files, hooks, bulk, desk: () => db.store.get("bulkDesks/ann"), listing: (name) => db.store.get(`listings/${id(name)}`), listings: () => [...db.store.keys()].filter((key) => key.startsWith("listings/")) };
 }
 
@@ -207,7 +209,7 @@ function setup(items, { ship = "own", profile = phone } = {}) {
   assert.deepEqual([shop.quotes.length, shop.quotes[3].fromPostalCode, shop.listings().length], [4, "10001", 5]);
 
   // A label dearer than the seller agreed to isn't used; the same or cheaper is
-  for (const [seen, code] of [[8.77, "label_price"], [0, "label_price"], [8.78, undefined], [12, undefined]]) {
+  for (const [seen, code] of [[8.77, "label_price"], [0, "label_price"], [undefined, "label_price"], ["abc", "label_price"], [8.78, undefined], [12, undefined]]) {
     shop = setup([item("a")], { ship: "prepaid" });
     result = await shop.bulk.postItem("ann", id("a"), seen);
     assert.deepEqual([result.code, shop.listings().length], [code, code ? 0 : 1], String(seen));

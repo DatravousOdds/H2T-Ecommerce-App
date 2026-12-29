@@ -627,6 +627,9 @@ if (process.env.BULK_UPLOAD === "on") {
   registerBulkRoutes(app, bulkUpload, verifyAuth);
   // Only on the live site, which Render marks itself: a developer's computer shares its photos
   if (process.env.RENDER) bulkUpload.sweepDaily();
+} else {
+  // The listing and account pages ask. Never cached, or it would look off after it's switched on.
+  app.get("/api/bulk", (req, res) => res.set("Cache-Control", "no-store").json({ desk: null }));
 }
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here

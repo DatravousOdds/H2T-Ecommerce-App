@@ -167,8 +167,12 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
     const run = randomUUID();
     const { photoIds, ...answer } = await db.runTransaction(async (tx) => {
       const desk = readDesk(await tx.get(deskRef(uid)));
-      // Firestore runs this again when the answer to its own save got lost
-      if (desk.sort?.run === run) return { ok: true, desk: view(uid, desk), photoIds: desk.unsorted };
+      running.delete(run); // Firestore may run this more than once
+      // The answer to its own save got lost
+      if (desk.sort?.run === run) {
+        running.set(run, uid);
+        return { ok: true, desk: view(uid, desk), photoIds: desk.unsorted };
+      }
       if (isSorting(desk)) return { ok: true, desk: view(uid, desk) };
       const refuse = (code, message) => ({ ok: false, status: 409, code, message, desk: view(uid, desk) });
       if (!desk.unsorted.length) return refuse("nothing_to_sort", "Add some photos first.");
@@ -180,13 +184,16 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       if (count >= STARTS_A_DAY) return refuse("too_many_starts", "You've tried sorting too many times today. Group your photos yourself, or try again tomorrow.");
       const theirs = [...running.values()].filter((seller) => seller === uid).length;
       if (running.size >= SORTS_AT_ONCE || theirs >= SORTS_PER_SELLER) return refuse("busy", "Sorting is busy right now. Try again in a minute.");
+      running.set(run, uid); // Before saving, or sellers starting together would all get in
       const updated = { ...desk, sort: { run, startedAt: now() }, sortFailed: false, starts: { day, count: count + 1 }, rev: desk.rev + 1, updatedAt: now() };
       tx.set(deskRef(uid), updated);
       return { ok: true, desk: view(uid, updated), photoIds: desk.unsorted };
+    }).catch((error) => {
+      running.delete(run);
+      throw error;
     });
     // Nobody waits for this, and an error nobody catches stops the whole server
     if (photoIds) {
-      running.set(run, uid);
       runSort(uid, run, photoIds).catch((error) => console.error("Bulk upload couldn't save a sort:", error)).finally(() => running.delete(run));
     }
     return answer;
@@ -360,9 +367,11 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
         console.error("Bulk upload couldn't get a shipping price:", error.message);
         return refuse("rates", "We couldn't get a shipping price. Try again, or ship this item yourself.", desk);
       }
-      if (shipping.estimateRate > labelCost) return refuse("label_price", `The label now costs $${shipping.estimateRate.toFixed(2)}. Check it and post again.`, desk);
+      if (!(shipping.estimateRate <= labelCost)) return refuse("label_price", `The label now costs $${shipping.estimateRate.toFixed(2)}. Check it and post again.`, desk);
     }
 
+    // shortcut: a refusal below leaves the copies in listings/, clean up old ones without a listing if they add up.
+    // Not here: "gone" can mean another request just posted the item with them.
     // A copy keeps the photo's link key. The names never change, so two requests at once write the same files.
     const images = item.photoIds.map((id, index) => {
       const path = `listings/${uid}/${itemId}/${id}.jpg`;

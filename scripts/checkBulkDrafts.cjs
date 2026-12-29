@@ -68,7 +68,7 @@ const DRAFTS = "/profile?tab=selling&subtab=products&view=draft-products";
     assert.equal(await link(page), "/seller#bulk");
     console.log("PASS the line says what is waiting and until when, and links back to it");
 
-    for (const [what, answer] of [["nothing waiting", desk(0, 0)], ["switched off", { status: 404, body: "<h1>Not here</h1>" }]]) {
+    for (const [what, answer] of [["nothing waiting", desk(0, 0)], ["switched off", { json: { desk: null } }], ["not there", { status: 404, body: "<h1>Not here</h1>" }]]) {
       assert.equal(await (await visit(answer)).locator("#bulk-drafts").isVisible(), false, what);
     }
     for (const answer of [{ status: 500, json: {} }, null]) {

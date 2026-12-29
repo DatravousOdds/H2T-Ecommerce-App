@@ -152,6 +152,17 @@ process.exitCode = 1;
   assert.equal((await bulk.startSort("fay")).ok, true, "a finished one makes room, even a failed one");
   for (const sort of sorts.slice(first)) await finish(sort);
 
+  // Sellers who start at the same moment count too, and a start that wasn't saved takes no place
+  const together = ["gus", "hal", "ivy", "jan", "kim", "lee"];
+  together.forEach((uid) => seed(uid));
+  saveFails = true;
+  await Promise.all(together.map((uid) => assert.rejects(bulk.startSort(uid))));
+  saveFails = false;
+  const before = sorts.length;
+  const answers = await Promise.all(together.map((uid) => bulk.startSort(uid)));
+  assert.deepEqual([answers.filter(({ ok }) => ok).length, answers.filter(({ code }) => code === "busy").length, sorts.length - before], [4, 2, 4]);
+  for (const sort of sorts.slice(before)) await finish(sort);
+
   // ---- Failed ----
   seed("bad");
   await bulk.startSort("bad");

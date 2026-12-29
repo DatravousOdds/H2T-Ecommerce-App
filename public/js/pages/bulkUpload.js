@@ -94,10 +94,16 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** @param {(again?:boolean)=>Promise<boolean>} ensureContact  saves the name and phone in #seller-contact, or says what is missing */
 export async function initBulkUpload(ensureContact) {
-    const first = await request('/api/bulk');
-    if (!first.ok || !first.desk) return; // Bulk upload is switched off
-
+    const first = await request('/api/bulk', { signal: AbortSignal.timeout?.(TIME_LIMIT) }).catch(() => null);
     const form = document.querySelector('.listing-layout');
+    if (!first?.desk) {
+        // Not just switched off: someone who came for their items must not think they are gone
+        if (location.hash.startsWith('#bulk') && !first?.ok && first?.status !== 404) {
+            form.insertAdjacentHTML('beforebegin', '<div class="bulk" style="padding-bottom: 0"><p class="bulk-message" role="alert">We couldn\'t open your bulk upload. Refresh the page to try again.</p></div>');
+        }
+        return;
+    }
+
     const promo = document.getElementById('zeroFeePromo');
     const promoHome = document.createComment('promo');
     const contact = document.getElementById('seller-contact');
@@ -144,7 +150,7 @@ export async function initBulkUpload(ensureContact) {
         // An unanswered save picks this up when it's done. A timer already running isn't restarted:
         // photos that keep finishing would put the save off until the last one.
         if (pending || timer || posting || sorting) return;
-        timer = setTimeout(save, SAVE_DELAY);
+        timer = setTimeout(save, document.hidden ? 0 : SAVE_DELAY); // The page may be about to close
     }
 
     function save() {
@@ -171,7 +177,11 @@ export async function initBulkUpload(ensureContact) {
             pending = { ids: new Set([...unsorted, ...items.flatMap(({ photoIds }) => photoIds)]), body: JSON.stringify({ rev, ship, unsorted, items: plain }) };
             changed = false;
         }
-        const answer = await request('/api/bulk', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: pending.body }).catch(() => null);
+        const { body } = pending;
+        const answer = await request('/api/bulk', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, signal: AbortSignal.timeout?.(TIME_LIMIT),
+            keepalive: document.hidden && body.length < 20000, // Still sent if the page closes. Browsers refuse it over 64 KB, and a letter can take 3 bytes.
+        }).catch(() => null);
 
         if (answer?.ok || answer?.status === 400 || answer?.status === 409) {
             if (failures) say('');
@@ -192,7 +202,8 @@ export async function initBulkUpload(ensureContact) {
             // It may have been saved with only the answer lost, so exactly the same is sent again.
             // Newer changes sent now would look like they came from another tab.
             failures++;
-            say("We can't save right now. We'll keep trying, so leave this page open.");
+            say(answer?.status === 401 ? "You're logged out. Log in from another tab and leave this page open, or your last changes will be lost."
+                : "We can't save right now. We'll keep trying, so leave this page open.");
             timer = setTimeout(save, Math.min(30000, 1000 * 2 ** failures));
         }
         draw();
@@ -428,6 +439,7 @@ export async function initBulkUpload(ensureContact) {
         try {
             if (!photo.url) {
                 photo.file = await shrinkPhoto(photo.file);
+                if (!photos.includes(photo)) return ''; // Removed meanwhile
                 photo.url = URL.createObjectURL(photo.file);
                 draw();
             }
@@ -556,7 +568,11 @@ export async function initBulkUpload(ensureContact) {
             if (Date.now() - since > UNDO_KEPT_MS) return showToast("It's too late to undo that.");
             undo();
         };
-        toastTimer = setTimeout(() => (waiting ? showToast(waiting.text, waiting.undo, waiting.since) : hideToast()), waiting ? TOAST_MS / 2 : TOAST_MS);
+        const end = () => {
+            if (undo && toast.matches(':hover, :focus-within')) toastTimer = setTimeout(end, TOAST_MS); // They're about to press it
+            else waiting ? showToast(waiting.text, waiting.undo, waiting.since) : hideToast();
+        };
+        toastTimer = setTimeout(end, waiting ? TOAST_MS / 2 : TOAST_MS);
     }
 
     const desk = {

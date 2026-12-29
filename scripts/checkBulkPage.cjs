@@ -168,6 +168,18 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.waitForLoadState('networkidle');
             assert.deepEqual([await page.locator('.bulk-card').count(), await page.locator('.listing-layout').isVisible()], [0, true]);
             on = true;
+            // On, but no answer: silent on the form, and said to someone who came for their items
+            for (const answer of [res => res.status(500).json({}), res => res.destroy(), res => res.json({ desk: null })]) {
+                hook = ({ res }) => (answer(res), true);
+                for (const query of ['', '#bulk-review']) {
+                    await go(query);
+                    await page.waitForLoadState('networkidle');
+                    const said = query && !/null/.test(answer) ? ["We couldn't open your bulk upload. Refresh the page to try again."] : [];
+                    assert.deepEqual([await page.locator('.bulk-message').allTextContents(), await page.locator('.bulk-card').count(), await page.locator('.listing-layout').isVisible()], [said, 0, true], `${query} ${answer}`);
+                    if (said.length) await shot(page, 'not-opened');
+                }
+            }
+            hook = null;
             for (const query of ['?listingId=abc', '?authRequestId=abc']) {
                 await go(query);
                 await page.waitForLoadState('networkidle');
@@ -243,6 +255,19 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 await page.waitForFunction(() => document.activeElement.textContent === 'Drop all your photos in at once');
             }
             await page.emulateMedia({ reducedMotion: 'reduce' });
+            // Removed while it is still being shrunk: no preview is made, as nothing would clear it up
+            await page.evaluate(() => {
+                window.made = 0;
+                const real = URL.createObjectURL;
+                URL.createObjectURL = (...file) => { window.made++; return real.apply(URL, file); };
+                window.imageCompression = file => new Promise(done => { window.shrunk = () => done(file); });
+            });
+            await choose(['slow.jpg']);
+            await page.waitForFunction(() => window.shrunk);
+            await page.click('[data-bulk="clear"]');
+            await page.evaluate(() => window.shrunk());
+            await page.waitForTimeout(100);
+            assert.equal(await page.evaluate(() => window.made), 0);
             console.log('PASS remove one, or start over');
 
             // Saved along the way, not only when a long upload ends
@@ -343,6 +368,26 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await status('All photos saved');
             assert.deepEqual([saves.length, saves[1], desk().rev], [2, saves[0], 1]);
             console.log('PASS a cut-off answer counts as no answer');
+
+            // Never answered: it is given up on and sent again
+            await fresh();
+            await page.evaluate(() => { const real = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = ms => real(ms / 100); });
+            let hung = 0;
+            hook = ({ req, isPhoto }) => !isPhoto && req.method === 'PUT' && hung++ < 1 && new Promise(() => {});
+            await choose(['stuck.jpg']);
+            await status('All photos saved');
+            assert.deepEqual([saves.length, saves[1]], [2, saves[0]]);
+            console.log('PASS a save that is never answered is sent again');
+
+            // Logged out in another tab: it says what helps, and saves after logging in
+            await fresh({ rev: 1, ship: 'own', unsorted: [], items: [item], updatedAt: 1 }, '#bulk-review');
+            hook = ({ req, res }) => req.method === 'PUT' && res.status(401).json({ message: 'Log in' });
+            await page.locator('[data-field="title"]').fill('Typed while logged out');
+            await message("You're logged out. Log in from another tab");
+            hook = null;
+            await saved();
+            assert.equal(desk().items[0].title, 'Typed while logged out');
+            console.log('PASS logged out: says how to fix it, then saves');
 
             // Someone else logged in from another tab: nothing goes to their desk
             await fresh();
@@ -1410,6 +1455,24 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
             await saved();
             assert.equal(desk().items[0].title, 'Last words');
+            // keepalive: the browser finishes the save after the page is gone. Really leaving can't be checked
+            // here, as Playwright holds every request for a moment and the browser then drops it.
+            const leave = () => page.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+            const kept = () => page.evaluate(() => window.kept);
+            for (const [description, expected] of [['Short', [false, true]], ['ж'.repeat(1000), [false, false]]]) {
+                await fresh({ ...seed(), items: Array.from({ length: 20 }, (_, i) => ({ ...item, id: `i${i}x`.padEnd(20, '0'), photoIds: [`p${i}x`.padEnd(20, '0')], description })) }, '#bulk-review');
+                await page.evaluate(() => { window.kept = []; const real = window.fetch; window.fetch = (path, options) => { if (options?.method === 'PUT') window.kept.push(!!options.keepalive); return real(path, options); }; });
+                let held = 0;
+                hook = ({ req }) => req.method === 'PUT' && held++ < 1 && new Promise(done => setTimeout(done, 200));
+                await set('title', 'Before');
+                await page.waitForFunction(() => window.kept.length === 1);
+                // Only leaving can send the next one in time, not the usual wait
+                await page.evaluate(() => { const real = window.setTimeout; window.setTimeout = (run, ms, ...rest) => real(run, ms === 800 ? 100000 : ms, ...rest); });
+                await set('title', 'After'); // While the first is still unanswered
+                await leave();
+                await saved();
+                assert.deepEqual([await kept(), desk().items[0].title], [expected, 'After'], 'a full desk is over the limit, so it is sent the usual way');
+            }
             console.log('PASS what was typed is saved when the page is left');
         }
 
@@ -2394,6 +2457,16 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             await page.waitForFunction(() => document.querySelectorAll('.bulk-loose .bulk-photo').length === 3);
             assert.equal(await page.evaluate(() => document.activeElement.dataset.pick), id('x2'));
             hook = null;
+            // Undo waits for someone who is on it (3 seconds here), and only for them
+            await again();
+            await tap('a1');
+            await press('Take out');
+            const button = page.locator('.bulk-toast button');
+            await button.focus();
+            await page.waitForTimeout(3300);
+            assert.equal(await button.isVisible(), true);
+            await page.evaluate(() => document.activeElement.blur());
+            await button.waitFor({ state: 'hidden' });
             console.log('PASS undo and the keyboard keep their place');
 
             // The panel covers photos: letting go between its items changes nothing
