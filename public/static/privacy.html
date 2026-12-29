@@ -163,7 +163,7 @@
           <thead><tr><th>Provider</th><th>Purpose</th><th>Data involved</th></tr></thead>
           <tbody>
             <tr><td>Google Firebase / Google Cloud</td><td>Sign-in, database, file storage, hosting of app data</td><td>Account, profile, orders, photos</td></tr>
-            <tr><td>Google Vertex AI</td><td>Image matching for listings (Section 04)</td><td>Listing photos</td></tr>
+            <tr><td>Google Vertex AI</td><td>Image matching for listings, and sorting photos and suggesting listing details in bulk upload (Section 04)</td><td>Listing photos</td></tr>
             <tr><td>Google Analytics</td><td>Site usage measurement</td><td>Usage and device data</td></tr>
             <tr><td>Stripe</td><td>Payments, refunds, seller payouts</td><td>Payment, payout, and identity data</td></tr>
             <tr><td>ShipStation</td><td>Shipping rates, labels, tracking</td><td>Names, addresses, phone, package details</td></tr>
@@ -185,6 +185,7 @@
       <p><strong>Authentication photos.</strong> When an item requires authentication, the seller uploads photos of it and our staff review them and record whether it passed or failed. These photos and results are linked to the order and kept as a record of the inspection. Buyers and sellers on that order can see the outcome.</p>
       <p>Photos are meant to show the item, not people. Please don't include faces, addresses, or other personal details in listing photos.</p>
       <p><strong>AI-powered image matching.</strong> We use Google Vertex AI to turn listing photos into numeric "embeddings" so we can match items to our product catalog and show similar listings. This analyzes the item in the photo. We do not use it to identify people, and we do not use face recognition or any biometric processing.</p>
+      <p><strong>AI photo sorting in bulk upload.</strong> If you choose to have your bulk upload photos sorted, we send them to Google Vertex AI. It groups the photos by item, reads tags and labels, and suggests details such as the title, brand, category, size, and description. You review the details before anything is posted. If you'd rather not use AI sorting, you can group the photos yourself. We don't use it to identify people either.</p>
     </section>
 
     <section class="term" id="s5">
@@ -233,6 +234,7 @@
             <tr><td>Orders, payouts, fees, tax records</td><td>7 years after the transaction, for tax and accounting</td></tr>
             <tr><td>Authentication photos and results</td><td>7 years after the order, as a record for disputes and fraud prevention</td></tr>
             <tr><td>Disputes and fraud records</td><td>7 years after resolution</td></tr>
+            <tr><td>Bulk upload items and photos you haven't posted</td><td>About 30 days after your last change. Photos you remove, or that don't finish saving, are deleted within about a week.</td></tr>
             <tr><td>Messages to us</td><td>Up to 2 years</td></tr>
             <tr><td>Google Analytics data</td><td>Up to 14 months, based on our Google Analytics retention setting</td></tr>
           </tbody>
