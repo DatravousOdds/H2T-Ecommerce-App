@@ -39,6 +39,8 @@ const QUOTE_TTL_MS = 10 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DRAFTS_KEPT_MS = 30 * DAY_MS; // since the seller last changed anything
+// Sellers are told only the day, so all of it has to be over. The clocks can make a day 25 hours long.
+const CLEARED_AFTER_MS = DRAFTS_KEPT_MS + 25 * 60 * 60 * 1000;
 // A photo is stored before the desk mentions it, and a page that was offline or asleep saves late.
 // shortcut: a save later than this points at a deleted photo, look for the files in save() if that happens
 const FILE_KEPT_MS = 7 * DAY_MS;
@@ -100,6 +102,9 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       moreOn: new Date(Date.UTC(year, month, 1)).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }),
     };
   }
+  // "January 26": the last day sweep() leaves this alone unless the seller changes something first
+  const keptUntil = ({ unsorted, items, updatedAt }) => (unsorted.length || items.length
+    ? new Date(updatedAt + DRAFTS_KEPT_MS).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "America/Los_Angeles" }) : null);
   const view = (uid, desk) => ({
     rev: desk.rev,
     ship: desk.ship,
@@ -109,6 +114,7 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
     sortFailed: desk.sortFailed || (!!desk.sort && isStuck(desk.sort)),
     freeLeft: FREE_BATCHES - freeBatches(desk).used,
     moreOn: freeBatches(desk).moreOn,
+    keptUntil: keptUntil(desk),
   });
 
   async function open(uid) {
@@ -138,7 +144,9 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       if (isDeepStrictEqual(next, { ship: desk.ship, unsorted: desk.unsorted, items: desk.items })) return { ok: true, desk: view(uid, desk) };
       if (isSorting(desk)) return { ok: false, status: 409, code: "sorting", message: "We're still sorting your photos.", desk: view(uid, desk) };
       if (cleaned.rev !== desk.rev) {
-        return { ok: false, status: 409, code: "stale", message: "You changed this in another tab.", desk: view(uid, desk) };
+        // Only sweep() takes updatedAt off
+        const message = desk.rev && !desk.updatedAt ? "You hadn't changed these for 30 days, so we cleared them." : "You changed this in another tab.";
+        return { ok: false, status: 409, code: "stale", message, desk: view(uid, desk) };
       }
       next.items.forEach(({ id }) => known.delete(id));
       const removed = [...known.values()].map(({ id, ...item }) => ({ id, ...facts(item) })).slice(-REMOVED_KEPT);
@@ -411,8 +419,8 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
     // One seller's trouble doesn't stop the rest, and nothing of theirs is deleted
     const attempt = (uid, work) => work().catch((error) => console.error(`Bulk upload couldn't clean up for ${uid}:`, error.message));
 
-    const isOld = ({ updatedAt }) => updatedAt <= started - DRAFTS_KEPT_MS;
-    const old = await db.collection("bulkDesks").where("updatedAt", "<=", started - DRAFTS_KEPT_MS).select().get(); // Only their ids
+    const isOld = ({ updatedAt }) => updatedAt <= started - CLEARED_AFTER_MS;
+    const old = await db.collection("bulkDesks").where("updatedAt", "<=", started - CLEARED_AFTER_MS).select().get(); // Only their ids
     for (const { id: uid } of old.docs) {
       await attempt(uid, () => db.runTransaction(async (tx) => {
         const desk = readDesk(await tx.get(deskRef(uid)));

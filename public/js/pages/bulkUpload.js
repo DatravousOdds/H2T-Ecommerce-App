@@ -14,7 +14,7 @@ import { createBatchSide } from './bulkSide.js';
 const SAVE_DELAY = 800;
 const UPLOADS_AT_ONCE = 4; // the server refuses a 9th
 const UPLOAD_TRIES = 3;
-const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review', post: '#bulk-post' }; // Each screen's address
+const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review', post: '#bulk-post', saved: '#bulk-saved' }; // Each screen's address
 const TOAST_MS = 6000;
 const UNDO_KEPT_MS = 30 * 60 * 1000; // shorter than the server's JUST_ACTIVE_MS
 const ASK_EVERY = 2000; // whether the sorting is done
@@ -66,6 +66,12 @@ const SCREEN = `
     <div class="bulk-failed" hidden><h2 tabindex="-1">Automatic sorting didn't work this time</h2> Your photos are safe, and this didn't use a free batch. Try again, or group them yourself. <button type="button" class="btn btn-secondary" data-bulk="sort">Try again</button></div>
     <div class="bulk-group" hidden></div>
     <div class="bulk-review" hidden></div>
+    <div class="bulk-saved" hidden>
+        <h2 tabindex="-1"></h2>
+        <p></p>
+        <a class="btn btn-primary" href="/profile?tab=selling&subtab=products&view=draft-products">Go to my drafts</a>
+        <button type="button" class="btn btn-secondary" data-bulk="leave">Keep working</button>
+    </div>
     <div class="bulk-toast" role="status"><span></span><button type="button" hidden>Undo</button></div>`;
 
 // Throws when no answer came back, or only part of one. Some refusals, like one for a file that is too big, aren't JSON.
@@ -118,7 +124,7 @@ export async function initBulkUpload(ensureContact) {
     const all = new Map();
     let rev, ship, items; // An item holds only its photos' ids
     let photos; // Those not in an item
-    let sortFailed, freeLeft, moreOn;
+    let sortFailed, freeLeft, moreOn, keptUntil;
     read(first.desk);
     let sorting = ''; // 'on' while the server sorts, then 'found' while what it found is shown. Nothing is saved then.
     let hadItems = [], hadFree = 0; // As it was before the sort
@@ -174,7 +180,7 @@ export async function initBulkUpload(ensureContact) {
             pending = null;
             refused = answer.status === 400;
             if (answer.ok) {
-                rev = answer.desk.rev;
+                ({ rev, keptUntil } = answer.desk);
                 all.forEach((photo) => { if (ids.has(photo.id)) photo.kept = true; });
             } else {
                 const isPosted = results?.failed.some(({ id, isUnsure }) => isUnsure && !answer.desk?.items.some((item) => item.id === id));
@@ -200,7 +206,7 @@ export async function initBulkUpload(ensureContact) {
             all.get(id).kept = true;
             return all.get(id);
         };
-        ({ rev, ship, sortFailed, freeLeft, moreOn } = desk);
+        ({ rev, ship, sortFailed, freeLeft, moreOn, keptUntil } = desk);
         photos = desk.unsorted.map(known);
         items = desk.items.map(({ photos: its, ...item }) => {
             its.forEach(known);
@@ -232,6 +238,30 @@ export async function initBulkUpload(ensureContact) {
         if (view === 'group') groupScreen.draw();
         if (view === 'review') reviewScreen.draw();
         if (view === 'post') side.draw();
+        if (view === 'saved') drawSaved();
+    }
+
+    // ---- Finish later ----
+
+    async function finishLater(button) {
+        if (photos.some(({ state }) => state === 'waiting' || state === 'sending')) return say('Some photos are still uploading. Try again in a moment.');
+        const lost = photos.filter(({ state }) => state === 'failed').length;
+        if (lost) {
+            go(HASHES.add); // Where they can be tried again or removed
+            return say(`${lost} photo${lost === 1 ? '' : 's'} didn't upload. Try again or remove ${lost === 1 ? 'it' : 'them'} before you go.`);
+        }
+        changed = true; // Even with nothing to save: the server then says if another tab changed or posted these
+        button.textContent = 'Saving…';
+        const isSaved = await saveAll(); // If not, it has said why
+        button.textContent = 'Finish later';
+        if (isSaved && view === 'review' && asked() === 'review') go(HASHES.saved);
+    }
+    // The browser's Forward button can ask for that screen too
+    const isAllSaved = () => !changed && !pending && !failures && !refused && photos.every(({ state }) => state === 'done');
+    function drawSaved() {
+        const one = items.length === 1;
+        find('.bulk-saved h2').textContent = `${items.length} item${one ? '' : 's'} saved`;
+        find('.bulk-saved p').textContent = `Buyers can't see ${one ? 'it' : 'them'} yet. Finish by ${keptUntil}, or we'll delete ${one ? 'it' : 'them'}. Any change you make gives you 30 more days.`;
     }
 
     // ---- Sorting ----
@@ -501,7 +531,7 @@ export async function initBulkUpload(ensureContact) {
         find('.bulk-waiting').hidden = view !== 'add' || !items.length;
         find('.bulk-waiting span').textContent = `You have ${items.length} item${items.length === 1 ? '' : 's'} waiting.`;
         find('.bulk-failed').hidden = !['add', 'group'].includes(view) || !sortFailed || !photos.length;
-        find('.bulk-back').hidden = view === 'scan' && asked() !== 'add'; // It would only go back to this same screen
+        find('.bulk-back').hidden = view === 'saved' || (view === 'scan' && asked() !== 'add'); // It has its own button, or would only go back to this same screen
     }
 
     let toastTimer;
@@ -603,6 +633,7 @@ export async function initBulkUpload(ensureContact) {
     const viewNow = () => {
         let next = asked();
         if (sorting && next !== 'form') return 'scan'; // It has no address of its own
+        if (next === 'saved' && !(items.length && isAllSaved())) next = 'review';
         if (next === 'post' && !items.some((item) => !needs(item).length)) next = 'review';
         if (next === 'review' && !items.length && !results) next = 'group';
         if (next === 'group' && !items.length && !photos.some(({ state }) => state === 'done')) next = 'add';
@@ -639,6 +670,8 @@ export async function initBulkUpload(ensureContact) {
             review.hidden = !isItems;
             find('.bulk-main').hidden = view === 'post';
             find('.bulk-look').hidden = view !== 'post';
+            find('.bulk-saved').hidden = view !== 'saved';
+            if (view === 'saved') drawSaved();
             const isAdding = view === 'add' || view === 'form';
             start.hidden = !isAdding || photos.length > 0;
             added.hidden = !isAdding || !photos.length;
@@ -684,13 +717,15 @@ export async function initBulkUpload(ensureContact) {
     find('.bulk-back').addEventListener('click', () => {
         if (history.state?.bulk) return history.go(history.state.item ? -2 : -1); // An open item is a step of its own
         // Opened by its address, so the screen before it isn't in the history
-        history.replaceState(null, '', { group: HASHES.add, review: HASHES.group, post: HASHES.review }[view] ?? location.pathname + location.search);
+        history.replaceState(null, '', { group: HASHES.add, review: HASHES.group, post: HASHES.review, saved: HASHES.review }[view] ?? location.pathname + location.search);
         showScreen();
     });
     addEventListener('popstate', showScreen);
+    // Brought back from the browser's memory, it may be about items posted since
+    addEventListener('pageshow', ({ persisted }) => { if (persisted && view === 'saved') location.reload(); });
 
     root.addEventListener('click', (event) => {
-        const action = event.target.closest('[data-bulk]')?.dataset.bulk;
+        const pressed = event.target.closest('[data-bulk]'), action = pressed?.dataset.bulk;
         if (action === 'add') input.click();
         if (action === 'sort') startSort();
         if (action === 'stop') stopSort();
@@ -698,6 +733,7 @@ export async function initBulkUpload(ensureContact) {
         if (action === 'group') go(HASHES.group);
         if (action === 'review') go(HASHES.review);
         if (action === 'post') go(HASHES.post);
+        if (action === 'later') finishLater(pressed);
         if (action === 'back') leavePost();
         if (action === 'add-screen') go(HASHES.add);
         if (action === 'clear' && confirm(photos.length === 1 ? 'Remove this photo?' : `Remove all ${photos.length} photos?`)) {

@@ -51,7 +51,10 @@ const filterSections = document.querySelectorAll(
 filterButtons.forEach((btn) => {
   btn.addEventListener("click", () => {
     // Remove active class from all other filter items
-    filterButtons.forEach((b) => b.classList.remove("active"));
+    filterButtons.forEach((b) => {
+      b.classList.remove("active");
+      b.setAttribute("aria-selected", b === btn);
+    });
     filterSections.forEach((section) => section.classList.remove("active"));
 
     // Add active class to the clicked filter item
@@ -65,6 +68,11 @@ filterButtons.forEach((btn) => {
     }
   });
 });
+
+// Same deep link, one level down: "Finish later" in bulk upload opens the drafts
+if (sellingParams.get("tab") === "selling") {
+  document.querySelector(`#filter-menu .filter-btn[data-section="${CSS.escape(sellingParams.get("view") ?? "")}"]`)?.click();
+}
 
 // List Product button
 // Defensive null-check: without this, a missing element here would throw

@@ -36,6 +36,7 @@ const SCREEN = `
         </div>
     </fieldset>
     <div class="bulk-post-bar">
+        <button type="button" class="btn btn-secondary" data-bar="review" data-bulk="later">Finish later</button>
         <button type="button" class="btn btn-primary" data-bar="review" data-bulk="post"></button>
         <button type="button" class="btn btn-secondary" data-bar="post" data-bulk="back">Back</button>
         <button type="button" class="btn btn-primary" data-bar="post" data-bulk="confirm"></button>

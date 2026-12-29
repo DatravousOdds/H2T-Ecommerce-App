@@ -458,6 +458,9 @@ a.bulk-quiet { display: flex; align-items: center; }
 .bulk-line-item b { display: block; overflow-wrap: anywhere; }
 .bulk-line-item small { color: var(--bulk-mid); font-size: .875rem; }
 .bulk-line-item strong { font-variant-numeric: tabular-nums; }
+.bulk-saved { max-width: 640px; padding: clamp(24px, 5vw, 52px); border-radius: 16px; background: #fff; }
+.bulk .bulk-saved p { margin: 10px 0 22px !important; color: var(--bulk-mid); }
+.bulk .bulk-saved .btn { display: inline-block; min-height: 48px; margin: 0 6px 10px 0; }
 .bulk-done { margin-bottom: 28px; }
 .bulk-done > div { margin-top: 14px; padding: 16px; border-radius: 12px; border: 1px solid red; background: #fff; }
 .bulk-done > div p { margin-top: 6px !important; }
@@ -498,6 +501,7 @@ a.bulk-quiet { display: flex; align-items: center; }
 
 @media (max-width: 640px) {
     .bulk-foot .bulk-quiet { flex: 1; }
+    .bulk .bulk-saved .btn { width: 100%; margin-right: 0; }
     /* A short list first. Shipping, fees and the promo wait for the last look. */
     .bulk-main:not([hidden]) ~ .bulk-side > :not(.bulk-post-bar) { display: none; }
     .bulk-ship { order: -1; }

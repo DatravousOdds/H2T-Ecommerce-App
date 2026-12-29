@@ -79,18 +79,37 @@ const photo = (uid, name) => `bulkUploads/${uid}/${id(name)}.jpg`;
   deleted.length = 0;
   files.clear();
   desks.clear();
-  desks.set("almost", desk(30 * DAY - 1, ["a"]));
-  desks.set("over", desk(30 * DAY, ["a"], [["b", "c"]]));
+  desks.set("almost", desk(30 * DAY + 25 * HOUR - 1, ["a"]));
+  desks.set("over", desk(30 * DAY + 25 * HOUR, ["a"], [["b", "c"]]));
   store(31 * DAY, photo("almost", "a"), photo("over", "a"), photo("over", "b"), photo("over", "c"));
   await bulk.sweep();
   assert.deepEqual(deleted.sort(), ["a", "b", "c"].map((name) => photo("over", name)));
-  const { updatedAt, ...before } = desk(30 * DAY, []);
+  const { updatedAt, ...before } = desk(30 * DAY + 25 * HOUR, []);
   assert.deepEqual(desks.get("over"), { ...before, removed: [], sortFailed: false, rev: 5 }, "emptied, and the free batches used still count");
   assert.equal(desks.get("almost").unsorted.length, 1);
   await bulk.sweep();
   assert.equal(desks.get("over").rev, 5, "not cleared again every day");
+  const late = await bulk.save("over", { rev: 4, ship: "own", unsorted: [id("a")], items: [] });
+  assert.deepEqual([late.code, late.message, late.desk.unsorted, late.desk.keptUntil], ["stale", "You hadn't changed these for 30 days, so we cleared them.", [], null], "a page left open says why");
   const back = await bulk.save("over", { rev: 5, ship: "own", unsorted: [id("fresh")], items: [] });
-  assert.deepEqual([back.ok, back.desk.unsorted.length, desks.get("over").updatedAt], [true, 1, NOW], "they can come back");
+  assert.deepEqual([back.ok, back.desk.unsorted.length, desks.get("over").updatedAt, back.desk.keptUntil], [true, 1, NOW, "March 2"], "they can come back");
+
+  // Whatever time of day it was saved, it is there until that whole Pacific day is over.
+  // November 7, 2027 has 25 hours.
+  for (const saved of ["2026-12-27T08:30:00Z", "2026-12-28T07:59:00Z", "2027-10-08T07:00:30Z"].map(Date.parse)) {
+    desks.set("day", { ...desk(0, ["a"]), updatedAt: saved });
+    const { keptUntil } = await bulk.open("day");
+    const day = (time) => new Date(time).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "America/Los_Angeles" });
+    let cleared = false;
+    for (clock = saved + 29 * DAY; !cleared; clock += HOUR / 2) {
+      await bulk.sweep();
+      cleared = !desks.get("day").unsorted.length;
+      if (day(clock) === keptUntil) assert.equal(cleared, false, `cleared during ${keptUntil}`);
+    }
+    assert.ok(clock - saved < 32 * DAY);
+    clock = NOW;
+  }
+  desks.delete("day");
 
   // The seller comes back just as it is cleared
   desks.set("over", desk(40 * DAY, ["a"]));
