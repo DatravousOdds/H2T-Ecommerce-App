@@ -89,6 +89,7 @@ const productReleaseDate = document.getElementById('releaseDate');
 const productCategory = document.getElementById('category');
 const productDescription = document.getElementById('description');
 const productQuantity = document.getElementById('quantity');
+const quantityHelp = document.getElementById('quantity-help');
 let loadedCount;
 const productPrice = document.getElementById('price');
 const productSize = document.getElementById("size");
@@ -304,6 +305,24 @@ initFormListeners();
 wordCounter();
 populateColorOptions();
 initBrandCombobox();
+// Popovers open mid-screen by default, so place this one just above its label
+quantityHelp.addEventListener('beforetoggle', () => {
+    const row = document.querySelector('.label-with-note').getBoundingClientRect();
+    quantityHelp.style.left = `${row.left + window.scrollX}px`;
+    quantityHelp.style.top = `${row.top + window.scrollY - 6}px`;
+});
+// Mouse only: on a touchscreen the tap already opens it. The short wait lets the mouse reach the note.
+let noteTimer;
+[document.querySelector('.note-btn'), quantityHelp].forEach((element) => {
+    element.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        clearTimeout(noteTimer);
+        quantityHelp.togglePopover(true);
+    });
+    element.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse') noteTimer = setTimeout(() => quantityHelp.togglePopover(false), 200);
+    });
+});
 // Not awaited: the form shouldn't wait for it
 loadUsedBrands();
 syncSelectedShippingContainer();
@@ -804,7 +823,7 @@ function populateFormForEdit(existing) {
     productQuantity.min = '0';
     if (!loadedCount) {
         document.querySelector('label[for="quantity"]').textContent = 'How many do you have now?';
-        document.getElementById('quantity-help').textContent = 'Leave it at 0 to keep this listing unavailable.';
+        quantityHelp.textContent = 'Leave it at 0 to keep this listing unavailable.';
     }
     productPrice.value = existing.listingPrice ?? '';
 

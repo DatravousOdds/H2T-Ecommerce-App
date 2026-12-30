@@ -209,6 +209,26 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
             const [shownLabel, shownHelp] = await quantityText();
             assert.equal(shownLabel, label);
             assert.match(shownHelp, help);
+            const note = page.locator('#quantity-help');
+            assert.equal(await note.isVisible(), false);
+            // Smooth scrolling would slide the button out from under the mouse
+            await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+            await page.hover('.note-btn');
+            assert.equal(await note.isVisible(), true, 'hovering shows the note');
+            await note.hover();
+            await page.waitForTimeout(300);
+            assert.equal(await note.isVisible(), true, 'it stays while the mouse is on it');
+            await page.hover('#quantity');
+            await note.waitFor({ state: 'hidden' });
+            await page.locator('.note-btn').dispatchEvent('click');
+            assert.equal(await note.isVisible(), true, 'a tap opens it without hovering');
+            await page.keyboard.press('Escape');
+            await page.click('.note-btn');
+            assert.equal(await note.isVisible(), true, 'clicking while hovering keeps it open');
+            const [noteBox, labelBox] = [await note.boundingBox(), await page.locator('label[for="quantity"]').boundingBox()];
+            assert.ok(noteBox.y + noteBox.height <= labelBox.y && labelBox.y - noteBox.y - noteBox.height < 20, 'the note sits just above its label');
+            await page.keyboard.press('Escape');
+            assert.equal(await note.isVisible(), false);
         }
         console.log('PASS quantity wording for new and sold-out listings');
 

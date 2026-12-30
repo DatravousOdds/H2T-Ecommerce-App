@@ -241,9 +241,12 @@
                 <p class="errorText" id="error-price"></p>
             </div>
             <div class="input-container">
-                <label for="quantity">How many are you selling?</label>
+                <div class="label-with-note">
+                    <label for="quantity">How many are you selling?</label>
+                    <button type="button" class="note-btn" popovertarget="quantity-help" popovertargetaction="show" aria-label="What to count"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg></button>
+                </div>
                 <input type="number" name="quantity" id="quantity" class="input-width-full input-bordered" min="1" step="1" value="1" required inputmode="numeric" aria-describedby="quantity-help">
-                <p class="field-hint" id="quantity-help">Only count items that are exactly the same, including size, color and condition. Just one? Leave it at 1.</p>
+                <p class="field-note" id="quantity-help" popover>Only count items that are exactly the same, including size, color and condition. Just one? Leave it at 1.</p>
             </div>
             <div class="price-breakdown" aria-live="polite">
                 <div><span>Item price</span><span id="breakdownPrice">$0.00</span></div>
