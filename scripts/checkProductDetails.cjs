@@ -100,18 +100,36 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         }
         await page.setViewportSize({width:390,height:844});
         await openProduct({listingPrice:100});
-        await page.locator('#MainImg:not(.is-loading)').waitFor();
+        await page.locator('.photo-slide:first-child:not(.skeleton)').waitFor();
         assert.equal(await page.locator('.skeleton-item:visible').count(), 0);
         assert.equal(await page.locator('.prod-price').textContent(), '$100.00');
         assert.equal(await page.locator('#productActions').evaluate(el=>el.inert), true);
-        await page.locator('#nextImgBtn').click();
-        assert.equal(await page.locator('#MainImg').getAttribute('src'), '/images/shield-logo.svg');
+        const photoAt = index => page.waitForFunction(i => {
+            const track = document.getElementById('photoTrack');
+            return Math.abs(track.scrollLeft - i * track.clientWidth) < 2;
+        }, index);
+        const next = page.locator('#nextImgBtn');
+        await next.click();
+        await photoAt(1);
+        await next.click();
+        await photoAt(0);
+        // A swipe moves the row without showImage(), and the arrows must carry on from there.
+        await page.locator('#photoTrack').evaluate(el => el.scrollTo({left: el.clientWidth, behavior: 'instant'}));
+        await page.waitForTimeout(300);
+        await next.click();
+        await photoAt(0);
         await page.evaluate(()=>window.resolveUser({userId:'seller'}));
         await page.locator('#editListingBtn').waitFor();
         assert.equal(await page.locator('#buyBtn').isVisible(), false);
         assert.equal(reads, 1);
         assert.equal(salesRequests, 1);
         console.log('PASS mobile listing and gallery while auth, seller, sales and related products are pending');
+        await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}, {url:'/images/default-avatar.svg', isPrimary:true}]});
+        for (const photos of ['.photo-slide img', '.s-img']) {
+            assert.equal(await page.locator(photos).first().getAttribute('src'), '/images/default-avatar.svg');
+        }
+        assert.ok(await page.locator('#photoTrack').evaluate(el => Math.abs(el.clientWidth - el.clientHeight) < 2), 'photo frame is square');
+        console.log('PASS main photo comes first in a square frame');
         let unblock;
         const stalled = new Promise(resolve => { unblock = resolve; });
         await page.route('**/fixture', async route => {
