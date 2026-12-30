@@ -108,10 +108,15 @@
   #newsletter {
     /* margin-bottom: 1rem; */
     min-height: 200px;
+    /* Keep the text and form together; the default shares spare height between them. */
+    align-content: center;
+    gap: 16px;
   }
 
+  #newsletter .newstext,
   #newsletter .form {
     width: 100%;
+    padding: 0;
   }
 
   #newsletter input {
@@ -123,7 +128,6 @@
   #newsletter {
     height: 100%;
     min-height: 200px;
-    gap: 0;
     padding: 0 1rem;
   }
 }
