@@ -277,6 +277,7 @@ nextImgBtn.addEventListener('click', () => showImage(currentImageIndex + 1));
 // a halfway position as the current photo.
 let photoSettleTimer;
 photoTrack.addEventListener('scroll', () => {
+    loadOtherPhotos();
     const visibleIndex = Math.round(photoTrack.scrollLeft / photoTrack.clientWidth);
     markVisiblePhoto(visibleIndex);
     clearTimeout(photoSettleTimer);
@@ -416,13 +417,23 @@ function createPhotoSlide(image, index, productName) {
 
     const img = document.createElement('img');
     img.alt = index === 0 ? productName : `${productName}, photo ${index + 1}`;
-    // The thumbnails already download these same files, so the other slides
-    // can load right away and be ready before the first swipe.
     img.fetchPriority = index === 0 ? 'high' : 'low';
-    img.src = image.url;
+    img.dataset.src = image.url;
     slide.append(img);
-    revealImageWhenLoaded(img, () => slide.classList.remove('skeleton'));
     return slide;
+}
+
+function loadPhoto(img) {
+    img.src = img.dataset.src;
+    img.removeAttribute('data-src');
+    revealImageWhenLoaded(img, () => img.parentElement.classList.remove('skeleton'));
+}
+
+// The main photo gets the connection to itself first: these files are large,
+// and loading them all at once made it wait for the rest. Swiping early also
+// calls this, so a stuck main photo can't hold back the others.
+function loadOtherPhotos() {
+    singleProImage.querySelectorAll('img[data-src]').forEach(loadPhoto);
 }
 
 function loadSeller(data) {
@@ -536,7 +547,6 @@ function displayProductDetails(data) {
 
     // Main photo first, so the row opens at its start.
     currentImages = [productMainImage, ...data.images.filter(image => image !== productMainImage)];
-    photoTrack.replaceChildren(...currentImages.map((image, index) => createPhotoSlide(image, index, data.productName)));
 
     // Single-image listings have nothing to slide between.
     const hasMultipleImages = currentImages.length > 1;
@@ -548,7 +558,7 @@ function displayProductDetails(data) {
     currentImages.forEach((image, index) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.classList.add('s-img-col');
+        button.classList.add('s-img-col', 'skeleton');
         button.setAttribute('aria-label', `Show photo ${index + 1} of ${currentImages.length}`);
         button.addEventListener('click', () => showImage(index));
 
@@ -557,11 +567,15 @@ function displayProductDetails(data) {
         img.loading = 'lazy';
         img.fetchPriority = 'low';
         img.alt = '';
-        img.src = image.url;
+        img.dataset.src = image.url;
 
         button.append(img);
         smallImagesGroup.append(button);
     });
+    photoTrack.replaceChildren(...currentImages.map((image, index) => createPhotoSlide(image, index, data.productName)));
+    const mainPhoto = photoTrack.querySelector('img');
+    loadPhoto(mainPhoto);
+    revealImageWhenLoaded(mainPhoto, loadOtherPhotos);
     markVisiblePhoto(0);
 
     // Collectibles' "size" field holds the sub-type (e.g. "Trading
