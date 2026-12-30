@@ -68,6 +68,7 @@ const conditionGroup = document.getElementById('conditionGroup');
 const genderOption = document.getElementById('genderOption');
 const genderGroup = document.getElementById('genderGroup');
 const photoTrack = document.getElementById('photoTrack');
+const photoCounter = document.getElementById('photoCounter');
 // handleFavoriteClick expects the *container* of .liked (it does
 // element.querySelector(".liked i")), same as productElement on a card.
 // :not(.skeleton-item) scoping is required here for the same reason `sizes`
@@ -276,10 +277,10 @@ nextImgBtn.addEventListener('click', () => showImage(currentImageIndex + 1));
 // a halfway position as the current photo.
 let photoSettleTimer;
 photoTrack.addEventListener('scroll', () => {
+    const visibleIndex = Math.round(photoTrack.scrollLeft / photoTrack.clientWidth);
+    markVisiblePhoto(visibleIndex);
     clearTimeout(photoSettleTimer);
-    photoSettleTimer = setTimeout(() => {
-        currentImageIndex = Math.round(photoTrack.scrollLeft / photoTrack.clientWidth);
-    }, 120);
+    photoSettleTimer = setTimeout(() => { currentImageIndex = visibleIndex; }, 120);
 }, { passive: true });
 
 /* ==== ASYNC FUNCTIONS ===== */
@@ -385,8 +386,28 @@ async function displayReviews() {
 // of dead-ending at the first/last image. (A swipe stops at the ends.)
 function showImage(index) {
     if (!currentImages.length) return;
+    const previousIndex = currentImageIndex;
     currentImageIndex = (index + currentImages.length) % currentImages.length;
-    photoTrack.scrollTo({ left: currentImageIndex * photoTrack.clientWidth });
+    // Only slide to a neighbour. Sliding further would rush past every photo
+    // in between, backwards when the arrows loop.
+    const isNeighbour = Math.abs(currentImageIndex - previousIndex) <= 1;
+    photoTrack.scrollTo({
+        left: currentImageIndex * photoTrack.clientWidth,
+        behavior: isNeighbour ? 'auto' : 'instant'
+    });
+}
+
+// Keeps the "3 / 8" counter and the outlined thumbnail on the photo in view.
+function markVisiblePhoto(index) {
+    const thumbnail = smallImagesGroup.children[index];
+    if (!thumbnail || thumbnail.hasAttribute('aria-current')) return;
+    smallImagesGroup.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    thumbnail.setAttribute('aria-current', 'true');
+    // Not scrollIntoView(), which could also scroll the page.
+    smallImagesGroup.scrollTo({
+        left: thumbnail.offsetLeft - (smallImagesGroup.clientWidth - thumbnail.offsetWidth) / 2
+    });
+    photoCounter.textContent = currentImages.length > 1 ? `${index + 1} / ${currentImages.length}` : '';
 }
 
 function createPhotoSlide(image, index, productName) {
@@ -525,19 +546,23 @@ function displayProductDetails(data) {
     smallImagesGroup.innerHTML = "";
 
     currentImages.forEach((image, index) => {
-        const div = document.createElement("div");
-        div.classList.add("s-img-col");
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.classList.add('s-img-col');
+        button.setAttribute('aria-label', `Show photo ${index + 1} of ${currentImages.length}`);
+        button.addEventListener('click', () => showImage(index));
 
         const img = document.createElement('img');
         img.classList.add('s-img');
         img.loading = 'lazy';
         img.fetchPriority = 'low';
+        img.alt = '';
         img.src = image.url;
-        img.addEventListener('click', () => showImage(index));
 
-        div.append(img);
-        smallImagesGroup.append(div);
+        button.append(img);
+        smallImagesGroup.append(button);
     });
+    markVisiblePhoto(0);
 
     // Collectibles' "size" field holds the sub-type (e.g. "Trading
     // Cards"), not a wearable size -- show brand there instead.

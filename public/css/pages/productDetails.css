@@ -71,6 +71,7 @@
 }
 
 #prodetails .s-img {
+    display: block;
     width: clamp(3.5rem, 8vw, 5rem);
     aspect-ratio: 1;
     margin: 0;
@@ -79,6 +80,48 @@
 #prodetails .s-img-group {
     padding-top: 0.75rem;
     margin-bottom: 0.75rem;
+}
+
+.s-img-col {
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+}
+
+/* Drawn inside the photo, because the scrolling strip cuts off anything outside it. */
+.s-img-col[aria-current] .s-img {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: -2px;
+}
+
+.s-img-col:focus-visible {
+    outline: none;
+}
+
+.s-img-col:focus-visible .s-img {
+    outline: 3px solid var(--color-button-primary);
+    outline-offset: -3px;
+}
+
+.photo-counter {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 999px;
+    background: rgba(7, 7, 7, 0.8);
+    color: #fff;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    /* A swipe that starts here must still reach the photos. */
+    pointer-events: none;
+}
+
+.photo-counter:empty {
+    display: none;
 }
 
 .img-slider-arrow {
@@ -170,7 +213,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .photo-track {
+    .photo-track,
+    #prodetails .s-img-group {
         scroll-behavior: smooth;
     }
 }

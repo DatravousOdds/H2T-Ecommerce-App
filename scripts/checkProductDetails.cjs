@@ -124,6 +124,31 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         assert.equal(reads, 1);
         assert.equal(salesRequests, 1);
         console.log('PASS mobile listing and gallery while auth, seller, sales and related products are pending');
+        const eight = Array.from({length: 8}, (_, i) => ({url: `/images/shield-logo.svg?${i}`}));
+        await openProduct({listingPrice:100, images: eight});
+        const counter = text => page.locator('#photoCounter', {hasText: text}).waitFor();
+        await counter('1 / 8');
+        const pageTop = await page.evaluate(() => scrollY);
+        // Looping back lands on the last photo without rushing past the others.
+        assert.equal(await page.evaluate(() => {
+            document.getElementById('prevImgBtn').click();
+            const track = document.getElementById('photoTrack');
+            return Math.round(track.scrollLeft / track.clientWidth);
+        }), 7);
+        await counter('8 / 8');
+        await page.waitForFunction(() => {
+            const strip = document.querySelector('.s-img-group').getBoundingClientRect();
+            const thumb = document.querySelector('.s-img-col[aria-current]').getBoundingClientRect();
+            return thumb.left >= strip.left - 1 && thumb.right <= strip.right + 1;
+        });
+        assert.equal(await page.evaluate(() => scrollY), pageTop, 'following the photo must not scroll the page');
+        await page.getByRole('button', {name: 'Show photo 7 of 8'}).focus();
+        await page.keyboard.press('Enter');
+        await counter('7 / 8');
+        assert.equal(await page.locator('.s-img-col[aria-current]').count(), 1);
+        await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}]});
+        assert.equal(await page.locator('#photoCounter').isVisible(), false);
+        console.log('PASS counter and thumbnails follow the photo');
         await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}, {url:'/images/default-avatar.svg', isPrimary:true}]});
         for (const photos of ['.photo-slide img', '.s-img']) {
             assert.equal(await page.locator(photos).first().getAttribute('src'), '/images/default-avatar.svg');
