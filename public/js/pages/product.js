@@ -194,15 +194,36 @@ async function initActions() {
 
 /* ==== EVENT LISTENERS ===== */
 
-offerBtn.addEventListener('click', () => {
-    // console.log("offer btn clicked")
+// The one place that opens, swaps and closes the offer popups. Pass null to close.
+// The CSS animates these classes, so nothing here waits on a timer.
+function showOfferPopup(popup) {
+    modalOverlay.classList.toggle('show', !!popup);
+    offerModal.classList.toggle('active', popup === offerModal);
+    offerSent.classList.toggle('active', popup === offerSent);
+    document.body.style.overflow = popup ? 'hidden' : '';
+    // Keeps the keyboard and screen readers inside the open popup.
+    for (const el of document.body.children) if (el !== modalOverlay) el.inert = !!popup;
+    (popup || offerBtn).focus({ preventScroll: true });
+}
 
-    modalOverlay.classList.add('show');
-    offerModal.classList.add('active')
-    document.body.style.overflow = 'hidden';
-    // createOfferInFirebase()
+offerBtn.addEventListener('click', (event) => {
+    event.preventDefault(); // href="#" would jump the page to the top
     setOfferModalData();
+    showOfferPopup(offerModal);
 })
+
+// Only a press that starts on the backdrop closes, so dragging to select the
+// amount and letting go outside the popup doesn't.
+let pressedBackdrop = false;
+modalOverlay.addEventListener('pointerdown', (event) => {
+    pressedBackdrop = event.target === modalOverlay;
+});
+modalOverlay.addEventListener('click', (event) => {
+    if (pressedBackdrop && event.target === modalOverlay) showOfferPopup(null);
+});
+modalOverlay.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') showOfferPopup(null);
+});
 
 // querySelectorAll, not querySelector -- the offer modal and the "offer
 // sent" panel each have their own .modal-close button (plus a third, unused
@@ -210,12 +231,7 @@ offerBtn.addEventListener('click', () => {
 // the first one in the DOM, so the offer modal/offer-sent close (X) buttons
 // silently did nothing.
 modalCloseBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-        modalOverlay.classList.remove('show');
-        offerModal.classList.remove('active');
-        offerSent.classList.remove('active');
-        document.body.style.overflow = 'auto';
-    });
+    btn.addEventListener('click', () => showOfferPopup(null));
 });
 
 viewOffersBtn?.addEventListener('click', async () => {
@@ -588,8 +604,8 @@ async function setOfferModalData() {
           <img src="${escapeHtml(productMainImage.url)}" alt="" loading="lazy">
           <div class="product-info">
             <p class="product-brand">${escapeHtml(data.productName)}</p>
-            <p class="product-size">Size: ${escapeHtml(data.size)}</p>
-            <p class="product-price">$${escapeHtml(data.listingPrice)}</p>
+            ${data.size ? `<p class="product-size">Size: ${escapeHtml(data.size)}</p>` : ''}
+            <p class="product-price">$${Number(data.listingPrice).toFixed(2)}</p>
           </div>
         </div>
         <div class="offer-input">
@@ -600,7 +616,7 @@ async function setOfferModalData() {
           </div>
           <p class="offer-help" id="offerHelp" aria-live="polite"></p>
         </div>
-        <div class="offer-suggestions" aria-label="Quick offer suggestion">
+        <div class="offer-suggestions" role="group" aria-label="Quick offers">
           ${[10, 15, 20].map((percent) => {
             const price = calculateDiscountPrice(percent, data.listingPrice);
             return `
@@ -612,7 +628,7 @@ async function setOfferModalData() {
         </div>
         <div class="offer-tooltip" id="offerTooltip">
           <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-          <p>The seller has 24 hours to respond. If they accept, you get 24 hours to check out at your offer price. An accepted offer is not a purchase.</p>
+          <p>The seller has 24 hours to reply. If they accept, you have 24 hours to buy at your price.</p>
         </div>
         <button class="send-offer-btn" id="sendOfferBtn" type="button">Send Offer</button>
     `;
@@ -625,45 +641,52 @@ async function setOfferModalData() {
     const offerInput = document.getElementById('offerInput');
     const offerHelp = document.getElementById('offerHelp');
 
+    // Whole cents, so the amount on the button is exactly the amount sent.
+    const offerAmount = () => Math.round(Number(offerInput.value) * 100) / 100;
+
     // The one place that sets the button state and helper line, so typing
     // and chip clicks can't disagree about whether an offer is sendable.
     function refreshOffer() {
-        const amount = Number(offerInput.value);
-        const { valid, error, text } = describeOffer(amount, Number(data.listingPrice));
+        const amount = offerAmount();
+        const { valid, text } = describeOffer(amount, Number(data.listingPrice));
         sendOfferBtn.disabled = !valid;
         sendOfferBtn.textContent = valid ? `Send offer · $${amount.toFixed(2)}` : 'Send offer';
-        offerHelp.classList.toggle('error', error);
+        offerHelp.classList.remove('error');
         offerHelp.textContent = text;
+        offerSuggestions.forEach(suggestion => {
+            const picked = Number(suggestion.dataset.value) === amount;
+            suggestion.classList.toggle('active', picked);
+            suggestion.setAttribute('aria-pressed', picked);
+        });
     }
     refreshOffer();
 
-    offerInput.addEventListener('input', () => {
-        offerSuggestions.forEach(s => s.classList.remove('active'));
-        refreshOffer();
-    });
+    offerInput.addEventListener('input', refreshOffer);
 
     sendOfferBtn.addEventListener('click', async () => {
         sendOfferBtn.disabled = true;
+        sendOfferBtn.textContent = 'Sending…';
+        offerBody.inert = true; // editing mid-send would turn Send back on
 
         try {
-            await submitOffer(Number(offerInput.value));
-            offerModal.classList.remove('active');
-            offerSent.classList.add('active');
+            await submitOffer(offerAmount());
+            showOfferPopup(offerSent);
             await renderBuyerOfferStatus();
         } catch (error) {
+            refreshOffer();
             offerHelp.classList.add('error');
-            offerHelp.textContent = error.message;
-            sendOfferBtn.disabled = false;
+            // fetch throws a TypeError when the request never reached the server.
+            offerHelp.textContent = error instanceof TypeError
+                ? 'Couldn’t send your offer. Check your connection and try again.'
+                : error.message;
+        } finally {
+            offerBody.inert = false;
         }
     });
 
     offerSuggestions.forEach(suggestion => {
         suggestion.addEventListener('click', () => {
             offerInput.value = suggestion.dataset.value;
-
-            offerSuggestions.forEach(s => s.classList.remove('active'))
-            suggestion.classList.add('active');
-            
             refreshOffer();
         })
     });
@@ -980,13 +1003,16 @@ function ratingStars(maxRatings = 5) {
 // Decides whether an offer can be sent and what the helper line says.
 function describeOffer(amount, price) {
     if (!(amount > 0)) {
-        return { valid: false, error: false, text: 'Pick a quick offer or type your own.' };
+        return { valid: false, text: 'Pick a quick offer or type your own.' };
     }
-    if (amount >= price) {
-        return { valid: false, error: true, text: `Offers need to be below the $${price} listing price.` };
+    if (amount === price) {
+        return { valid: true, text: 'Same as the asking price' };
+    }
+    if (amount > price) {
+        return { valid: true, text: `$${(amount - price).toFixed(2)} above asking` };
     }
     const percent = Math.round((1 - amount / price) * 100);
-    return { valid: true, error: false, text: `$${(price - amount).toFixed(2)} below asking, ${percent}% off` };
+    return { valid: true, text: `$${(price - amount).toFixed(2)} below asking, ${percent}% off` };
 }
 
 function calculateDiscountPrice(discountAmount, price) {
