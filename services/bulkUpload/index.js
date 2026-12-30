@@ -207,17 +207,21 @@ function createBulkUpload({ db, bucket, quoteRates, sortPhotos, catalog, now = D
       if (sort?.run !== run) throw new Error("it was cancelled");
       if (now() - sort.startedAt >= withinMs) throw new Error("it took too long");
     };
-    let sorted = null;
-    try {
+    const work = async () => {
       const { groups, unsorted, usage } = await sortPhotos(photoIds.map((id) => ({ id, load: async () => (await bucket.file(photoPath(uid, id)).download())[0] })), () => checkWanted(LOAD_MS));
       await checkWanted(SORT_STUCK_MS);
       const items = await matchGroups(groups, catalog);
       // The same kind of id as a listing's, because that is what it becomes
-      sorted = { unsorted, items: items.map((item) => ({ id: db.collection("listings").doc().id, ...item })) };
+      const sorted = { unsorted, items: items.map((item) => ({ id: db.collection("listings").doc().id, ...item })) };
       console.log(`Bulk upload sorted ${photoIds.length} photos into ${items.length} items in ${Math.round((Date.now() - started) / 1000)} s, ${usage?.totalTokenCount ?? "?"} tokens`);
-    } catch (error) {
-      console.error("Bulk upload couldn't sort a batch:", error);
-    }
+      return sorted;
+    };
+    // A download that stalls halfway never ends, and would keep one of the few places for good
+    let alarm;
+    const late = new Promise((_, reject) => { alarm = setTimeout(() => reject(new Error("it took too long")), SORT_STUCK_MS).unref(); });
+    const sorted = await Promise.race([work(), late])
+      .catch((error) => { console.error("Bulk upload couldn't sort a batch:", error); })
+      .finally(() => clearTimeout(alarm));
     await db.runTransaction(async (tx) => {
       const desk = readDesk(await tx.get(deskRef(uid)));
       // Cancelled, or so late that the seller was told it failed: not used and not counted

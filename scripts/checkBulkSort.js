@@ -163,6 +163,18 @@ process.exitCode = 1;
   assert.deepEqual([answers.filter(({ ok }) => ok).length, answers.filter(({ code }) => code === "busy").length, sorts.length - before], [4, 2, 4]);
   for (const sort of sorts.slice(before)) await finish(sort);
 
+  // One that never ends gives its place back when the seller is told it failed
+  const { setTimeout: real } = globalThis;
+  globalThis.setTimeout = (run, ms, ...rest) => real(run, ms === 3 * MINUTE ? 5 : ms, ...rest);
+  for (const uid of ["mia", "ned", "oli", "pam"]) seed(uid);
+  for (const uid of ["mia", "ned", "oli", "pam"]) assert.equal((await bulk.startSort(uid)).ok, true);
+  globalThis.setTimeout = real;
+  await new Promise((done) => real(done, 50));
+  assert.deepEqual([desk("mia").sortFailed, desk("mia").free?.used ?? 0], [true, 0]);
+  seed("quin");
+  assert.equal((await bulk.startSort("quin")).ok, true, "there is room again");
+  await finish(sorts.at(-1));
+
   // ---- Failed ----
   seed("bad");
   await bulk.startSort("bad");

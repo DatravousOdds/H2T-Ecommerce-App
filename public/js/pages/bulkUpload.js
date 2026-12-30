@@ -74,6 +74,13 @@ const SCREEN = `
     </div>
     <div class="bulk-toast" role="status"><span></span><button type="button" hidden>Undo</button></div>`;
 
+// Not in the page's own <head>, where the form would wait for it. Put where it would be there, as later styles win.
+const styles = document.createElement('link');
+styles.rel = 'stylesheet';
+styles.href = '/css/pages/bulkUpload.css';
+const stylesReady = new Promise((resolve) => { styles.onload = styles.onerror = resolve; });
+document.querySelector('link[href$="seller.css"]').after(styles);
+
 // Throws when no answer came back, or only part of one. Some refusals, like one for a file that is too big, aren't JSON.
 let seller;
 async function request(path, options = {}) {
@@ -95,6 +102,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** @param {(again?:boolean)=>Promise<boolean>} ensureContact  saves the name and phone in #seller-contact, or says what is missing */
 export async function initBulkUpload(ensureContact) {
     const first = await request('/api/bulk', { signal: AbortSignal.timeout?.(TIME_LIMIT) }).catch(() => null);
+    await stylesReady;
     const form = document.querySelector('.listing-layout');
     if (!first?.desk) {
         // Not just switched off: someone who came for their items must not think they are gone
