@@ -174,6 +174,15 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await page.locator('#nextImgBtn').click();
         await allLoaded();
         await mainPhoto.abort();
+        // Safari reports a cached photo as complete the moment its src is set.
+        await page.addInitScript(() => {
+            const { get } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+            Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+                get() { return this.src.includes('/cached-') || get.call(this); }
+            });
+        });
+        await openProduct({listingPrice:100, images: ['/cached-0.svg', '/photo-1.svg', '/photo-2.svg'].map(url => ({url}))});
+        await allLoaded();
         console.log('PASS main photo loads first and cannot hold back the others');
         await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}, {url:'/images/default-avatar.svg', isPrimary:true}]});
         for (const photos of ['.photo-slide img', '.s-img']) {

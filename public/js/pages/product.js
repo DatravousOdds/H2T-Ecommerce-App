@@ -573,6 +573,7 @@ function displayProductDetails(data) {
         smallImagesGroup.append(button);
     });
     photoTrack.replaceChildren(...currentImages.map((image, index) => createPhotoSlide(image, index, data.productName)));
+    // Last, because a cached main photo can finish instantly and load the rest.
     const mainPhoto = photoTrack.querySelector('img');
     loadPhoto(mainPhoto);
     revealImageWhenLoaded(mainPhoto, loadOtherPhotos);
