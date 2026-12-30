@@ -67,7 +67,8 @@ const authDetailText = document.getElementById('authDetailText');
 const conditionGroup = document.getElementById('conditionGroup');
 const genderOption = document.getElementById('genderOption');
 const genderGroup = document.getElementById('genderGroup');
-const mainImage = document.getElementById('MainImg');
+const photoTrack = document.getElementById('photoTrack');
+const photoCounter = document.getElementById('photoCounter');
 // handleFavoriteClick expects the *container* of .liked (it does
 // element.querySelector(".liked i")), same as productElement on a card.
 // :not(.skeleton-item) scoping is required here for the same reason `sizes`
@@ -271,20 +272,15 @@ window.addEventListener('cartUpdated', setAddToCartButtonState);
 prevImgBtn.addEventListener('click', () => showImage(currentImageIndex - 1));
 nextImgBtn.addEventListener('click', () => showImage(currentImageIndex + 1));
 
-// Touch swipe: only the horizontal delta matters, and it has to clear a
-// minimum distance so a vertical scroll/tap on the image isn't mistaken
-// for a swipe.
-const SWIPE_THRESHOLD_PX = 40;
-let touchStartX = 0;
-
-mainImage.addEventListener('touchstart', (e) => {
-    touchStartX = e.changedTouches[0].clientX;
-}, { passive: true });
-
-mainImage.addEventListener('touchend', (e) => {
-    const deltaX = e.changedTouches[0].clientX - touchStartX;
-    if (Math.abs(deltaX) < SWIPE_THRESHOLD_PX) return;
-    showImage(deltaX < 0 ? currentImageIndex + 1 : currentImageIndex - 1);
+// The browser moves the row on a swipe, so note which photo it stopped on.
+// Waiting for the scroll to settle keeps two quick arrow taps from counting
+// a halfway position as the current photo.
+let photoSettleTimer;
+photoTrack.addEventListener('scroll', () => {
+    const visibleIndex = Math.round(photoTrack.scrollLeft / photoTrack.clientWidth);
+    markVisiblePhoto(visibleIndex);
+    clearTimeout(photoSettleTimer);
+    photoSettleTimer = setTimeout(() => { currentImageIndex = visibleIndex; }, 120);
 }, { passive: true });
 
 /* ==== ASYNC FUNCTIONS ===== */
@@ -386,18 +382,47 @@ async function displayReviews() {
     }
 }
 
-// Wraps the index so prev/next loop around both ends of the array instead
-// of dead-ending at the first/last image.
+// Wraps the index so the arrows loop around both ends of the array instead
+// of dead-ending at the first/last image. (A swipe stops at the ends.)
 function showImage(index) {
     if (!currentImages.length) return;
+    const previousIndex = currentImageIndex;
     currentImageIndex = (index + currentImages.length) % currentImages.length;
-    mainImage.classList.add('is-loading');
-    singleProImage.classList.add('is-image-loading');
-    mainImage.src = currentImages[currentImageIndex].url;
-    revealImageWhenLoaded(mainImage, () => {
-        mainImage.classList.remove('is-loading');
-        singleProImage.classList.remove('is-image-loading');
+    // Only slide to a neighbour. Sliding further would rush past every photo
+    // in between, backwards when the arrows loop.
+    const isNeighbour = Math.abs(currentImageIndex - previousIndex) <= 1;
+    photoTrack.scrollTo({
+        left: currentImageIndex * photoTrack.clientWidth,
+        behavior: isNeighbour ? 'auto' : 'instant'
     });
+}
+
+// Keeps the "3 / 8" counter and the outlined thumbnail on the photo in view.
+function markVisiblePhoto(index) {
+    const thumbnail = smallImagesGroup.children[index];
+    if (!thumbnail || thumbnail.hasAttribute('aria-current')) return;
+    smallImagesGroup.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    thumbnail.setAttribute('aria-current', 'true');
+    // Not scrollIntoView(), which could also scroll the page.
+    smallImagesGroup.scrollTo({
+        left: thumbnail.offsetLeft - (smallImagesGroup.clientWidth - thumbnail.offsetWidth) / 2
+    });
+    photoCounter.textContent = currentImages.length > 1 ? `${index + 1} / ${currentImages.length}` : '';
+}
+
+function createPhotoSlide(image, index, productName) {
+    const slide = document.createElement('div');
+    slide.classList.add('photo-slide', 'skeleton');
+
+    const img = document.createElement('img');
+    img.alt = index === 0 ? productName : `${productName}, photo ${index + 1}`;
+    // The thumbnails already download these same files, so the other slides
+    // can load right away and be ready before the first swipe.
+    img.fetchPriority = index === 0 ? 'high' : 'low';
+    img.src = image.url;
+    slide.append(img);
+    revealImageWhenLoaded(img, () => slide.classList.remove('skeleton'));
+    return slide;
 }
 
 function loadSeller(data) {
@@ -509,9 +534,9 @@ function displayProductDetails(data) {
     const productMainImage = data.images?.find(image => image.isPrimary) || data.images?.[0];
     if (!productMainImage?.url) throw new Error('Missing listing photo');
 
-    mainImage.alt = data.productName;
-    currentImages = data.images;
-    showImage(currentImages.indexOf(productMainImage));
+    // Main photo first, so the row opens at its start.
+    currentImages = [productMainImage, ...data.images.filter(image => image !== productMainImage)];
+    photoTrack.replaceChildren(...currentImages.map((image, index) => createPhotoSlide(image, index, data.productName)));
 
     // Single-image listings have nothing to slide between.
     const hasMultipleImages = currentImages.length > 1;
@@ -520,20 +545,24 @@ function displayProductDetails(data) {
 
     smallImagesGroup.innerHTML = "";
 
-    data.images.forEach((image, index) => {
-        const div = document.createElement("div");
-        div.classList.add("s-img-col");
+    currentImages.forEach((image, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.classList.add('s-img-col');
+        button.setAttribute('aria-label', `Show photo ${index + 1} of ${currentImages.length}`);
+        button.addEventListener('click', () => showImage(index));
 
         const img = document.createElement('img');
         img.classList.add('s-img');
         img.loading = 'lazy';
         img.fetchPriority = 'low';
+        img.alt = '';
         img.src = image.url;
-        img.addEventListener('click', () => showImage(index));
 
-        div.append(img);
-        smallImagesGroup.append(div);
+        button.append(img);
+        smallImagesGroup.append(button);
     });
+    markVisiblePhoto(0);
 
     // Collectibles' "size" field holds the sub-type (e.g. "Trading
     // Cards"), not a wearable size -- show brand there instead.

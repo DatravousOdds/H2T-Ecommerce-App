@@ -71,6 +71,7 @@
 }
 
 #prodetails .s-img {
+    display: block;
     width: clamp(3.5rem, 8vw, 5rem);
     aspect-ratio: 1;
     margin: 0;
@@ -79,6 +80,48 @@
 #prodetails .s-img-group {
     padding-top: 0.75rem;
     margin-bottom: 0.75rem;
+}
+
+.s-img-col {
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+}
+
+/* Drawn inside the photo, because the scrolling strip cuts off anything outside it. */
+.s-img-col[aria-current] .s-img {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: -2px;
+}
+
+.s-img-col:focus-visible {
+    outline: none;
+}
+
+.s-img-col:focus-visible .s-img {
+    outline: 3px solid var(--color-button-primary);
+    outline-offset: -3px;
+}
+
+.photo-counter {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 999px;
+    background: rgba(7, 7, 7, 0.8);
+    color: #fff;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    /* A swipe that starts here must still reach the photos. */
+    pointer-events: none;
+}
+
+.photo-counter:empty {
+    display: none;
 }
 
 .img-slider-arrow {
@@ -110,6 +153,13 @@
 
 .img-slider-next {
     right: 0.75rem;
+}
+
+/* On touch screens an arrow would block any swipe that starts on it. */
+@media (hover: none) {
+    .img-slider-arrow {
+        display: none;
+    }
 }
 
 /* The link also works if a failed module download prevents initialization. */
@@ -145,48 +195,52 @@
     position: relative;
 }
 
-.product-photo > img {
+/* All photos sit side by side and the browser slides the row, so a photo
+   follows the finger. The square frame keeps the page from jumping between
+   photos of different shapes. */
+.photo-track {
+    display: flex;
+    aspect-ratio: 1 / 1;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    border-radius: var(--radius-md);
+}
+
+.photo-track::-webkit-scrollbar {
+    display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .photo-track,
+    #prodetails .s-img-group {
+        scroll-behavior: smooth;
+    }
+}
+
+.photo-slide {
+    flex: 0 0 100%;
+    min-width: 0;
+    height: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+}
+
+.photo-slide img {
     display: block;
     width: 100%;
-    height: auto;
-    /* aspect-ratio: 1 / 1; */
-    border-radius: var(--radius-md);
-    /* cover was center-cropping non-square photos (e.g. a ~1.4:1 catalog-
-       matched image, see seller.js's catalog search) into this 1:1 box,
-       chopping off the sides of the actual product. contain always shows
-       the whole photo, letterboxed on mismatched aspect ratios instead. */
+    height: 100%;
+    /* contain, not cover: cover chops the sides off non-square photos. */
     object-fit: contain;
-    /* background-color: #F5F3F1; */
     transition: opacity 0.25s ease;
 }
 
-/* Gates #MainImg's reveal on the photo itself decoding (see
-   revealImageWhenLoaded() in global.js), not just displayProductDetails()'s
-   Firestore fetch resolving -- otherwise the browser paints S3's raw,
-   often multi-MB photo as bytes stream in. .single-pro-image has no fixed
-   height (it sizes to whatever photo loads, see height:auto above), so the
-   loading state borrows the same 1:1 box the pre-fetch skeleton already
-   uses -- one extra reflow into the photo's real aspect ratio once it's
-   actually ready, same as the existing skeleton-item swap already does. */
-.single-pro-image.is-image-loading .product-photo {
-    aspect-ratio: 1 / 1;
-}
-
-#MainImg.is-loading {
+/* Hidden until fully loaded (see revealImageWhenLoaded() in global.js), so a
+   large photo doesn't paint in strips. */
+.photo-slide.skeleton img {
     opacity: 0;
 }
-
-.single-pro-image .image-load-skeleton {
-    display: none;
-    position: absolute;
-    inset: 0;
-}
-
-.single-pro-image.is-image-loading .image-load-skeleton {
-    display: block;
-}
-
-
 
 .product-details {
     display: flex;
