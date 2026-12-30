@@ -75,6 +75,14 @@ async function releaseOwn(db, stripe, listingId, buyerId, live) {
   }
 }
 
+// The buyer left checkout. Names one payment, so a late message can't cancel
+// the newer checkout that a refresh has already opened.
+async function releaseCheckout(db, stripe, paymentId, buyerId, live) {
+  const hold = (await holds(db).doc(paymentId).get()).data();
+  if (!hold || hold.buyerId !== buyerId || hold.live !== live) return;
+  await expire(db, stripe, paymentId);
+}
+
 function schedule(db, stripe, live) {
   let running = false;
   const timer = setInterval(async () => {
@@ -92,4 +100,4 @@ function schedule(db, stripe, live) {
   }, 60000);
   timer.unref();
 }
-module.exports = { reserve, settle, release, releaseOwn, schedule, expire };
+module.exports = { reserve, settle, release, releaseOwn, releaseCheckout, schedule, expire };

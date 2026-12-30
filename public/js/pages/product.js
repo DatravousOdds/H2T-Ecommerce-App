@@ -1,5 +1,5 @@
-import { canPurchase } from '../core/inventory.mjs';
-import { getDoc, getDocs, getCountFromServer, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
+import { canPurchase, stockCount } from '../core/inventory.mjs';
+import { getDoc, getDocs, onSnapshot, getCountFromServer, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
 import { formatFirebaseDate, addToCart, createCartItemInFirebase, getUserProfile, updateResultsCount, handleFavoriteClick, getCartItems, renderProductSkeletons, renderRatingStars, isReleaseLive, getPriceMomentum, revealImageWhenLoaded } from '../core/global.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
@@ -158,10 +158,11 @@ async function initActions() {
         // below uses for the seller-offers panel.
         const isOwnListing = !!user && data.userId === user.userId;
         if (!isOwnListing && isReleaseLive(data) && !canPurchase(data)) {
-            actions.textContent = 'Currently unavailable';
+            const buttons = [...actions.childNodes];
             actions.inert = false;
             actions.removeAttribute('aria-busy');
-            return;
+            await untilAvailable();
+            actions.replaceChildren(...buttons);
         }
         offerBtn.style.display = isOwnListing ? 'none' : '';
         addToCartBtn.style.display = isOwnListing ? 'none' : '';
@@ -190,6 +191,26 @@ async function initActions() {
         actions.removeAttribute('aria-busy');
         actions.innerHTML = '<a href="">Reload to try again</a>';
     }
+}
+
+// Says why the item can't be bought, and finishes once it can. A buyer who just
+// left checkout often lands here a moment before their hold is let go.
+function untilAvailable() {
+    actions.innerHTML = '<p class="drop-notice" role="status">Currently unavailable</p>';
+    return new Promise((resolve, reject) => {
+        const stop = onSnapshot(doc(db, 'listings', productId), (snapshot) => {
+            const item = snapshot.data();
+            if (canPurchase(item)) {
+                stop();
+                resolve();
+                return;
+            }
+            const held = item?.status === 'active' && stockCount(item) > 0;
+            actions.firstElementChild.textContent = held
+                ? 'Someone is checking out with this item. If they don’t buy it, it will be back in a few minutes.'
+                : 'Currently unavailable';
+        }, reject);
+    });
 }
 
 /* ==== EVENT LISTENERS ===== */

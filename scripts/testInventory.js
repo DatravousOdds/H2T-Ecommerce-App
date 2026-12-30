@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { canPurchase, stockCount, availableUnits } = require('../public/js/core/inventory.mjs');
-const { reserve, settle, release, releaseOwn, expire } = require('../services/inventory');
+const { reserve, settle, release, releaseOwn, releaseCheckout, expire } = require('../services/inventory');
 const { renderProductPage } = require('../services/productPage');
 
 function fixture(fields = {}) {
@@ -12,6 +12,7 @@ function fixture(fields = {}) {
   const db = {
     collection: name => ({ doc: id => ({
       key: name + '/' + id,
+      get: async () => ({ data: () => records.get(name + '/' + id) }),
       update(change) { Object.assign(records.get(this.key), change); }
     }), where: (field, _op, value) => ({ get: async () => ({
       docs: [...records].filter(([key, data]) => key.startsWith(name + '/') && data[field] === value)
@@ -124,4 +125,27 @@ test('refreshing checkout frees only your own unpaid hold', async () => {
   stripe.paymentIntents.cancel = async () => { throw Error('payment raced us'); };
   await refresh('buyer');
   assert.equal(availableUnits(f.item()), 0, 'an unclear answer from Stripe keeps the unit');
+});
+
+test('leaving checkout frees that one unpaid payment', async () => {
+  const f = fixture({ quantity: 2 });
+  const statuses = { old: 'requires_payment_method', newer: 'requires_payment_method' };
+  const stripe = { paymentIntents: {
+    retrieve: async id => f.payment(id, statuses[id]),
+    cancel: async id => f.payment(id, statuses[id] = 'canceled')
+  } };
+  const leave = (id, buyer = 'buyer', live = false) => releaseCheckout(f.db, stripe, id, buyer, live);
+  await f.hold('old');
+  await f.hold('newer');
+  await leave('old', 'stranger');
+  await leave('old', 'buyer', true);
+  await leave('missing');
+  assert.equal(availableUnits(f.item()), 0);
+  await leave('old');
+  await leave('old');
+  assert.deepEqual(statuses, { old: 'canceled', newer: 'requires_payment_method' });
+  assert.equal(availableUnits(f.item()), 1);
+  statuses.newer = 'succeeded';
+  await leave('newer');
+  assert.equal(availableUnits(f.item()), 1, 'a paid item stays held');
 });

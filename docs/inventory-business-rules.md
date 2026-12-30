@@ -23,7 +23,7 @@ Choose the reservation expiry window and decide whether buyers can purchase mult
 
 ## First implementation defaults
 
-The initial checkout reserves one unit when it creates the payment session. Abandoned forms become eligible for cancellation after 15 minutes. If the same buyer opens checkout for that item again, their earlier unpaid payment is canceled and its hold is released first, so refreshing never locks them out. Authorization for authentication keeps a unit reserved until capture or cancellation. The expiry time and one-unit order size are provisional.
+The initial checkout reserves one unit when it creates the payment session. Abandoned forms become eligible for cancellation after 15 minutes. If the same buyer opens checkout for that item again, their earlier unpaid payment is canceled and its hold is released first, so refreshing never locks them out. Leaving checkout without paying releases the hold right away. The 15-minute limit covers cases where that message does not arrive, such as a closed app or lost connection. Authorization for authentication keeps a unit reserved until capture or cancellation. The expiry time and one-unit order size are provisional.
 
 Before rollout, verify Firestore permissions protect reservations and prevent overwriting stock during checkout. Test payment capture, cancellation, expiry and webhook redelivery in staging. Reconcile existing listings with past sales and drain older checkout sessions that lack reservations.
 

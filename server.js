@@ -4475,6 +4475,20 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
     }
 })
 
+// Sent as the buyer leaves checkout, so the item goes straight back on sale.
+// If it never arrives, the 15-minute hold runs out as before.
+app.post('/checkout/release', verifyAuth, async (req, res) => {
+  const { paymentIntentId } = req.body;
+  if (typeof paymentIntentId !== 'string' || !/^pi_\w{1,128}$/.test(paymentIntentId)) return res.sendStatus(400);
+  try {
+    await inventory.releaseCheckout(db, stripe, paymentIntentId, req.token.uid, stripeLive);
+    res.sendStatus(204);
+  } catch (error) {
+    console.error('Checkout hold not released', paymentIntentId, error.message);
+    res.sendStatus(500);
+  }
+});
+
 app.get('/checkout/session', async (req, res) => {
     const { sessionId } = req.query;
     console.log('session id:', sessionId);
