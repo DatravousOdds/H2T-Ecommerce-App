@@ -20,20 +20,23 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
 (async () => {
     const browser = await (process.argv.includes('--webkit') ? webkit : chromium).launch();
     async function open(width, { profile = {}, listings = many, viewer = null, missing = false, fail = false } = {}) {
-        const page = await browser.newPage({ viewport: { width, height: 900 } });
-        page.setDefaultTimeout(8000);
+        // Reduced motion: windowless Chrome stops painting after Back during the site's phone page fade.
+        const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+        page.setDefaultTimeout(15000);
         page.errors = [];
         page.on('pageerror', (error) => page.errors.push(error.message));
         await page.route('**/*', (route) => {
             const url = new URL(route.request().url());
             if (url.origin !== 'http://seller.test') return route.abort();
             const js = (body) => route.fulfill({ contentType: 'text/javascript', body });
+            if (url.pathname === '/shop/product.html') return route.fulfill({ contentType: 'text/html', body: '<h1>Item</h1>' });
             if (url.pathname === '/sellerProfile') return route.fulfill({ contentType: 'text/html', body: html });
             if (url.pathname === '/broken.jpg') return route.fulfill({ status: 404, body: '' });
+            if (/^\/slow-/.test(url.pathname)) return setTimeout(() => route.fulfill({ contentType: 'image/svg+xml', body: white }).catch(() => {}), 700);
             if (/^\/(photo-|cover)/.test(url.pathname)) return route.fulfill({ contentType: 'image/svg+xml', body: white });
             if (url.pathname === '/js/api/firebase-client.js') return js(`
                 export const db={}, collection=()=>{}, query=()=>{}, where=()=>{};
-                export async function getDocs(){ ${fail ? 'throw new Error("offline");' : ''} return {docs:${JSON.stringify(listings)}.map(l=>({id:l.id,data:()=>l}))} }`);
+                export async function getDocs(){ ${fail ? 'throw new Error("offline");' : ''} return {docs:${JSON.stringify(listings)}.map(l=>({id:l.id,data:()=>({...l, createdAt: l.made && {toMillis:()=>l.made}})}))} }`);
             if (url.pathname === '/js/auth/auth.js') return js(`export const checkUserStatus=async()=>(${JSON.stringify(viewer)})`);
             if (url.pathname === '/js/components/cartDrawer.js') return js('export const initCartDrawer=()=>{}');
             if (url.pathname === '/js/services/follow.js') return js('let on=false; export const isFollowing=async()=>on, toggleFollow=async()=>on=!on');
@@ -124,12 +127,81 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
         await done(page, 'own profile');
         page = await open(390, { listings: [listing(1, { shipping: label }), listing(2), listing(3, { shipping: { service_name: '<img src=x onerror=boom()>' } })] });
         const lines = (await page.locator('.seller-listing-shipping').allTextContents()).map((text) => text.trim());
-        assert.deepEqual(lines, ['Free UPS® Ground shipping', 'Free shipping from seller', 'Free <img src=x onerror=boom()> shipping']);
+        assert.deepEqual(lines, ['Free UPS Ground shipping', 'Free shipping from seller', 'Free <img src=x onerror=boom()> shipping']);
         assert.equal(await page.getByText('Free shipping on every item').count(), 0);
+        assert.equal(await page.locator('#seller-filters').isVisible(), false, 'tiny shops need no filters');
         await done(page, 'each item shows its own shipping');
     });
+    const brandNames = ['Supreme', 'Pokemon', 'Pokémon', 'Off-White', 'off white', '<b>x</b>', 'Other', ''];
+    const shop = Array.from({ length: 50 }, (_, i) => listing(i, {
+        brand: brandNames[i % 8], productName: i === 7 ? 'Box Logo Café Tee' : `Tee ${i}`, listingPrice: (i * 37) % 101, made: i + 1,
+        size: ['XL', '9.5', 'S', '10', 'OS', 'M', '', 'L'][i % 8], images: [{ url: i < 30 ? `/slow-${i}.svg` : `/photo-${i}.svg` }]
+    }));
+    const tiles = (page) => page.locator('.seller-listing-tile').count();
+    const count = (page) => page.locator('#seller-results-count').textContent();
+    for (const width of [320, 390, 1440]) cases.push(async () => {
+        const page = await open(width, { listings: shop });
+        assert.equal(await page.locator('.seller-listing-name').first().textContent(), 'Tee 49', 'newest first');
+        assert.equal(await tiles(page), 20);
+        assert.equal(await count(page), '50 items');
+        const names = (await page.locator('.seller-brand-name').allTextContents());
+        assert.deepEqual(names.slice(1).map((n) => n.toLowerCase().replace('é', 'e').replace('-', ' ')).sort(), ['<b>x</b>', 'off white', 'pokemon', 'supreme']);
+        assert.deepEqual((await page.locator('#seller-size option').allTextContents()), ['All sizes', 'Size S', 'Size M', 'Size L', 'Size XL', 'Size 9.5', 'Size 10', 'One size']);
+
+        await page.click('[data-brand=pokemon]');
+        assert.equal(await count(page), '13 items');
+        assert.equal(await page.locator('#seller-show-more').isVisible(), false);
+        await page.selectOption('#seller-size', 'S');
+        assert.equal(await count(page), '6 items');
+        await page.click('[data-brand=""]');
+        await page.selectOption('#seller-size', '');
+        await page.fill('#seller-search', 'cafe BOX');
+        assert.equal(await count(page), '1 item');
+        await page.fill('#seller-search', 'zzz');
+        await page.click('#seller-clear-filters');
+        assert.equal(await count(page), '50 items');
+
+        await page.selectOption('#seller-sort', 'low');
+        const prices = (await page.locator('.seller-listing-price').allTextContents()).map((p) => Number(p.slice(1)));
+        assert.deepEqual(prices, [...prices].sort((a, b) => a - b));
+        await page.selectOption('#seller-sort', '');
+
+        const height = await page.evaluate(() => document.querySelector('main').scrollHeight);
+        await page.click('#seller-show-more');
+        assert.equal(await page.locator('.button-loader-dots span:visible').count(), 3, 'three dots');
+        assert.equal(await page.locator('#seller-show-more').isVisible(), false);
+        assert.equal(await page.evaluate(() => document.querySelector('main').scrollHeight), height, 'no jump while loading');
+        await page.waitForFunction(() => document.querySelectorAll('.seller-listing-tile').length === 40);
+        assert.equal(await page.evaluate(() => document.activeElement === document.querySelectorAll('.seller-listing-tile')[20]), true);
+        await page.click('#seller-show-more');
+        await page.waitForFunction(() => document.querySelectorAll('.seller-listing-tile').length === 50);
+        assert.equal(await page.locator('#seller-show-more').isVisible(), false);
+        assert.equal(new Set(await page.locator('.seller-listing-tile').evaluateAll((all) => all.map((a) => a.href))).size, 50);
+
+        // Opening an item and pressing Back returns to the same place.
+        await page.locator('.seller-listing-tile').nth(44).scrollIntoViewIfNeeded();
+        const before = await page.evaluate(() => scrollY);
+        await page.locator('.seller-listing-tile').nth(44).click();
+        await page.getByText('Item', { exact: true }).waitFor();
+        await page.goBack();
+        await page.waitForFunction(() => document.querySelectorAll('.seller-listing-tile:not(.skeleton-item)').length === 50);
+        await page.waitForTimeout(300);
+        assert.ok(Math.abs(await page.evaluate(() => scrollY) - before) < 5, 'same scroll spot');
+        await page.evaluate(() => scrollTo(0, 560));
+        await done(page, `filters ${width}`);
+    });
+    cases.push(async () => {
+        const page = await open(390, { listings: shop });
+        await page.click('#seller-show-more');
+        await page.click('[data-brand=supreme]');
+        await page.waitForTimeout(1000);
+        assert.equal(await tiles(page), 7, 'a late Show more is ignored');
+        assert.equal(await page.locator('.button-loading-dots').count(), 0);
+        await done(page, 'filter while loading');
+    });
     try {
-        await Promise.all(cases.map((run) => run()));
+        // Four at a time: more than that and pages time out on a busy computer.
+        await Promise.all([1, 2, 3, 4].map(async () => { while (cases.length) await cases.shift()(); }));
     } finally {
         await browser.close();
     }

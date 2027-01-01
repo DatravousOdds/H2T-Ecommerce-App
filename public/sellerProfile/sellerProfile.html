@@ -98,7 +98,28 @@
       <div class="seller-listings-heading">
         <h2 class="seller-listings-header">Listings</h2>
       </div>
+      <!-- Filled in and shown by sellerShop.js once the listings load. -->
+      <div class="seller-filters" id="seller-filters" hidden>
+        <div class="seller-brands" id="seller-brands" role="group" aria-label="Filter by brand"></div>
+        <div class="seller-tools">
+          <label class="seller-search">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <span class="visually-hidden">Search this shop</span>
+            <input type="search" id="seller-search" placeholder="Search this shop" autocomplete="off" enterkeyhint="search" />
+          </label>
+          <select id="seller-size" aria-label="Size">
+            <option value="">All sizes</option>
+          </select>
+          <select id="seller-sort" aria-label="Sort">
+            <option value="">Newest</option>
+            <option value="low">Price: low to high</option>
+            <option value="high">Price: high to low</option>
+          </select>
+        </div>
+        <p class="seller-results-count" id="seller-results-count" role="status"></p>
+      </div>
       <div class="seller-listings-grid" id="seller-listings-grid"></div>
+      <button type="button" class="btn btn-primary" id="seller-show-more" hidden>Show more</button>
     </section>
     </div>
     </main>

@@ -425,6 +425,163 @@
   font-size: var(--fs-h2, 1.5rem);
 }
 
+.seller-filters[hidden],
+.seller-filters [hidden],
+#seller-show-more[hidden] {
+  display: none !important; /* .btn and buttons.css set their own display */
+}
+
+/* One row that slides sideways. The padding keeps focus rings from being cut. */
+.seller-brands {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  margin: 0 -4px;
+  padding: 22px 4px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.seller-brands::-webkit-scrollbar {
+  display: none;
+}
+
+.seller-brand {
+  position: relative; /* keeps its hidden text from widening the page */
+  flex: 0 0 84px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary, #070707);
+  font: 500 var(--fs-body-sm, 0.875rem)/1.3 var(--ui-font);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.seller-brand > span {
+  display: block;
+}
+
+.seller-brand-photo {
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  padding: 3px;
+  border: 2px solid var(--color-border-primary, #e5e7eb);
+  border-radius: 50%;
+}
+
+.seller-brand-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.seller-brand-count {
+  color: var(--seller-muted-text);
+  font-size: var(--fs-caption, 0.75rem);
+  font-weight: 400;
+}
+
+.seller-brand[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+.seller-brand[aria-pressed="true"] .seller-brand-photo {
+  border-color: var(--color-button-primary, #f30c1e);
+}
+
+.seller-tools {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.seller-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #f4f4f5;
+  color: var(--seller-muted-text);
+}
+
+/* 16px text: iPhones zoom the page in when a smaller field is tapped. */
+#seller-search { /* by id, to outrank the site-wide input style in forms.css */
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  appearance: none;
+  background: none;
+  color: var(--color-text-primary, #070707);
+  font: 400 1rem var(--ui-font);
+}
+
+.seller-tools select {
+  min-width: 0;
+  height: 48px;
+  padding: 0 38px 0 14px;
+  border: 1px solid var(--color-border-primary, #e5e7eb);
+  border-radius: 8px;
+  appearance: none;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23070707' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px;
+  color: var(--color-text-primary, #070707);
+  font: 400 1rem var(--ui-font);
+  cursor: pointer;
+}
+
+.seller-search:focus-within,
+.seller-tools select:focus-visible,
+.seller-brand:focus-visible,
+#seller-show-more:focus-visible {
+  outline: 2px solid var(--color-text-primary, #070707);
+  outline-offset: 2px;
+}
+
+.seller-results-count {
+  margin-top: 16px;
+  color: var(--seller-muted-text);
+  font-size: var(--fs-body-sm, 0.875rem);
+}
+
+#seller-show-more {
+  display: block;
+  min-width: 220px;
+  min-height: 48px;
+  margin: 36px auto 0;
+  font-weight: 600;
+}
+
+/* The shared button loader, as three bigger dots in the button's exact space. */
+.seller-listings-section .button-loading-dots {
+  height: 48px;
+  margin-top: 36px;
+}
+
+.seller-listings-section .button-loader-dots {
+  gap: 10px;
+}
+
+.seller-listings-section .button-loader-dots span {
+  width: 14px;
+  height: 14px;
+}
+
+.seller-listings-section .button-loader-dots span:nth-child(4) {
+  display: none;
+}
+
 .seller-listings-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -645,6 +802,29 @@
 
   .seller-stats strong {
     font-size: 1.5rem;
+  }
+
+  .seller-brands {
+    gap: 14px;
+    margin-inline: calc(-1 * var(--store-gutter));
+    padding-inline: var(--store-gutter);
+  }
+
+  .seller-brand {
+    flex-basis: 72px;
+    font-size: 0.8125rem; /* fits "Balenciaga" without splitting it */
+  }
+
+  .seller-tools {
+    flex-wrap: wrap;
+  }
+
+  .seller-search {
+    flex: 1 0 100%;
+  }
+
+  .seller-tools select {
+    flex: 1;
   }
 
   .seller-listings-grid {

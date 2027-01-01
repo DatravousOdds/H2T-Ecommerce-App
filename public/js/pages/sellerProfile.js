@@ -5,6 +5,7 @@ import { checkUserStatus } from "../auth/auth.js";
 import { getUserProfile, renderRatingStars } from "../core/global.js";
 import { initCartDrawer } from "../components/cartDrawer.js";
 import { isFollowing, toggleFollow } from "../services/follow.js";
+import { initSellerShop } from "./sellerShop.js";
 import { formatFollowers, createWebsiteLinkAnchor } from "./profile/ui-helpers.js";
 
 /**
@@ -39,7 +40,8 @@ function escapeHtml(value) {
 // the listing (same rule as product.js). Buyers pay $0 either way (see
 // `delivery` in server.js), so "Free" is true for both.
 function shippingText(listing) {
-  const service = listing.shipping?.service_name;
+  // Without the ® it fits on one line on phones.
+  const service = String(listing.shipping?.service_name ?? "").replace(/[®™]/g, "");
   return service ? `Free ${service} shipping` : "Free shipping from seller";
 }
 
@@ -83,7 +85,7 @@ function renderListingsGrid(listings, containerEl) {
     return;
   }
 
-  containerEl.innerHTML = listings.map(listingTile).join("");
+  initSellerShop(listings, listingTile);
 }
 
 // Same query shape as fetchSellerListings in profile/selling/products/products.js,
@@ -98,7 +100,11 @@ async function fetchActiveListings(sellerId) {
   );
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+  // Newest first. Sorted here because orderBy() in the query would drop any
+  // listing that has no createdAt.
+  const created = (listing) => listing.createdAt?.toMillis?.() ?? 0;
+  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .sort((a, b) => created(b) - created(a));
 }
 
 // Mirrors listingTile's shape (image + brand/name/price lines) so the grid
