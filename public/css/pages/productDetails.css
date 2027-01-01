@@ -82,11 +82,14 @@
     margin-bottom: 0.75rem;
 }
 
+#prodetails .s-img-col {
+    border-radius: 8px;
+}
+
 .s-img-col {
     flex: none;
     padding: 0;
     border: 0;
-    border-radius: 8px;
     background: none;
 }
 
