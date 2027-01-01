@@ -79,6 +79,10 @@
                so it must not claim "Follow" or accept clicks before then. -->
           <button type="button" class="follow-btn is-pending" id="follow-btn" aria-pressed="false" aria-busy="true" disabled>Follow</button>
           <a class="seller-secondary-btn" id="view-offers-link" href="#" style="display: none">View Offers</a>
+          <!-- Turned on by sellerShare.js once the seller has loaded. -->
+          <button type="button" class="seller-secondary-btn" id="seller-share-btn" aria-haspopup="dialog" disabled>
+            <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Share
+          </button>
         </div>
         <p class="follow-error" id="follow-error" role="alert" hidden></p>
       </div>
@@ -123,6 +127,31 @@
     </section>
     </div>
     </main>
+
+    <dialog class="seller-share" id="seller-share" aria-labelledby="seller-share-title">
+      <div class="seller-share-body">
+        <div class="seller-share-top">
+          <h2 id="seller-share-title" tabindex="-1" autofocus>Share this shop</h2>
+          <button type="button" class="seller-share-close" id="seller-share-close" aria-label="Close">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="seller-share-card">
+          <img id="seller-share-image" alt="" />
+          <div>
+            <strong id="seller-share-name"></strong>
+            <span id="seller-share-count"></span>
+          </div>
+        </div>
+        <div class="seller-share-apps">
+          <a id="share-instagram" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-instagram" aria-hidden="true"></i>Instagram</a>
+          <a id="share-facebook" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i>Facebook</a>
+          <a id="share-x" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-x-twitter" aria-hidden="true"></i>X</a>
+        </div>
+        <button type="button" class="btn btn-secondary" id="share-copy">Copy link</button>
+        <p class="seller-share-message" id="seller-share-message" role="status"></p>
+      </div>
+    </dialog>
 
     <!-- Newsletter -->
     <section id="newsletter"></section>

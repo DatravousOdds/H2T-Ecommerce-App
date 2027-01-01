@@ -5,6 +5,7 @@ import { checkUserStatus } from "../auth/auth.js";
 import { getUserProfile, renderRatingStars } from "../core/global.js";
 import { initCartDrawer } from "../components/cartDrawer.js";
 import { isFollowing, toggleFollow } from "../services/follow.js";
+import { initSellerShare } from "./sellerShare.js";
 import { initSellerShop } from "./sellerShop.js";
 import { formatFollowers, createWebsiteLinkAnchor } from "./profile/ui-helpers.js";
 
@@ -426,6 +427,7 @@ async function initSellerProfilePage() {
 
   renderSellerHeader(sellerProfile);
   renderSellerWebsiteLinks(sellerProfile);
+  initSellerShare(sellerId, sellerProfile.username);
   const listings = await loadSellerListings(sellerId, listingsGrid);
   if (!sellerProfile.backgroundImage) showListingWall(listings);
 

@@ -407,6 +407,179 @@
 }
 
 /* ---------------------------------------------------------------------------
+   Share menu: in the middle on bigger screens, slides up from the bottom on phones
+   --------------------------------------------------------------------------- */
+
+.seller-secondary-btn i {
+  margin-right: 8px;
+}
+
+body:has(.seller-share[open]) {
+  overflow: hidden;
+}
+
+.seller-share {
+  width: min(420px, calc(100% - 32px));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--color-text-primary, #070707);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+
+.seller-share::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.seller-share[open] {
+  animation: seller-share-up 0.25s ease;
+}
+
+@keyframes seller-share-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+.seller-share-body {
+  padding: 20px;
+}
+
+.seller-share-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.seller-share-top h2 {
+  margin: 0;
+  outline: 0;
+  font-size: 1.25rem;
+}
+
+.seller-share-close {
+  width: 44px;
+  height: 44px;
+  margin: -6px -10px -6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.seller-share-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f4f4f5;
+}
+
+.seller-share-card img {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.seller-share-card strong,
+.seller-share-card span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.seller-share-card span,
+.seller-share-message {
+  color: var(--seller-muted-text);
+  font-size: var(--fs-body-sm, 0.875rem);
+}
+
+.seller-share-apps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 20px 0;
+}
+
+.seller-share-apps a {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-radius: 12px;
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.seller-share-apps i {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #000;
+  color: #fff;
+  font-size: 30px;
+}
+
+#share-instagram i {
+  background: linear-gradient(45deg, #f9a825, #e1306c 50%, #833ab4);
+}
+
+#share-facebook i {
+  background: #0866ff;
+}
+
+#share-copy {
+  width: 100%;
+  min-height: 48px;
+}
+
+.seller-share-message {
+  margin: 12px 0 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.seller-share-message:empty {
+  margin: 0;
+}
+
+.seller-share :is(a, button):focus-visible {
+  outline: 2px solid var(--color-text-primary, #070707);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .seller-share {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .seller-share-body {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seller-share[open] {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
    Listings
    --------------------------------------------------------------------------- */
 

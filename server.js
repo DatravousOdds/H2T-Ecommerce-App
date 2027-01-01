@@ -21,6 +21,7 @@ const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { merchantFeed } = require("./services/merchantFeed");
 const { renderProductPage, renderProductSitemap } = require('./services/productPage');
+const { renderSellerPage } = require('./services/sellerPage');
 const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
 const { isReleaseLive, NOT_RELEASED_MESSAGE } = require('./services/releaseDates');
@@ -374,6 +375,28 @@ app.get("/shop/product.html", async (req, res) => {
   } catch (error) {
     // The page can still load the listing itself in the browser.
     console.error("Product page details failed:", error.message);
+    res.sendFile(templatePath);
+  }
+});
+
+// seller profile page (public-facing, viewed via ?id=<sellerId>). Ahead of
+// express.static, which would first redirect it to /sellerProfile/.
+app.get("/sellerProfile", async (req, res) => {
+  const { id } = req.query;
+  const templatePath = path.join(staticPth, "sellerProfile/sellerProfile.html");
+  // The page shows its own message for a missing or unknown seller.
+  if (typeof id !== "string" || !/^[\w-]{1,128}$/.test(id)) return res.sendFile(templatePath);
+
+  try {
+    const profile = await withTimeout(db.collection("userProfiles").doc(id).get(), 3000, "Seller page");
+    if (!profile.exists) return res.sendFile(templatePath);
+
+    const template = await fs.promises.readFile(templatePath, "utf8");
+    // Same header sendFile sets; without one Cloudflare keeps old copies.
+    res.set("Cache-Control", "public, max-age=0").type("html").send(renderSellerPage(template, id, profile.data()));
+  } catch (error) {
+    // The page can still load the seller itself in the browser.
+    console.error("Seller page details failed:", error.message);
     res.sendFile(templatePath);
   }
 });
@@ -1691,11 +1714,6 @@ app.get("/login", (req, res) => {
 app.get("/seller", (req, res) => {
   if (zeroFeeSnapshot.scheduledFor) res.set("X-Seller-Promo-Start", zeroFeeSnapshot.scheduledFor);
   res.sendFile(path.join(staticPth, "seller/seller.html"));
-});
-
-// seller profile route (public-facing, viewed via ?id=<sellerId>)
-app.get("/sellerProfile", (req, res) => {
-  res.sendFile(path.join(staticPth, "sellerProfile/sellerProfile.html"));
 });
 
 

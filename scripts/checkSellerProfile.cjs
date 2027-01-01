@@ -199,6 +199,51 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
         assert.equal(await page.locator('.button-loading-dots').count(), 0);
         await done(page, 'filter while loading');
     });
+    for (const width of [320, 390, 768, 1440]) cases.push(async () => {
+        const live = 'https://www.hexxo.store/sellerProfile?id=s1';
+        const page = await open(width, { profile: { username: 'averyveryverylongusername1234' } });
+        // Stands in for the clipboard, so the check never touches the real one.
+        await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied = text; } } }));
+        const menu = page.locator('#seller-share');
+        const message = page.locator('#seller-share-message');
+        // By keyboard: Safari doesn't focus a clicked button, so focus has nowhere to return to.
+        await page.press('#seller-share-btn', 'Enter');
+        assert.equal(await page.locator('#seller-share-count').textContent(), '14 listings on Hexxo');
+        assert.match(await page.locator('#seller-share-image').getAttribute('src'), /photo-0/);
+        const facebook = new URL(await page.locator('#share-facebook').getAttribute('href'));
+        assert.equal(facebook.searchParams.get('u'), live);
+        const x = new URL(await page.locator('#share-x').getAttribute('href'));
+        assert.equal(x.searchParams.get('url'), live);
+        assert.equal(x.searchParams.get('text'), "averyveryverylongusername1234's shop on Hexxo");
+
+        await page.click('#share-copy');
+        assert.equal(await message.textContent(), 'Link copied');
+        assert.equal(await page.evaluate(() => window.copied), live);
+        await page.evaluate(() => { window.copied = ''; });
+        const [opened] = await Promise.all([page.waitForEvent('popup'), page.click('#share-instagram')]);
+        await opened.close();
+        assert.equal(await page.evaluate(() => window.copied), live, 'Instagram copies the link first');
+        assert.match(await message.textContent(), /Paste it/);
+        await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+        await page.click('#share-copy');
+        assert.ok((await message.textContent()).includes(live), 'a failed copy shows the link');
+        if (shots) await page.screenshot({ path: path.join(shots, `share message ${width}.png`) });
+
+        await page.keyboard.press('Escape');
+        assert.equal(await menu.isVisible(), false);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'seller-share-btn');
+        await page.click('#seller-share-btn');
+        assert.equal(await message.textContent(), '');
+        await page.click('.seller-share-card');
+        assert.equal(await menu.isVisible(), true, 'a tap inside keeps it open');
+        await page.mouse.click(5, 5);
+        assert.equal(await menu.isVisible(), false, 'a tap outside closes it');
+        await page.click('#seller-share-btn');
+        await page.click('#seller-share-close');
+        assert.equal(await menu.isVisible(), false);
+        await page.click('#seller-share-btn');
+        await done(page, `share ${width}`);
+    });
     try {
         // Four at a time: more than that and pages time out on a busy computer.
         await Promise.all([1, 2, 3, 4].map(async () => { while (cases.length) await cases.shift()(); }));

@@ -93,4 +93,4 @@ ${urls.join("\n")}
 `;
 }
 
-module.exports = { productImages, productUrl, escapeHtml, renderProductPage, renderProductSitemap };
+module.exports = { SITE_URL, productImages, productUrl, escapeHtml, renderProductPage, renderProductSitemap };
