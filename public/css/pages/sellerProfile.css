@@ -580,23 +580,123 @@ body:has(.seller-share[open]) {
 }
 
 /* ---------------------------------------------------------------------------
-   Listings
+   Shop / Reviews bar. Sticks right under the site header.
    --------------------------------------------------------------------------- */
 
-.seller-listings-heading {
+.seller-bar {
+  position: sticky;
+  top: 80px; /* .navbar height in style2.css */
+  z-index: 5;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--gap-sm, 0.5rem) var(--gap-reg, 1rem);
-  padding-bottom: var(--gap-reg, 1rem);
+  gap: 20px;
+  min-height: 60px;
+  padding-inline: var(--store-inset);
   border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+  background: #fff;
 }
 
-.seller-listings-header {
-  margin: 0;
-  font-size: var(--fs-h2, 1.5rem);
+.seller-bar[hidden] {
+  display: none;
 }
+
+.seller-tabs {
+  display: flex;
+  gap: 28px;
+}
+
+.seller-tabs button {
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-block: 3px solid transparent;
+  background: none;
+  color: var(--seller-muted-text);
+  font: 600 1rem var(--ui-font);
+  cursor: pointer;
+}
+
+.seller-tabs [aria-selected="true"] {
+  border-bottom-color: var(--color-button-primary, #f30c1e);
+  color: var(--color-text-primary, #070707);
+}
+
+.seller-tabs button:focus-visible {
+  outline: 2px solid var(--color-text-primary, #070707);
+  outline-offset: -2px;
+}
+
+.seller-bar-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  font-weight: 600;
+}
+
+.seller-bar.is-stuck .seller-bar-side {
+  visibility: visible;
+  opacity: 1;
+}
+
+.seller-bar-side img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.seller-bar-side span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seller-bar .follow-btn {
+  flex: none;
+  padding: 0 18px;
+  font-size: var(--fs-body-sm, 0.875rem);
+}
+
+.seller-bar .follow-btn.is-following {
+  border-color: var(--color-border-primary, #e5e7eb);
+  background: #fff;
+  color: var(--color-text-primary, #070707);
+}
+
+.seller-bar .follow-btn.is-pending {
+  background: #f3f4f6;
+  color: transparent;
+}
+
+/* Reviews. The layout is in components/reviews.css, shared with the account
+   page, which sets these colors in profile.css. */
+#review-content {
+  --gray-50: #f8fafc;
+  --gray-100: #f3f4f6;
+  --gray-500: #6b7280;
+  --gray-700: #374151;
+  padding: 0;
+}
+
+/* Browsers keep the footer still when reviews load in above it, which would
+   push the first review off the top of the screen. */
+body:has(#seller-reviews-section:not([hidden])) {
+  overflow-anchor: none;
+}
+
+#seller-reviews-section[hidden],
+.seller-listings-section[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------------------
+   Listings
+   --------------------------------------------------------------------------- */
 
 .seller-filters[hidden],
 .seller-filters [hidden],
@@ -903,6 +1003,15 @@ body:has(.seller-share[open]) {
 
   .seller-username {
     font-size: var(--fs-h2, 1.5rem);
+  }
+
+  .seller-bar {
+    top: 64px; /* phone .navbar height in style2.css */
+  }
+
+  /* Only Follow fits beside the tabs. */
+  .seller-bar-side :is(img, #seller-bar-name) {
+    display: none;
   }
 
   .seller-hero-cover {

@@ -19,11 +19,13 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
 
 (async () => {
     const browser = await (process.argv.includes('--webkit') ? webkit : chromium).launch();
-    async function open(width, { profile = {}, listings = many, viewer = null, missing = false, fail = false } = {}) {
+    async function open(width, { profile = {}, listings = many, viewer = null, missing = false, fail = false, reviews = { reviews: [], ratingCount: {} } } = {}) {
         // Reduced motion: windowless Chrome stops painting after Back during the site's phone page fade.
         const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
         page.setDefaultTimeout(15000);
         page.errors = [];
+        page.reviewRequests = 0;
+        page.reviews = reviews;
         page.on('pageerror', (error) => page.errors.push(error.message));
         await page.route('**/*', (route) => {
             const url = new URL(route.request().url());
@@ -34,8 +36,12 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
             if (url.pathname === '/broken.jpg') return route.fulfill({ status: 404, body: '' });
             if (/^\/slow-/.test(url.pathname)) return setTimeout(() => route.fulfill({ contentType: 'image/svg+xml', body: white }).catch(() => {}), 700);
             if (/^\/(photo-|cover)/.test(url.pathname)) return route.fulfill({ contentType: 'image/svg+xml', body: white });
+            if (url.pathname === '/api/sellers/s1/reviews') {
+                page.reviewRequests += 1;
+                return page.reviews ? route.fulfill({ json: page.reviews }) : route.fulfill({ status: 500, json: {} });
+            }
             if (url.pathname === '/js/api/firebase-client.js') return js(`
-                export const db={}, collection=()=>{}, query=()=>{}, where=()=>{};
+                export const auth={}, doc=()=>{}, onAuthStateChanged=()=>{}, onSnapshot=()=>{}, db={}, collection=()=>{}, query=()=>{}, where=()=>{};
                 export async function getDocs(){ ${fail ? 'throw new Error("offline");' : ''} return {docs:${JSON.stringify(listings)}.map(l=>({id:l.id,data:()=>({...l, createdAt: l.made && {toMillis:()=>l.made}})}))} }`);
             if (url.pathname === '/js/auth/auth.js') return js(`export const checkUserStatus=async()=>(${JSON.stringify(viewer)})`);
             if (url.pathname === '/js/components/cartDrawer.js') return js('export const initCartDrawer=()=>{}');
@@ -114,6 +120,7 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
         await done(page, 'listings fail');
         page = await open(390, { missing: true });
         assert.equal(await page.locator('#seller-hero').isVisible(), false);
+        assert.equal(await page.locator('#seller-bar').isVisible(), false);
         await done(page, 'missing seller');
     }, async () => {
         let page = await open(1440, { viewer: { userId: 'buyer' } });
@@ -243,6 +250,57 @@ const seller = { username: 'tester', profileImage: '', backgroundImage: '', bio:
         assert.equal(await menu.isVisible(), false);
         await page.click('#seller-share-btn');
         await done(page, `share ${width}`);
+    });
+    const written = [5, 3, 5, 4].map((rating, i) => ({ username: `buyer${i}`, profileImage: '', rating, comment: i ? 'Looks exactly like the photos. '.repeat(4) : '<img src=x onerror=boom()>', createdAt: 1797000000000 - i * 864e5 }));
+    for (const width of [320, 390, 768, 1024, 1440]) cases.push(async () => {
+        const page = await open(width, { viewer: { userId: 'buyer' }, listings: shop, profile: { username: 'averyveryverylongusername1234', ratings: { metrics: { totalRatings: 6, averageRating: 4.5 }, ratingCount: { 5: 4, 4: 1, 3: 1 } }, stats: { rating: 4.5, followers: 2 } }, reviews: { reviews: written, ratingCount: { 5: 2, 4: 1, 3: 1 } } });
+        const side = page.locator('.seller-bar-side');
+        assert.equal(page.reviewRequests, 0, 'reviews load only when opened');
+        assert.equal(await side.isVisible(), false);
+
+        // Deep in the shop: the bar sticks under the site header with Follow in it.
+        await page.evaluate(() => scrollTo({ top: 1800, behavior: 'instant' }));
+        await page.locator('.seller-bar.is-stuck').waitFor();
+        assert.equal(Math.round((await page.locator('#seller-bar').boundingBox()).y), width <= 768 ? 64 : 80);
+        await side.locator('.follow-btn').click();
+        await page.locator('#follow-btn.is-following').waitFor({ state: 'attached' });
+        assert.equal(await page.locator('.follow-btn.is-following').count(), 2, 'both buttons agree');
+        assert.equal(await page.locator('#seller-followers-count').textContent(), '3');
+        if (shots) await page.screenshot({ path: path.join(shots, `bar ${width}.png`) });
+
+        await page.click('#seller-tab-reviews');
+        await page.locator('.buyer-review').first().waitFor();
+        assert.equal(await page.locator('#seller-listings-section').isVisible(), false);
+        assert.equal(await page.locator('.buyer-review').count(), 3);
+        assert.equal(await page.locator('.buyer-review p').first().textContent(), '<img src=x onerror=boom()>');
+        assert.equal(await page.textContent('#total-ratings'), '6 ratings');
+        assert.ok((await page.locator('.review-wrapper').boundingBox()).y >= (width <= 768 ? 124 : 140), 'starts at the top of the reviews');
+        await page.click('#buyer-review-toggle');
+        assert.equal(await page.locator('.buyer-review').count(), 4);
+        await page.selectOption('#buyer-review-sort', 'lowest');
+        assert.equal(await page.locator('.buyer-review strong').first().textContent(), 'buyer1');
+
+        await page.press('#seller-tab-reviews', 'ArrowLeft');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'seller-tab-shop');
+        assert.equal(await page.locator('#review-content').isVisible(), false);
+        await page.press('#seller-tab-shop', 'ArrowRight');
+        assert.equal(page.reviewRequests, 1);
+        await done(page, `reviews ${width}`);
+    });
+    cases.push(async () => {
+        let page = await open(390);
+        await page.click('#seller-tab-reviews');
+        await page.getByText('No reviews yet.').waitFor();
+        await done(page, 'no reviews');
+        page = await open(390, { reviews: null, viewer: { userId: 's1' } });
+        assert.equal(await page.locator('.follow-btn:visible').count(), 0);
+        await page.click('#seller-tab-reviews');
+        await page.locator('#buyer-review-retry').waitFor();
+        page.reviews = { reviews: written, ratingCount: { 5: 2, 4: 1, 3: 1 } };
+        await page.click('#buyer-review-retry');
+        await page.locator('.buyer-review').first().waitFor();
+        assert.equal(await page.locator('#buyer-review-error').isVisible(), false);
+        await done(page, 'reviews retry');
     });
     try {
         // Four at a time: more than that and pages time out on a busy computer.

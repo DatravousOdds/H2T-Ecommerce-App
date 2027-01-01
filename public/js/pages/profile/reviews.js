@@ -32,11 +32,13 @@ function renderReviews({ ratings, stats } = {}, approvedCounts) {
   status.textContent = hasReviews ? "" : "No reviews yet.";
   status.hidden = hasReviews || !document.querySelector("#buyer-reviews").hidden;
   document.querySelector("#review-content .review-wrapper").hidden = !hasReviews;
-  document.querySelector("#rating").style.display = hasReviews ? "" : "none";
+  // The rating beside the name, which only the account page has.
+  const ratingEl = document.querySelector("#rating");
+  if (ratingEl) ratingEl.style.display = hasReviews ? "" : "none";
   if (!hasReviews) return;
 
   const value = average.toFixed(1);
-  document.querySelector("#current-rating").textContent = value;
+  if (ratingEl) document.querySelector("#current-rating").textContent = value;
   document.querySelector("#average-rating").textContent = value;
   document.querySelector("#total-ratings").textContent =
     `${total.toLocaleString()} ${total === 1 ? "rating" : "ratings"}`;
@@ -107,20 +109,26 @@ function reviewCard(review) {
 // refresh does not accept an AbortSignal, so check again before starting HTTP.
 const REVIEW_TIMEOUT_MS = 20000;
 
-async function loadComments(seller, signal) {
+async function loadOwnReviews(seller, signal) {
   const token = await seller.getIdToken();
   if (signal.aborted) return;
-  const response = await fetch("/api/profile/reviews", {
+  return fetchReviews("/api/profile/reviews", {
     headers: { Authorization: `Bearer ${token}` },
     signal
   });
+}
+
+async function fetchReviews(url, options) {
+  const response = await fetch(url, options);
   if (!response.ok) throw new Error("Review request failed");
   const data = await response.json();
   if (!Array.isArray(data?.reviews)) throw new Error("Invalid review response");
   return data;
 }
 
-export function initReviews(userData) {
+// The written reviews: sort, show all, retry. `load(signal)` fetches them, and
+// `canLoad` is checked before every try.
+function initComments(userData, load, canLoad = () => true) {
   const section = document.querySelector("#buyer-reviews");
   const list = document.querySelector("#buyer-review-list");
   const sort = document.querySelector("#buyer-review-sort");
@@ -133,7 +141,6 @@ export function initReviews(userData) {
   let reviews = [];
   let expanded = false;
   let currentProfile = userData;
-  let lastRatings = JSON.stringify(userData.ratings ?? {});
   let activeRequest;
 
   function displayComments() {
@@ -152,8 +159,7 @@ export function initReviews(userData) {
   }
 
   async function refreshComments() {
-    const seller = auth.currentUser;
-    if (seller?.uid !== userData.userId) return;
+    if (!canLoad()) return;
     activeRequest?.abort();
     const request = new AbortController();
     activeRequest = request;
@@ -167,7 +173,7 @@ export function initReviews(userData) {
       const aborted = new Promise((_, reject) => {
         request.signal.addEventListener("abort", () => reject(new Error("Review request cancelled or timed out")), { once: true });
       });
-      const next = await Promise.race([loadComments(seller, request.signal), aborted]);
+      const next = await Promise.race([load(request.signal), aborted]);
       if (activeRequest !== request) return;
       reviews = next.reviews;
       renderReviews(currentProfile, next.ratingCount);
@@ -197,6 +203,33 @@ export function initReviews(userData) {
     displayComments();
   });
 
+  return {
+    refresh(profile = currentProfile) {
+      currentProfile = profile;
+      return refreshComments();
+    },
+    clear() {
+      activeRequest?.abort();
+      activeRequest = null;
+      reviews = [];
+      list.replaceChildren();
+    }
+  };
+}
+
+/** Public seller page. Call the returned function when the reviews are opened. */
+export function initPublicReviews(sellerId, profile) {
+  renderReviews(profile);
+  const url = `/api/sellers/${encodeURIComponent(sellerId)}/reviews`;
+  return initComments(profile, signal => fetchReviews(url, { signal })).refresh;
+}
+
+/** Account page: the signed-in seller's own reviews, kept up to date. */
+export function initReviews(userData) {
+  const comments = initComments(userData, signal => loadOwnReviews(auth.currentUser, signal),
+    () => auth.currentUser?.uid === userData.userId);
+  let lastRatings = JSON.stringify(userData.ratings ?? {});
+
   // All account tabs share this entry point. Wait until the seller opens
   // the profile before subscribing and reading their order history.
   renderReviews(userData);
@@ -206,15 +239,14 @@ export function initReviews(userData) {
     observer.disconnect();
     if (auth.currentUser?.uid !== userData.userId) return;
     // A slow first Firestore snapshot must not block the independent API.
-    refreshComments();
+    comments.refresh();
     stopRatings = onSnapshot(doc(db, "userProfiles", userData.userId), snapshot => {
       const profile = snapshot.data();
       const key = JSON.stringify(profile?.ratings ?? {});
       if (key === lastRatings) return;
       lastRatings = key;
-      currentProfile = profile;
       renderReviews(profile);
-      refreshComments();
+      comments.refresh(profile);
     }, error => {
       console.error("Could not refresh profile reviews", error);
     });
@@ -228,10 +260,7 @@ export function initReviews(userData) {
     observer.disconnect();
     stopRatings?.();
     stopAuth();
-    activeRequest?.abort();
-    activeRequest = null;
-    reviews = [];
-    list.replaceChildren();
+    comments.clear();
     document.querySelector("#review-content").hidden = true;
     document.querySelector("#rating").style.display = "none";
   });

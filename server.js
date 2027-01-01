@@ -16,7 +16,7 @@ const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate }
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
 const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues, CAPTURED, itemValueCents } = require('./services/adminStats');
-const { getProfileReviews } = require('./services/profileReviews');
+const { getProfileReviews, getPublicReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
 const { getBrandAction, planBrandAction } = require('./services/brandReview');
 const { merchantFeed } = require("./services/merchantFeed");
@@ -1952,6 +1952,18 @@ app.get("/api/profile/reviews", verifyAuth, async (req, res) => {
     if (res.destroyed) return;
     console.error("Failed to load buyer reviews", error);
     return res.status(500).json({ message: "Unable to load buyer reviews" });
+  }
+});
+
+// The same list for the public seller page: name, photo, stars, comment and
+// date only. Never the buyer's id, order or delivery photos.
+app.get("/api/sellers/:id/reviews", async (req, res) => {
+  if (!/^[\w-]{1,128}$/.test(req.params.id)) return res.status(404).json({ message: "Seller not found" });
+  try {
+    return res.json(await getPublicReviews(db, req.params.id));
+  } catch (error) {
+    console.error("Failed to load public reviews", error.message);
+    return res.status(500).json({ message: "Unable to load reviews" });
   }
 });
 

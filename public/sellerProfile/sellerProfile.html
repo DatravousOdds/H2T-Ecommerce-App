@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="../css/components/skeleton.css" />
     <link rel="stylesheet" href="../css/components/newsletter.css" />
     <link rel="stylesheet" href="../css/components/cartDrawer.css" />
+    <link rel="stylesheet" href="../css/components/reviews.css" />
     <link rel="stylesheet" href="../css/pages/sellerProfile.css" />
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
   </head>
@@ -88,6 +89,20 @@
       </div>
     </section>
 
+    <!-- Sticks under the site header. The right side shows once the seller's
+         own Follow button has scrolled away. -->
+    <div class="seller-bar" id="seller-bar">
+      <div class="seller-tabs" role="tablist" aria-label="Profile sections">
+        <button type="button" role="tab" id="seller-tab-shop" aria-controls="seller-listings-section" aria-selected="true">Shop</button>
+        <button type="button" role="tab" id="seller-tab-reviews" aria-controls="seller-reviews-section" aria-selected="false" tabindex="-1">Reviews</button>
+      </div>
+      <div class="seller-bar-side">
+        <img src="/images/default-avatar.svg" alt="" id="seller-bar-picture" />
+        <span id="seller-bar-name"></span>
+        <button type="button" class="follow-btn is-pending" aria-pressed="false" aria-busy="true" disabled>Follow</button>
+      </div>
+    </div>
+
     <div class="home-page-layout">
     <section class="seller-not-found" id="seller-not-found" hidden>
       <div class="seller-listings-state" role="alert">
@@ -98,10 +113,8 @@
       </div>
     </section>
 
-    <section class="seller-listings-section" id="seller-listings-section">
-      <div class="seller-listings-heading">
-        <h2 class="seller-listings-header">Listings</h2>
-      </div>
+    <section class="seller-listings-section" id="seller-listings-section" role="tabpanel" aria-labelledby="seller-tab-shop">
+      <h2 class="visually-hidden">Listings</h2>
       <!-- Filled in and shown by sellerShop.js once the listings load. -->
       <div class="seller-filters" id="seller-filters" hidden>
         <div class="seller-brands" id="seller-brands" role="group" aria-label="Filter by brand"></div>
@@ -124,6 +137,99 @@
       </div>
       <div class="seller-listings-grid" id="seller-listings-grid"></div>
       <button type="button" class="btn btn-primary" id="seller-show-more" hidden>Show more</button>
+    </section>
+
+    <!-- Same layout as the account profile page, filled in by profile/reviews.js. -->
+    <section id="seller-reviews-section" role="tabpanel" aria-labelledby="seller-tab-reviews" hidden>
+      <div id="review-content">
+        <h2 class="visually-hidden">Reviews</h2>
+        <p id="review-status" role="status">Loading reviews…</p>
+        <div class="review-wrapper" hidden>
+          <div class="rating-container">
+            <div class="rating-overall">
+              <h2 id="average-rating"></h2>
+            </div>
+            <div class="rating-details">
+              <div class="rating-stars" role="img"></div>
+              <div id="total-ratings" class="rating-count"></div>
+            </div>
+          </div>
+          <!-- Rating Breakdown -->
+          <div class="rating-breakdown">
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="5"></div>
+              </div>
+              <p class="review-overall">5.0</p>
+              <p id="rating-count-5" class="review-counter"></p>
+            </div>
+
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="4"></div>
+              </div>
+              <p class="review-overall">4.0</p>
+              <p id="rating-count-4" class="review-counter"></p>
+            </div>
+
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="3"></div>
+              </div>
+              <p class="review-overall">3.0</p>
+              <p id="rating-count-3" class="review-counter"></p>
+            </div>
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="2"></div>
+              </div>
+              <p class="review-overall">2.0</p>
+              <p id="rating-count-2" class="review-counter"></p>
+            </div>
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="1"></div>
+              </div>
+              <p class="review-overall">1.0</p>
+              <p id="rating-count-1" class="review-counter"></p>
+            </div>
+          </div>
+        </div>
+
+        <section id="buyer-reviews" hidden aria-labelledby="buyer-reviews-title">
+          <div class="buyer-reviews-heading">
+            <h3 id="buyer-reviews-title">Written reviews <span id="buyer-review-count"></span></h3>
+            <select id="buyer-review-sort" aria-label="Sort buyer reviews">
+              <option value="newest">Newest first</option>
+              <option value="highest">Highest rated</option>
+              <option value="lowest">Lowest rated</option>
+            </select>
+          </div>
+          <div id="buyer-review-list"></div>
+          <button type="button" class="btn btn-secondary btn-width-full" id="buyer-review-toggle" aria-controls="buyer-review-list" hidden></button>
+        </section>
+        <div id="buyer-review-loading" hidden aria-hidden="true">
+          <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line long"></span></div>
+          <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line medium"></span></div>
+        </div>
+        <div class="review-feedback">
+          <span id="buyer-review-status" role="status"></span>
+          <div id="buyer-review-error" hidden>
+            <svg class="review-message-icon" aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>
+              <path d="M12 7v4m0 3h.01"/>
+            </svg>
+            <h3>Written reviews couldn’t load</h3>
+            <p id="review-retry-help">Check your connection or try again in a moment.</p>
+            <button type="button" class="btn btn-secondary" id="buyer-review-retry" aria-describedby="review-retry-help">
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/>
+              </svg>
+              <span>Try again</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </section>
     </div>
     </main>

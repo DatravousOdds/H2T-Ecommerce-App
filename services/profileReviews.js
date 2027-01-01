@@ -57,4 +57,26 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
   return { reviews, ratingCount };
 }
 
-module.exports = { getProfileReviews };
+// The public seller page needs no sign-in, so repeat visits reuse one result
+// instead of reading every order again.
+// shortcut: kept in this server's memory and sent in one piece; page through them if a seller ever has thousands.
+const PUBLIC_CACHE_MS = 5 * 60 * 1000;
+const PUBLIC_CACHE_SELLERS = 500;
+const publicCache = new Map();
+
+function getPublicReviews(db, sellerId) {
+  const cached = publicCache.get(sellerId);
+  if (cached && cached.expires > Date.now()) return cached.result;
+
+  const entry = { result: getProfileReviews(db, sellerId), expires: Date.now() + PUBLIC_CACHE_MS };
+  publicCache.delete(sellerId);
+  publicCache.set(sellerId, entry);
+  if (publicCache.size > PUBLIC_CACHE_SELLERS) publicCache.delete(publicCache.keys().next().value);
+  // A failed read must not be remembered.
+  entry.result.catch(() => {
+    if (publicCache.get(sellerId) === entry) publicCache.delete(sellerId);
+  });
+  return entry.result;
+}
+
+module.exports = { getProfileReviews, getPublicReviews };

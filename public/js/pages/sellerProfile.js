@@ -7,6 +7,8 @@ import { initCartDrawer } from "../components/cartDrawer.js";
 import { isFollowing, toggleFollow } from "../services/follow.js";
 import { initSellerShare } from "./sellerShare.js";
 import { initSellerShop } from "./sellerShop.js";
+import { initSellerTabs } from "./sellerTabs.js";
+import { initPublicReviews } from "./profile/reviews.js";
 import { formatFollowers, createWebsiteLinkAnchor } from "./profile/ui-helpers.js";
 
 /**
@@ -235,6 +237,8 @@ function renderSellerHeader(sellerProfile) {
   if (usernameEl) {
     usernameEl.textContent = sellerProfile?.username ? `@${sellerProfile.username}` : "@unknown";
   }
+  document.getElementById("seller-bar-picture").src = sellerProfile?.profileImage || "/images/default-avatar.svg";
+  document.getElementById("seller-bar-name").textContent = usernameEl.textContent;
 
   // Both are the seller's own public content, set from their account page
   // (profile-media.js / bio.js).
@@ -281,6 +285,7 @@ function renderSellerHeader(sellerProfile) {
 function renderSellerNotFound() {
   const headerEl = document.getElementById("seller-hero");
   const listingsSectionEl = document.getElementById("seller-listings-section");
+  document.getElementById("seller-bar").hidden = true;
   const notFoundEl = document.getElementById("seller-not-found");
 
   if (headerEl) headerEl.hidden = true;
@@ -320,49 +325,45 @@ function renderSellerWebsiteLinks(sellerProfile) {
 // While following, the button swaps "Following" for "Unfollow" on
 // hover/focus (CSS) so it's clear what a click will do. Only one label is
 // ever displayed, so the accessible name stays a single word.
-function setFollowButtonState(buttonEl, isFollowingNow) {
-  buttonEl.innerHTML = isFollowingNow
-    ? `<span class="follow-label">Following</span><span class="unfollow-label">Unfollow</span>`
-    : "Follow";
-  buttonEl.classList.toggle("is-following", isFollowingNow);
-  buttonEl.setAttribute("aria-pressed", String(isFollowingNow));
+// There are two: in the header, and in the bar that sticks while scrolling.
+function setFollowButtonState(buttons, isFollowingNow) {
+  buttons.forEach((buttonEl) => {
+    buttonEl.innerHTML = isFollowingNow
+      ? `<span class="follow-label">Following</span><span class="unfollow-label">Unfollow</span>`
+      : "Follow";
+    buttonEl.classList.toggle("is-following", isFollowingNow);
+    buttonEl.setAttribute("aria-pressed", String(isFollowingNow));
+  });
 }
 
 // Clears the HTML's initial placeholder state once the real follow state
 // has been rendered.
-function markFollowButtonReady(buttonEl) {
-  buttonEl.classList.remove("is-pending");
-  buttonEl.removeAttribute("aria-busy");
-  buttonEl.disabled = false;
+function markFollowButtonReady(buttons) {
+  buttons.forEach((buttonEl) => {
+    buttonEl.classList.remove("is-pending");
+    buttonEl.removeAttribute("aria-busy");
+    buttonEl.disabled = false;
+  });
 }
 
-function wireFollowButton(buttonEl, currentUserId, sellerId, followersCountEl, initialFollowerCount) {
-  if (!buttonEl) return;
-
+function wireFollowButton(buttons, currentUserId, sellerId, followersCountEl, initialFollowerCount) {
   // Raw count, tracked separately from followersCountEl's formatted text
   // ("12.3k" can't be parsed back into a number to increment/decrement).
   let followerCount = initialFollowerCount;
   const errorEl = document.getElementById("follow-error");
 
-  // Right after a toggle the pointer (or keyboard focus) is still on the
-  // button, which would immediately swap the fresh "Following" for a red
-  // "Unfollow". .just-toggled holds the swap off until the user moves away.
-  const clearJustToggled = () => buttonEl.classList.remove("just-toggled");
-  buttonEl.addEventListener("mouseleave", clearJustToggled);
-  buttonEl.addEventListener("blur", clearJustToggled);
-
-  buttonEl.addEventListener("click", async () => {
+  async function handleClick(buttonEl) {
     if (!currentUserId) {
       window.location.href = "/login";
       return;
     }
 
     if (errorEl) errorEl.hidden = true;
-    buttonEl.disabled = true;
+    buttons.forEach((button) => { button.disabled = true; });
     buttonEl.setAttribute("aria-busy", "true");
     try {
       const nowFollowing = await toggleFollow(currentUserId, sellerId);
-      setFollowButtonState(buttonEl, nowFollowing);
+      setFollowButtonState(buttons, nowFollowing);
       // Only while still hovered/focused -- if the pointer already left during
       // the request, mouseleave has fired and nothing would clear the class.
       if (buttonEl.matches(":hover, :focus")) {
@@ -378,11 +379,23 @@ function wireFollowButton(buttonEl, currentUserId, sellerId, followersCountEl, i
       if (errorEl) {
         errorEl.textContent = "Couldn't update follow. Please try again.";
         errorEl.hidden = false;
+        // From the sticky bar, the message is above the screen.
+        if (buttonEl.closest(".seller-bar")) errorEl.scrollIntoView({ block: "center" });
       }
     } finally {
-      buttonEl.disabled = false;
+      buttons.forEach((button) => { button.disabled = false; });
       buttonEl.removeAttribute("aria-busy");
     }
+  }
+
+  buttons.forEach((buttonEl) => {
+    // Right after a toggle the pointer (or keyboard focus) is still on the
+    // button, which would immediately swap the fresh "Following" for a red
+    // "Unfollow". .just-toggled holds the swap off until the user moves away.
+    const clearJustToggled = () => buttonEl.classList.remove("just-toggled");
+    buttonEl.addEventListener("mouseleave", clearJustToggled);
+    buttonEl.addEventListener("blur", clearJustToggled);
+    buttonEl.addEventListener("click", () => handleClick(buttonEl));
   });
 }
 
@@ -399,7 +412,8 @@ async function initSellerProfilePage() {
   }
 
   const listingsGrid = document.getElementById("seller-listings-grid");
-  const followBtn = document.getElementById("follow-btn");
+  const followButtons = document.querySelectorAll(".follow-btn");
+  const hideFollow = () => followButtons.forEach((button) => { button.style.display = "none"; });
   const viewOffersLink = document.getElementById("view-offers-link");
 
   const [sellerProfile, currentUser] = await Promise.all([
@@ -428,6 +442,8 @@ async function initSellerProfilePage() {
   renderSellerHeader(sellerProfile);
   renderSellerWebsiteLinks(sellerProfile);
   initSellerShare(sellerId, sellerProfile.username);
+  const loadReviews = initPublicReviews(sellerId, sellerProfile);
+  initSellerTabs(() => loadReviews());
   const listings = await loadSellerListings(sellerId, listingsGrid);
   if (!sellerProfile.backgroundImage) showListingWall(listings);
 
@@ -446,37 +462,35 @@ async function initSellerProfilePage() {
     }
   }
 
-  if (followBtn) {
-    // Following yourself isn't a real action -- hide the button rather than
-    // wire it up and rely on follow.js's self-follow guard to silently no-op.
-    if (isOwnProfile) {
-      followBtn.style.display = "none";
-    } else {
-      try {
-        const alreadyFollowing = currentUser?.userId
-          ? await isFollowing(currentUser.userId, sellerId)
-          : false;
-        setFollowButtonState(followBtn, alreadyFollowing);
-        wireFollowButton(
-          followBtn,
-          currentUser?.userId,
-          sellerId,
-          document.getElementById("seller-followers-count"),
-          sellerProfile?.stats?.followers || 0
-        );
-        markFollowButtonReady(followBtn);
-      } catch (error) {
-        // e.g. offline or permission-denied. Falling back to "Follow" would
-        // mislead an existing follower -- toggleFollow re-reads before
-        // writing, so their click would actually unfollow. Hide the button
-        // and say why rather than leave the placeholder spinning forever.
-        console.error("Error loading follow state:", error);
-        followBtn.style.display = "none";
-        const followErrorEl = document.getElementById("follow-error");
-        if (followErrorEl) {
-          followErrorEl.textContent = "Couldn't load follow status. Refresh to try again.";
-          followErrorEl.hidden = false;
-        }
+  // Following yourself isn't a real action -- hide the button rather than
+  // wire it up and rely on follow.js's self-follow guard to silently no-op.
+  if (isOwnProfile) {
+    hideFollow();
+  } else {
+    try {
+      const alreadyFollowing = currentUser?.userId
+        ? await isFollowing(currentUser.userId, sellerId)
+        : false;
+      setFollowButtonState(followButtons, alreadyFollowing);
+      wireFollowButton(
+        followButtons,
+        currentUser?.userId,
+        sellerId,
+        document.getElementById("seller-followers-count"),
+        sellerProfile?.stats?.followers || 0
+      );
+      markFollowButtonReady(followButtons);
+    } catch (error) {
+      // e.g. offline or permission-denied. Falling back to "Follow" would
+      // mislead an existing follower -- toggleFollow re-reads before
+      // writing, so their click would actually unfollow. Hide the button
+      // and say why rather than leave the placeholder spinning forever.
+      console.error("Error loading follow state:", error);
+      hideFollow();
+      const followErrorEl = document.getElementById("follow-error");
+      if (followErrorEl) {
+        followErrorEl.textContent = "Couldn't load follow status. Refresh to try again.";
+        followErrorEl.hidden = false;
       }
     }
   }
