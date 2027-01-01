@@ -40,11 +40,12 @@ async function respondToOffer(user, offerId, action, counterAmount) {
 function offerStatusText(offer) {
   if (offer.status === "accepted") return "Accepted";
   if (offer.status === "rejected") return "Declined";
+  if (offer.status === "purchased") return "Purchased";
   return offer.turn === "seller" ? "Awaiting seller response" : "Awaiting buyer response";
 }
 
 function offerStatusBadgeClass(offer) {
-  if (offer.status === "accepted") return "offer-status-badge--accepted";
+  if (["accepted", "purchased"].includes(offer.status)) return "offer-status-badge--accepted";
   if (offer.status === "rejected") return "offer-status-badge--rejected";
   return "offer-status-badge--pending";
 }

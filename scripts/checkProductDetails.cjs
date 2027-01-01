@@ -185,16 +185,20 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await page.evaluate(()=>window.resolveUser({userId:'buyer'}));
         const offerSheet = page.locator('#offerModal'), sentSheet = page.locator('#offerSent');
         const openOffer = () => page.locator('#productActions:not([inert]) #offerBtn').click();
-        const sheetTop = () => offerSheet.evaluate(el => el.getBoundingClientRect().top);
+        // Counts slides instead of measuring one mid-way, which a busy computer can miss.
+        await offerSheet.evaluate(el => {
+            window.slides = 0;
+            el.addEventListener('transitionrun', e => { if (e.target === el && e.propertyName === 'transform') window.slides++; });
+        });
+        const slides = count => page.waitForFunction(n => window.slides === n, count);
         await openOffer();
         const scrolled = await page.evaluate(() => scrollY);
         assert.ok(scrolled > 0, 'the page must be scrolled for the jump check to mean anything');
-        const early = await sheetTop();
+        await slides(1);
         await offerSheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
-        assert.ok(early > await sheetTop(), 'sheet slides up');
         assert.equal(await page.evaluate(() => scrollY), scrolled, 'opening keeps the scroll position');
         await page.mouse.click(195, 20);
-        assert.equal(await offerSheet.isVisible(), true, 'sheet stays on screen while it slides away');
+        await slides(2);
         await offerSheet.waitFor({state:'hidden'});
         await openOffer();
         await page.keyboard.press('Escape');

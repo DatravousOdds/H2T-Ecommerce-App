@@ -13,13 +13,15 @@ const slice = (start, end) => {
 };
 const routeSource = slice("app.post('/webhook',", '\n// ShipStation API V2');
 const handlerSource = slice('async function handlePaymentIntentSucceeded(', '\napp.use((req, res) =>');
+const authorizedSource = slice('async function handlePaymentIntentAuthorized(', '\n// Builds & purchases');
 const buildOrderSource = slice('function buildOrderDataFromPaymentIntent(', '\n// Authorization-time counterpart');
 
-function harness({ status = 'pending', missingOrder = false, waived = 50000, used = 0, promoExists = true, firestore, firebaseAdmin, metadata = {}, endpointSecret = "fixture" } = {}) {
+function harness({ status = 'pending', missingOrder = false, waived = 50000, used = 0, promoExists = true, firestore, firebaseAdmin, metadata = {}, endpointSecret = "fixture", offer } = {}) {
   let orders = missingOrder ? {} : { order1: { id: 'pi_test', sellerId: 'seller', fulfillmentStatus: status, item: { name: 'Shoes' } } };
   let allowance = 0, failAllowance = false, sequence = 0, notifications = 0;
   let queue = Promise.resolve();
   const apply = (ref, fields, target = orders) => {
+    if (ref.collection === 'offers') { Object.assign(offer, fields); return 0; }
     if (ref.collection === 'sellerPromos') {
       if (failAllowance) { failAllowance = false; throw new Error('temporary allowance failure'); }
       return fields.waivedSalesCents.increment;
@@ -41,7 +43,7 @@ function harness({ status = 'pending', missingOrder = false, waived = 50000, use
     runTransaction(callback) {
       const result = queue.then(async () => {
         const writes = [];
-        const value = await callback({ get: async r => r.collection === 'sellerPromos' ? { exists: promoExists, data: () => ({ capCents: 1000000, waivedSalesCents: used + allowance }) } : snapshot(r.paymentId),
+        const value = await callback({ get: async r => r.collection === 'offers' ? { data: () => offer } : r.collection === 'sellerPromos' ? { exists: promoExists, data: () => ({ capCents: 1000000, waivedSalesCents: used + allowance }) } : snapshot(r.paymentId),
           update: (r, fields) => writes.push([r, fields]),
           set: (r, fields) => writes.push([r, fields]),
           create: (r, fields) => writes.push([r, fields]) });
@@ -59,6 +61,7 @@ function harness({ status = 'pending', missingOrder = false, waived = 50000, use
   let route;
   const context = {
     inventory: require('../services/inventory'),
+    paidOfferRef: require('../services/offers').paidOfferRef,
     MARKETPLACE_FEE_RATE: 0.07, db: firestore || db, console: { log() {}, error() {} }, endpointSecret,
     app: { post: (_path, _middleware, handler) => { route = handler; } },
     express: { raw: () => null },
@@ -76,7 +79,7 @@ function harness({ status = 'pending', missingOrder = false, waived = 50000, use
   // Use the SDK's realm so Firestore recognizes the handler's plain objects.
   const functions = [
     slice('function calculateSellerPayoutCents(', '\n// Reads a seller'),
-    buildOrderSource, handlerSource, routeSource, 'return calculateSellerPayoutCents;'
+    buildOrderSource, authorizedSource, handlerSource, routeSource, 'return calculateSellerPayoutCents;'
   ].join('\n');
   const calculateSellerPayoutCents = vm.compileFunction(functions, Object.keys(context))(...Object.values(context));
   const payment = {
@@ -178,5 +181,17 @@ if (require.main === module) (async () => {
   assert.equal(await ordinary.deliver(), 200);
   assert.equal(ordinary.allowance(), 0);
   assert.equal(ordinary.order().fulfillmentStatus, 'processing');
+  // An accepted offer is used up once, when the card is charged or approved.
+  for (const status of ['succeeded', 'amount_capturable_updated']) {
+    const offer = { status: 'accepted', checkoutPaymentId: 'pi_test' };
+    const h = harness({ waived: 0, offer, missingOrder: true, metadata: { offer_id: 'shirt_buyer', authentication_requested: 'true' } });
+    assert.equal(await h.deliver('pi_other', 'test-signature', status), 200);
+    assert.equal(offer.status, 'accepted', 'another payment leaves the offer alone');
+    assert.equal(await h.deliver('pi_test', 'test-signature', status), 200);
+    assert.equal(offer.status, 'purchased', status);
+    offer.status = 'accepted';
+    assert.equal(await h.deliver('pi_test', 'test-signature', status), 200);
+    assert.equal(offer.status, 'accepted', 'a repeated message changes nothing');
+  }
   console.log('Promo allowance recovery self-check passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

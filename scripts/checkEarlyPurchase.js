@@ -54,6 +54,7 @@ const scope = {
   console: { log() {}, error() {} },
   stripe: { paymentIntents: { create: async () => { payments++; return { client_secret: "s", livemode: false }; } } },
   isAuthenticationEligible: () => false,
+  findAgreedPrice: async () => null,
   computePromoPricing: async () => ({ listingPrice: 100, marketplaceFee: 0, promoDiscountApplied: 0 }),
   listingPaymentMetadata: () => ({}),
   admin: { firestore: { FieldValue: { serverTimestamp: () => 0 } } },
