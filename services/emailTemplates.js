@@ -305,16 +305,24 @@ function marketingTemplate(innerHtml, { unsubscribeEmail, ...options }) {
 // would show literal "&amp;" in the inbox.
 
 const notificationTemplates = {
+  // Personal note from the founder. Replies reach a person: /send/update sets
+  // replyTo for this type. Facts here mirror /how-it-works, so change both.
   ACCOUNT_CREATED: ({ firstName }) => ({
-    subject: `Welcome to Hexxo, ${firstName}! 🎉`,
+    subject: `Welcome to Hexxo, ${firstName || 'glad you made it'}`,
     html: baseTemplate(`
       ${eyebrow('Welcome to Hexxo')}
-      ${heading(`You're in, ${escapeHtml(firstName)}.`)}
-      ${paragraph('Your Hexxo account is officially set up &mdash; welcome aboard!')}
-      ${paragraph("Hexxo is built so you can shop trending items with confidence. Every high-value item is authenticated at checkout, so you always know exactly what you're getting.")}
-      ${button('Explore trending items', `${SITE_URL}/shop`)}
-      ${supportNote()}
-    `, { preheader: 'Your account is ready. Start shopping authenticated streetwear and sneakers.' })
+      ${heading(`Hey ${escapeHtml(firstName || 'there')}, I'm Datravous.`)}
+      ${paragraph("I'm one of the two resellers who started Hexxo. We were running our business across a dozen different apps, so we built one place to buy, sell and authenticate. Thanks for joining us.")}
+      ${paragraph("Here's how it works:")}
+      ${steps([
+        ['Buy', `Check out or send the seller an offer. Shipping is free. Items $150 and up, plus top sneaker and streetwear brands, are checked before they ship. <a href="${SITE_URL}/shop" style="color:${BRAND.ink}; font-weight:600;">Shop the market</a>`],
+        ['Sell', `Listing is free. Add photos, set your price, and pay a flat 7% seller fee only when it sells. <a href="${SITE_URL}/seller" style="color:${BRAND.ink}; font-weight:600;">List an item</a>`],
+        ['Authenticate', `Not sure about something you already own? Your first Tier 1 check is free with your new account. <a href="${SITE_URL}/authenticate" style="color:${BRAND.ink}; font-weight:600;">Use your free check</a>`],
+      ])}
+      ${button('See how Hexxo works', `${SITE_URL}/how-it-works`)}
+      ${paragraph("<strong>Need a hand?</strong> Just reply to this email. Tell me what you're looking for or where you're stuck, and I'll help.")}
+      ${paragraph('Datravous<br>Co-founder, Hexxo')}
+    `, { preheader: 'A quick hello, how Hexxo works, and a free authentication check.' })
   }),
 
   PASSWORD_RESET: ({ firstName, resetLink }) => {

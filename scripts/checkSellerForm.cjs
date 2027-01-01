@@ -50,6 +50,12 @@ const FIREBASE = `
     export const uploadString = async path => ({ ref: path });
     export const getDownloadURL = async path => 'https://photos.test/' + path;
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => window.existing });
+    export const query = (name, filter) => ({ name, filter }), where = (...filter) => filter;
+    export const getDocs = async ({ name, filter }) => {
+        if (name !== 'listings' || filter.join() !== 'userId,==,seller1') throw new Error('wrong listings');
+        if (window.pastFails) throw new Error('offline');
+        return { docs: (window.past || []).map(([brand, time]) => ({ data: () => ({ brand, createdAt: time && { toMillis: () => time } }) })) };
+    };
     const save = kind => async (target, data) => { if (window.saveFails) throw new Error('offline'); window.saved.push({ kind, ...target, data: JSON.parse(JSON.stringify(data)) }); };
     export const runTransaction = async (_, callback) => {
         const writes = [];
@@ -170,6 +176,64 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         await page.click('#postBtn');
         assert.deepEqual(await savedListing(), listing({ category: 'other', categoryMeta: 'other', size: '', color: null }));
         console.log('PASS listing with no size or color');
+
+        // Brands typed on past listings come back, newest first and once each
+        const brandChoices = () => page.locator('#brandOptions li').allTextContents();
+        const typedBrand = page.locator('#brand');
+        await page.addInitScript(() => { window.past = [['corteiz', 1], ['Hellstar', 2], ['Corteiz ', 3], ['nike', 4], ['', 5], [undefined, 6], ['Undated']]; });
+        await open();
+        await typedBrand.click();
+        assert.deepEqual((await brandChoices()).slice(0, 5), ["Brands you've used", 'Corteiz', 'Hellstar', 'Undated', 'Streetwear']);
+        await typedBrand.fill('CORTEIZ');
+        assert.deepEqual(await brandChoices(), ["Brands you've used", 'Corteiz'], 'a remembered brand is not offered as new');
+        await fill({ category: 'other' });
+        await typedBrand.fill('<b>Denim Tears</b>');
+        assert.deepEqual(await brandChoices(), ['Add “<b>Denim Tears</b>”']);
+        await page.click('#brandOptions li');
+        assert.equal(await typedBrand.inputValue(), '<b>Denim Tears</b>');
+        assert.equal(await page.locator('#brandOptions').isVisible(), false, 'picking closes the list');
+        await page.locator('#yourShip').check();
+        await page.click('#draftBtn');
+        await page.locator('#draftModal[open]').waitFor();
+        await page.click('#draftModal button');
+        await typedBrand.click();
+        assert.deepEqual((await brandChoices()).slice(0, 3), ["Brands you've used", '<b>Denim Tears</b>', 'Corteiz'], 'remembered without a reload');
+        await page.addInitScript(() => { window.pastFails = true; });
+        await open();
+        await typedBrand.click();
+        assert.equal((await brandChoices())[0], 'Streetwear', 'the usual brands still show when loading fails');
+        await page.addInitScript(() => { window.past = []; window.pastFails = false; });
+        console.log('PASS brands from past listings are remembered');
+
+        const quantityText = async () => [await page.locator('label[for="quantity"]').textContent(), await page.locator('#quantity-help').textContent()];
+        for (const [quantity, label, help] of [[2, 'How many are you selling?', /^Only count items/], [0, 'How many do you have now?', /^Leave it at 0/]]) {
+            await open('?listingId=old5', { userId: 'seller1', productName: 'Tee', category: 'apparel', categoryMeta: 'men', images: [], shipping: '', quantity });
+            await page.waitForFunction(() => document.getElementById('title').value === 'Tee');
+            const [shownLabel, shownHelp] = await quantityText();
+            assert.equal(shownLabel, label);
+            assert.match(shownHelp, help);
+            const note = page.locator('#quantity-help');
+            assert.equal(await note.isVisible(), false);
+            // Smooth scrolling would slide the button out from under the mouse
+            await page.addStyleTag({ content: 'html { scroll-behavior: auto !important; }' });
+            await page.hover('.note-btn');
+            assert.equal(await note.isVisible(), true, 'hovering shows the note');
+            await note.hover();
+            await page.waitForTimeout(300);
+            assert.equal(await note.isVisible(), true, 'it stays while the mouse is on it');
+            await page.hover('#quantity');
+            await note.waitFor({ state: 'hidden' });
+            await page.locator('.note-btn').dispatchEvent('click');
+            assert.equal(await note.isVisible(), true, 'a tap opens it without hovering');
+            await page.keyboard.press('Escape');
+            await page.click('.note-btn');
+            assert.equal(await note.isVisible(), true, 'clicking while hovering keeps it open');
+            const [noteBox, labelBox] = [await note.boundingBox(), await page.locator('label[for="quantity"]').boundingBox()];
+            assert.ok(noteBox.y + noteBox.height <= labelBox.y && labelBox.y - noteBox.y - noteBox.height < 20, 'the note sits just above its label');
+            await page.keyboard.press('Escape');
+            assert.equal(await note.isVisible(), false);
+        }
+        console.log('PASS quantity wording for new and sold-out listings');
 
         for (const [category, size, box, packageCode] of [
             ['women-shoes', '8.5', SHOE_BOX, { packageCode: 'package' }],

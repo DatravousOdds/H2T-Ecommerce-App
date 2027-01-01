@@ -674,6 +674,8 @@ app.post('/send/update', verifyAuth, async (req, res) => {
     await resendClient.emails.send({
       from: 'noreply@hexxo.store',
       to: userRecord.email,
+      // The welcome email invites replies, so they can't go to noreply@.
+      ...(notificationType === 'ACCOUNT_CREATED' && process.env.ADMIN_EMAIL && { replyTo: process.env.ADMIN_EMAIL }),
       subject: template.subject,
       html: template.html
     });

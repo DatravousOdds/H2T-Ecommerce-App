@@ -1,7 +1,7 @@
 import { checkUserStatus, updateCachedUser } from '../auth/auth.js';
 import { getStorage, ref, uploadString, getDownloadURL, deleteDoc, db, doc, app, getDoc, updateDoc, Timestamp } from '../api/firebase-client.js';
 import { stockCount } from '../core/inventory.mjs';
-import { collection, setDoc, runTransaction } from '../api/firebase-client.js';
+import { collection, setDoc, runTransaction, query, where, getDocs } from '../api/firebase-client.js';
 import { serverTimestamp } from '../api/firebase-client.js';
 import { showLoader, hideLoader } from '../components/pageLoader.js';
 import { ANGLE_REQUIREMENTS, getRequiredAngleCount } from '../core/angleRequirements.js';
@@ -42,6 +42,31 @@ const BRAND_GROUPS = [
     { label: "Vintage & Heritage", brands: ["Carhartt", "Champion", "Polo Ralph Lauren", "Levi's", "The North Face", "Nautica"] },
 ];
 
+// Brands this seller typed on past listings that aren't in BRAND_GROUPS, newest first.
+let usedBrands = [];
+
+const sameBrand = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+function rememberBrand(name) {
+    const brand = name?.trim();
+    if (!brand || BRAND_GROUPS.some(({ brands }) => brands.some((known) => sameBrand(known, brand)))) return;
+    usedBrands = [brand, ...usedBrands.filter((used) => !sameBrand(used, brand))];
+}
+
+// shortcut: reads all of the seller's listings, store the brands on their profile if sellers reach thousands
+async function loadUsedBrands() {
+    try {
+        const { docs } = await getDocs(query(collection(db, 'listings'), where('userId', '==', currentUser.userId)));
+        const created = (listing) => listing.createdAt?.toMillis?.() ?? 0;
+        docs.map((listingDoc) => listingDoc.data())
+            .sort((a, b) => created(a) - created(b))
+            .forEach((listing) => rememberBrand(listing.brand));
+    } catch (error) {
+        // The form still works with the usual brands
+        console.error("Couldn't load your past brands:", error);
+    }
+}
+
 const imageGridContainer = document.querySelector('.images-grid-container');
 const imagesErrorText = document.getElementById('errorText');
 const photosSubheader = document.getElementById('photosSubheader');
@@ -64,6 +89,7 @@ const productReleaseDate = document.getElementById('releaseDate');
 const productCategory = document.getElementById('category');
 const productDescription = document.getElementById('description');
 const productQuantity = document.getElementById('quantity');
+const quantityHelp = document.getElementById('quantity-help');
 let loadedCount;
 const productPrice = document.getElementById('price');
 const productSize = document.getElementById("size");
@@ -274,6 +300,26 @@ initFormListeners();
 wordCounter();
 populateColorOptions();
 initBrandCombobox();
+// Popovers open mid-screen by default, so place this one just above its label
+quantityHelp.addEventListener('beforetoggle', () => {
+    const row = document.querySelector('.label-with-note').getBoundingClientRect();
+    quantityHelp.style.left = `${row.left + window.scrollX}px`;
+    quantityHelp.style.top = `${row.top + window.scrollY - 6}px`;
+});
+// Mouse only: on a touchscreen the tap already opens it. The short wait lets the mouse reach the note.
+let noteTimer;
+[document.querySelector('.note-btn'), quantityHelp].forEach((element) => {
+    element.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        clearTimeout(noteTimer);
+        quantityHelp.togglePopover(true);
+    });
+    element.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse') noteTimer = setTimeout(() => quantityHelp.togglePopover(false), 200);
+    });
+});
+// Not awaited: the form shouldn't wait for it
+loadUsedBrands();
 syncSelectedShippingContainer();
 
 if (isEditing) {
@@ -642,10 +688,12 @@ function populateColorOptions() {
 
 function initBrandCombobox() {
     const renderBrandOptions = (query) => {
-        const search = query.trim().toLowerCase();
+        const typed = query.trim();
+        const search = typed.toLowerCase();
+        const groups = [{ label: "Brands you've used", brands: usedBrands }, ...BRAND_GROUPS];
         brandOptions.innerHTML = "";
 
-        BRAND_GROUPS.forEach(({ label, brands }) => {
+        groups.forEach(({ label, brands }) => {
             const matches = brands.filter((brand) => brand.toLowerCase().includes(search));
             if (!matches.length) return;
 
@@ -663,11 +711,14 @@ function initBrandCombobox() {
             });
         });
 
-        const otherItem = document.createElement("li");
-        otherItem.className = "other-option";
-        otherItem.setAttribute("role", "option");
-        otherItem.textContent = search ? `Other -- use "${query.trim()}"` : "Other (enter your own brand)";
-        brandOptions.appendChild(otherItem);
+        if (!typed || groups.some(({ brands }) => brands.some((brand) => sameBrand(brand, typed)))) return;
+
+        const addItem = document.createElement("li");
+        addItem.className = "add-option";
+        addItem.setAttribute("role", "option");
+        addItem.dataset.brand = typed;
+        addItem.textContent = `Add “${typed}”`;
+        brandOptions.appendChild(addItem);
     };
 
     const openBrandOptions = (query) => {
@@ -682,6 +733,7 @@ function initBrandCombobox() {
     };
 
     productBrand.addEventListener("focus", () => openBrandOptions(productBrand.value));
+    productBrand.addEventListener("click", () => openBrandOptions(productBrand.value));
     productBrand.addEventListener("input", () => {
         openBrandOptions(productBrand.value);
         removeError("brand");
@@ -691,13 +743,12 @@ function initBrandCombobox() {
         const item = e.target.closest("li[role='option']");
         if (!item) return;
 
-        if (item.dataset.brand) {
-            productBrand.value = item.dataset.brand;
-            removeError("brand");
-        }
+        productBrand.value = item.dataset.brand;
+        removeError("brand");
 
-        closeBrandOptions();
+        // Focusing opens the list, so close it after
         productBrand.focus();
+        closeBrandOptions();
     });
 
     productBrand.addEventListener("keydown", (e) => {
@@ -771,8 +822,10 @@ function populateFormForEdit(existing) {
     loadedCount = stockCount(existing);
     productQuantity.value = loadedCount;
     productQuantity.min = '0';
-    if (!loadedCount) document.getElementById('quantity-help').textContent =
-        'Enter the units you still have to restock. Leave 0 to keep this listing unavailable.';
+    if (!loadedCount) {
+        document.querySelector('label[for="quantity"]').textContent = 'How many do you have now?';
+        quantityHelp.textContent = 'Leave it at 0 to keep this listing unavailable.';
+    }
     productPrice.value = existing.listingPrice ?? '';
 
     productDescription.value = existing.description || '';
@@ -1835,6 +1888,7 @@ async function saveListingToFirebase(data) {
 
         if (!Number.isSafeInteger(data.quantity) || data.quantity < 1) throw Error('Invalid quantity');
         await setDoc(doc(db, 'listings', listing.listingId), data);
+        rememberBrand(data.brand);
         // console.log("Document written with the ID: ", listing.listingId);
         return listing.listingId;
     } catch(e) {
