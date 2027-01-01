@@ -100,18 +100,61 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         }
         await page.setViewportSize({width:390,height:844});
         await openProduct({listingPrice:100});
-        await page.locator('#MainImg:not(.is-loading)').waitFor();
+        await page.locator('.photo-slide:first-child:not(.skeleton)').waitFor();
         assert.equal(await page.locator('.skeleton-item:visible').count(), 0);
         assert.equal(await page.locator('.prod-price').textContent(), '$100.00');
         assert.equal(await page.locator('#productActions').evaluate(el=>el.inert), true);
-        await page.locator('#nextImgBtn').click();
-        assert.equal(await page.locator('#MainImg').getAttribute('src'), '/images/shield-logo.svg');
+        const photoAt = index => page.waitForFunction(i => {
+            const track = document.getElementById('photoTrack');
+            return Math.abs(track.scrollLeft - i * track.clientWidth) < 2;
+        }, index);
+        const next = page.locator('#nextImgBtn');
+        await next.click();
+        await photoAt(1);
+        await next.click();
+        await photoAt(0);
+        // A swipe moves the row without showImage(), and the arrows must carry on from there.
+        await page.locator('#photoTrack').evaluate(el => el.scrollTo({left: el.clientWidth, behavior: 'instant'}));
+        await page.waitForTimeout(300);
+        await next.click();
+        await photoAt(0);
         await page.evaluate(()=>window.resolveUser({userId:'seller'}));
         await page.locator('#editListingBtn').waitFor();
         assert.equal(await page.locator('#buyBtn').isVisible(), false);
         assert.equal(reads, 1);
         assert.equal(salesRequests, 1);
         console.log('PASS mobile listing and gallery while auth, seller, sales and related products are pending');
+        const eight = Array.from({length: 8}, (_, i) => ({url: `/images/shield-logo.svg?${i}`}));
+        await openProduct({listingPrice:100, images: eight});
+        const counter = text => page.locator('#photoCounter', {hasText: text}).waitFor();
+        await counter('1 / 8');
+        const pageTop = await page.evaluate(() => scrollY);
+        // Looping back lands on the last photo without rushing past the others.
+        assert.equal(await page.evaluate(() => {
+            document.getElementById('prevImgBtn').click();
+            const track = document.getElementById('photoTrack');
+            return Math.round(track.scrollLeft / track.clientWidth);
+        }), 7);
+        await counter('8 / 8');
+        await page.waitForFunction(() => {
+            const strip = document.querySelector('.s-img-group').getBoundingClientRect();
+            const thumb = document.querySelector('.s-img-col[aria-current]').getBoundingClientRect();
+            return thumb.left >= strip.left - 1 && thumb.right <= strip.right + 1;
+        });
+        assert.equal(await page.evaluate(() => scrollY), pageTop, 'following the photo must not scroll the page');
+        await page.getByRole('button', {name: 'Show photo 7 of 8'}).focus();
+        await page.keyboard.press('Enter');
+        await counter('7 / 8');
+        assert.equal(await page.locator('.s-img-col[aria-current]').count(), 1);
+        await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}]});
+        assert.equal(await page.locator('#photoCounter').isVisible(), false);
+        console.log('PASS counter and thumbnails follow the photo');
+        await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}, {url:'/images/default-avatar.svg', isPrimary:true}]});
+        for (const photos of ['.photo-slide img', '.s-img']) {
+            assert.equal(await page.locator(photos).first().getAttribute('src'), '/images/default-avatar.svg');
+        }
+        assert.ok(await page.locator('#photoTrack').evaluate(el => Math.abs(el.clientWidth - el.clientHeight) < 2), 'photo frame is square');
+        console.log('PASS main photo comes first in a square frame');
         let unblock;
         const stalled = new Promise(resolve => { unblock = resolve; });
         await page.route('**/fixture', async route => {
@@ -133,6 +176,60 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await page.getByText('Currently unavailable',{exact:true}).waitFor();
         assert.equal(await page.locator('#buyBtn').isVisible(), false);
         console.log('PASS unavailable stock disables purchase');
+        await page.route('**/api/products/*/offer', route => {
+            offersSent.push(route.request().postDataJSON().offerAmount);
+            return offersSent.length === 1 ? route.abort() : route.fulfill({json: {}});
+        });
+        const offersSent = [];
+        await openProduct({listingPrice:160});
+        await page.evaluate(()=>window.resolveUser({userId:'buyer'}));
+        const offerSheet = page.locator('#offerModal'), sentSheet = page.locator('#offerSent');
+        const openOffer = () => page.locator('#productActions:not([inert]) #offerBtn').click();
+        // Counts slides instead of measuring one mid-way, which a busy computer can miss.
+        await offerSheet.evaluate(el => {
+            window.slides = 0;
+            el.addEventListener('transitionrun', e => { if (e.target === el && e.propertyName === 'transform') window.slides++; });
+        });
+        const slides = count => page.waitForFunction(n => window.slides === n, count);
+        await openOffer();
+        const scrolled = await page.evaluate(() => scrollY);
+        assert.ok(scrolled > 0, 'the page must be scrolled for the jump check to mean anything');
+        await slides(1);
+        await offerSheet.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+        assert.equal(await page.evaluate(() => scrollY), scrolled, 'opening keeps the scroll position');
+        await page.mouse.click(195, 20);
+        await slides(2);
+        await offerSheet.waitFor({state:'hidden'});
+        await openOffer();
+        await page.keyboard.press('Escape');
+        await offerSheet.waitFor({state:'hidden'});
+        await openOffer();
+        await page.locator('.offer-suggestion').first().click();
+        assert.equal(await page.locator('#sendOfferBtn').textContent(), 'Send offer · $144.00');
+        await page.setViewportSize({width:320,height:568});
+        assert.ok(await page.locator('#offerBody').evaluate(el => el.scrollHeight <= el.clientHeight), 'Send button must not cover the note on a small phone');
+        await page.setViewportSize({width:390,height:844});
+        assert.equal(await offerSheet.locator('.product-size').count(), 0, 'no "Size: undefined"');
+        assert.equal(await page.locator('.offer-suggestion[aria-pressed=true]').count(), 1);
+        for (const [amount, text] of [['160', 'Same as the asking price'], ['200', '$40.00 above asking']]) {
+            await page.locator('#offerInput').fill(amount);
+            assert.equal(await page.locator('#offerHelp').textContent(), text);
+            assert.equal(await page.locator('#sendOfferBtn').isEnabled(), true, 'offers at or above asking can be sent');
+        }
+        await page.locator('#offerInput').fill('100.556');
+        assert.equal(await page.locator('.offer-suggestion[aria-pressed=true]').count(), 0);
+        assert.equal(await page.locator('#sendOfferBtn').textContent(), 'Send offer · $100.56');
+        await page.locator('#sendOfferBtn').click();
+        await page.locator('.offer-help.error', {hasText: 'Check your connection'}).waitFor();
+        await page.locator('#sendOfferBtn').click();
+        await sentSheet.waitFor();
+        await offerSheet.waitFor({state:'hidden'});
+        await sentSheet.locator('.modal-close').click();
+        await sentSheet.waitFor({state:'hidden'});
+        assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+        assert.deepEqual(offersSent, [100.56, 100.56], 'sends exactly the amount shown');
+        assert.equal(await page.locator('body > [inert]').count(), 0, 'closing gives the page back');
+        console.log('PASS mobile offer sheet slides, closes and sends');
         const untrusted = '<img src=x onerror="window.injected=true">';
         await openProduct({listingPrice:100, shipping:{service_name:untrusted}, description:untrusted});
         await page.evaluate(()=>window.resolveUser(null));
