@@ -100,7 +100,7 @@ async function request(path, options = {}) {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** @param {(again?:boolean)=>Promise<boolean>} ensureContact  saves the name and phone in #seller-contact, or says what is missing */
-export async function initBulkUpload(ensureContact) {
+export async function initBulkUpload(ensureContact, rememberBrand) {
     const first = await request('/api/bulk', { signal: AbortSignal.timeout?.(TIME_LIMIT) }).catch(() => null);
     await stylesReady;
     const form = document.querySelector('.listing-layout');
@@ -632,6 +632,7 @@ export async function initBulkUpload(ensureContact) {
         // desk: the server's newest, if it sent one
         finishPosting(live, failed, desk) {
             posting = false;
+            live.forEach(({ id }) => rememberBrand(items.find((item) => item.id === id)?.brand)); // Before take() drops them
             results = { live: [...(results?.live ?? []), ...live], failed };
             if (desk) take(desk);
             if (changed) saveSoon(); // A photo that finished uploading meanwhile

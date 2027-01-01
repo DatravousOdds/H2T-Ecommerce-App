@@ -38,6 +38,7 @@ const FIREBASE = `
     export const collection = (_, name) => name;
     export const doc = () => ({ id: 'p' + String(Date.now()) + String(++ids).padStart(6, '0') });
     export const getDoc = async ({ id }) => ({ id, exists: () => true, data: () => ({ userId: 'seller1', productName: 'Old', category: 'other', categoryMeta: 'other', images: [], shipping: '' }) });
+    export const query = () => {}, where = query, getDocs = async () => ({ docs: [] });
     export const ref = () => {}, uploadString = ref, getDownloadURL = ref, serverTimestamp = ref, setDoc = ref, updateDoc = ref, deleteDoc = ref, runTransaction = ref;`.replace('updateDoc = ref', "updateDoc = async (_, data) => { const answer = await fetch('/test/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }); if (!answer.ok) throw new Error('down'); }");
 const PICTURE = fs.readFileSync(path.join(root, 'images/bulk/dunk.jpg'));
 const photo = name => ({ name, mimeType: 'image/jpeg', buffer: PICTURE });
@@ -1649,6 +1650,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
             const ready = (n, category, price, extra) => ({ ...item, title: n, brand: 'Nike', id: id(`i${n}`), photoIds: [id(`p${n}`)], category, size: { sneakers: '10', apparel: 'M' }[category.split('-')[1]] ?? '', condition: 'like new', price, description: 'Worn twice', checked: true, ...extra });
             const batch = () => [ready('A', 'men-sneakers', 100), ready('B', 'men-apparel', 50, { ship: 'own' }), ready('C', 'women-bags', 200, { price: null })];
             let zip = 20000;
+            let rev = 0; // Never the same twice, or a late save from the page before would land on this desk
             const address = () => ({ address: '1 Main St', city: 'Austin', state: 'TX', zipCode: String(zip++), country: 'US', phoneNumber: '5555550123' });
             const open = async (items, { ship = 'prepaid', profile = { firstName: 'Jordan', lastName: 'Lee', shipping: address() }, at = '#bulk-review', unsorted = [], on = page } = {}) => {
                 hook = null;
@@ -1658,7 +1660,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 await on.goto('about:blank');
                 store.clear();
                 store.set('userProfiles/seller1', profile);
-                store.set('bulkDesks/seller1', { rev: 1, ship, unsorted, items, updatedAt: 1 });
+                store.set('bulkDesks/seller1', { rev: rev += 100, ship, unsorted, items, updatedAt: 1 });
                 await on.goto(home + at);
                 await on.locator(at === '#bulk-review' ? '.bulk-count' : '.bulk h2:visible').first().waitFor();
                 await pause(on);
@@ -1685,7 +1687,7 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
 
             if (part === 'posting') {
                 // The last look: what goes live, for how much, and what its label costs
-                await open(batch().map((one, i) => ({ ...one, quantity: i ? 1 : 2 })));
+                await open(batch().map((one, i) => ({ ...one, quantity: i ? 1 : 2, brand: one.title === 'B' ? 'Corteiz' : 'Nike' })));
                 assert.equal(await bar('post').textContent(), 'Post all ready (2)');
                 await look();
                 onPost();
@@ -1705,6 +1707,10 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 assert.equal(await page.evaluate(() => document.activeElement.textContent), '2 listings are live');
                 assert.equal(await page.locator('.bulk-done a').first().getAttribute('href'), `/shop/product.html?id=${id('iA')}`);
                 await shot(page, 'live');
+                assert.deepEqual(await page.evaluate(() => {
+                    document.getElementById('brand').dispatchEvent(new Event('input'));
+                    return [...document.querySelectorAll('#brandOptions li')].slice(0, 3).map(({ textContent }) => textContent);
+                }), ["Brands you've used", 'Corteiz', 'Streetwear'], 'the one-item form remembers a brand posted here');
                 // The last one, and saving still works after the server changed the desk
                 await page.locator('[data-field="price"]').fill('200');
                 await saved();

@@ -532,7 +532,7 @@ initListingSummary(readListingDraft, imageGridContainer, currentUser?.idToken);
 
 // Loaded without waiting, so trouble with bulk upload never holds up the form
 if (currentUser && !isEditing && !authRequestId) {
-    import('./bulkUpload.js').then(({ initBulkUpload }) => initBulkUpload(ensureSellerContact))
+    import('./bulkUpload.js').then(({ initBulkUpload }) => initBulkUpload(ensureSellerContact, rememberBrand))
         .catch(error => console.error('Bulk upload is unavailable:', error));
 }
 
