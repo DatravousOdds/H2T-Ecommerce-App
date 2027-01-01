@@ -13,6 +13,7 @@ import { createBatchSide } from './bulkSide.js';
 
 const SAVE_DELAY = 800;
 const UPLOADS_AT_ONCE = 4; // the server refuses a 9th
+const PHOTO_QUALITY = 0.85; // what the server saves at, so sending more only takes longer
 const UPLOAD_TRIES = 3;
 const HASHES = { add: '#bulk', group: '#bulk-group', review: '#bulk-review', post: '#bulk-post', saved: '#bulk-saved' }; // Each screen's address
 const TOAST_MS = 6000;
@@ -446,7 +447,7 @@ export async function initBulkUpload(ensureContact, rememberBrand) {
     async function upload(photo) {
         try {
             if (!photo.url) {
-                photo.file = await shrinkPhoto(photo.file);
+                photo.file = await shrinkPhoto(photo.file, PHOTO_QUALITY);
                 if (!photos.includes(photo)) return ''; // Removed meanwhile
                 photo.url = URL.createObjectURL(photo.file);
                 draw();
