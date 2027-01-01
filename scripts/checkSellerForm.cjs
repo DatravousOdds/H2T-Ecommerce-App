@@ -312,7 +312,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         assert.equal(await page.locator('#errorText').textContent(), '', 'a good pick clears the message');
         const small = 'data:image/jpeg;base64,' + Buffer.from('small').toString('base64');
         assert.deepEqual(await added.evaluateAll(images => images.map(image => image.getAttribute('src'))), [small, 'data:image/png;base64,AAAA', small]);
-        const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true };
+        const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, initialQuality: 1, useWebWorker: true };
         assert.deepEqual(await page.evaluate(() => window.shrunk), [['just-fits.jpg', 'image/jpeg', options], ['fails.png', 'image/png', options], ['no-type.webp', 'image/webp', options]]);
         console.log('PASS photos refused, shrunk, or kept as they are when shrinking fails');
 

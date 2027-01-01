@@ -261,10 +261,11 @@ const desk = () => store.get('bulkDesks/seller1') ?? { rev: 0, ship: 'prepaid', 
                 window.made = 0;
                 const real = URL.createObjectURL;
                 URL.createObjectURL = (...file) => { window.made++; return real.apply(URL, file); };
-                window.imageCompression = file => new Promise(done => { window.shrunk = () => done(file); });
+                window.imageCompression = (file, { initialQuality }) => new Promise(done => { window.quality = initialQuality; window.shrunk = () => done(file); });
             });
             await choose(['slow.jpg']);
             await page.waitForFunction(() => window.shrunk);
+            assert.equal(await page.evaluate(() => window.quality), 0.85, 'sent no better than the server keeps it');
             await page.click('[data-bulk="clear"]');
             await page.evaluate(() => window.shrunk());
             await page.waitForTimeout(100);

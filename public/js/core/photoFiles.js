@@ -75,7 +75,8 @@ async function heicToJpeg(file, failuresWhenPicked) {
 let lastHeic = Promise.resolve();
 
 // Always gives back a photo every browser can show. Throws if a HEIC can't be opened.
-export async function shrinkPhoto(file) {
+// quality: how much of the photo's detail to keep, up to 1
+export async function shrinkPhoto(file, quality = 1) {
     if (HEIC_TYPES.includes(getFileType(file))) {
         const heic = file;
         const failuresWhenPicked = failedDownloads;
@@ -91,6 +92,7 @@ export async function shrinkPhoto(file) {
         return await imageCompression(file, {
             maxSizeMB: 1,
             maxWidthOrHeight: MAX_IMAGE_SIDE,
+            initialQuality: quality,
             useWebWorker: true
         });
     } catch (err) {
