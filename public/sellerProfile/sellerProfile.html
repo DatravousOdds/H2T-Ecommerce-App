@@ -31,26 +31,16 @@
     </section>
     <!-- End of Navbar -->
 
-    <main class="home-page-layout">
-    <section class="seller-header section-p1">
-      <!-- Branded gradient by default; swapped for the seller's own banner
-           image when the profile has one (see renderSellerHeader). -->
-      <div class="seller-banner" id="seller-banner"></div>
+    <main>
+    <section class="seller-hero" id="seller-hero">
+      <!-- Dark gradient by default. Becomes the seller's cover photo, or a wall
+           of their listing photos when they have no cover (see sellerProfile.js). -->
+      <div class="seller-hero-backdrop" id="seller-hero-backdrop"></div>
+      <div class="seller-hero-cover"><div id="seller-hero-photos"></div></div>
 
-      <div class="seller-identity-row">
+      <div class="seller-hero-content">
         <img src="/images/default-avatar.svg" alt="" class="seller-avatar" id="seller-picture" />
 
-        <div class="seller-actions">
-          <a class="seller-secondary-btn" id="view-offers-link" href="#" style="display: none">View Offers</a>
-          <!-- Starts disabled as a neutral placeholder: whether the viewer
-               already follows this seller isn't known until init resolves it,
-               so it must not claim "Follow" or accept clicks before then. -->
-          <button type="button" class="follow-btn is-pending" id="follow-btn" aria-pressed="false" aria-busy="true" disabled>Follow</button>
-        </div>
-      </div>
-      <p class="follow-error" id="follow-error" role="alert" hidden></p>
-
-      <div class="seller-header-info">
         <div class="seller-username-row">
           <h1 class="seller-username" id="seller-username">
             <span class="skeleton skeleton-line medium"></span>
@@ -71,6 +61,9 @@
         </div>
 
         <p class="seller-bio" id="seller-bio" hidden></p>
+        <button type="button" class="seller-bio-toggle" id="seller-bio-toggle" aria-expanded="false" aria-controls="seller-bio" hidden>Read more</button>
+
+        <div class="seller-website-links" id="seller-website-links" style="display: none"></div>
 
         <ul class="seller-stats" aria-label="Seller stats">
           <!-- "–" until real numbers arrive, so nothing reads as a real 0. -->
@@ -80,11 +73,19 @@
           <li><strong id="seller-following-count">–</strong> <span>Following</span></li>
         </ul>
 
-        <div class="seller-website-links" id="seller-website-links" style="display: none"></div>
+        <div class="seller-actions">
+          <!-- Starts disabled as a neutral placeholder: whether the viewer
+               already follows this seller isn't known until init resolves it,
+               so it must not claim "Follow" or accept clicks before then. -->
+          <button type="button" class="follow-btn is-pending" id="follow-btn" aria-pressed="false" aria-busy="true" disabled>Follow</button>
+          <a class="seller-secondary-btn" id="view-offers-link" href="#" style="display: none">View Offers</a>
+        </div>
+        <p class="follow-error" id="follow-error" role="alert" hidden></p>
       </div>
     </section>
 
-    <section class="seller-not-found section-p1" id="seller-not-found" hidden>
+    <div class="home-page-layout">
+    <section class="seller-not-found" id="seller-not-found" hidden>
       <div class="seller-listings-state" role="alert">
         <i class="fa-solid fa-user-slash" aria-hidden="true"></i>
         <h1>This seller isn't available</h1>
@@ -93,16 +94,13 @@
       </div>
     </section>
 
-    <section class="seller-listings-section section-p1" id="seller-listings-section">
+    <section class="seller-listings-section" id="seller-listings-section">
       <div class="seller-listings-heading">
         <h2 class="seller-listings-header">Listings</h2>
-        <!-- The buyer is never charged for shipping (a prepaid label's rate
-             comes out of the seller's payout -- see purchaseShippingLabel in
-             server.js), so this is stated once here instead of on every tile. -->
-        <span class="seller-listings-note"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Free shipping on every item</span>
       </div>
       <div class="seller-listings-grid" id="seller-listings-grid"></div>
     </section>
+    </div>
     </main>
 
     <!-- Newsletter -->

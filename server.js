@@ -1961,6 +1961,7 @@ app.get("/api/sellers/:id/public-profile", async (req, res) => {
       // profile. Seller-writable, and the page calls .replace() on it, so only
       // a string gets through -- anything else would break the whole page.
       backgroundImage: typeof profile.backgroundImage === "string" ? profile.backgroundImage : "",
+      bio: typeof profile.bio === "string" ? profile.bio.trim() : "",
       // Two distinct badges: Verified Seller (badge-verified-solid-shield.svg)
       // reflects identity verification at signup; Trusted Seller (shield-logo.svg)
       // is earned via a track record and is derived from cleanSalesCount, which
