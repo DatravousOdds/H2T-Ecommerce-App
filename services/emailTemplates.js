@@ -535,9 +535,7 @@ const notificationTemplates = {
 };
 
 // Marketing emails go to opted-in users only, sent by scripts/sendOutreach.js.
-// Kept out of notificationTemplates on purpose: POST /send/update lets a
-// client pick any type templateBuilder() serves, and these must not be
-// reachable that way.
+// Kept out of notificationTemplates so only the outreach script sends them.
 const marketingTemplates = {
 
   // To opted-in users with no published listing. Fee claims mirror the
@@ -601,7 +599,8 @@ const marketingTemplates = {
 };
 
 function templateBuilder(notificationType, data) {
-  const build = notificationTemplates[notificationType];
+  // Own keys only, so built-in object names never count as templates
+  const build = Object.hasOwn(notificationTemplates, notificationType) ? notificationTemplates[notificationType] : null;
   if (!build) return null;
   return build(data || {});
 }

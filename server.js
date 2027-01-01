@@ -15,6 +15,7 @@ const { quoteRates, createLabel, toV2LabelId, getLabelTracking } = require('./se
 const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate } = require('./services/shipstationTracking');
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
+const { validUsername } = require('./services/usernames');
 const { emptyUserTally, tallyUser, summarizeOrders, averageReviewMs, summarizeDisputes, summarizeSellerDebt, countQueues, CAPTURED, itemValueCents } = require('./services/adminStats');
 const { getProfileReviews } = require('./services/profileReviews');
 const { addBusinessDays } = require('./services/businessDays');
@@ -656,43 +657,49 @@ async function grantFreeAuthCheckIfEligible(uid) {
 }
 
 
+// Sends the signup welcome email once per account, to the account's own
+// address and with its own username. The browser calls it right after signup.
 app.post('/send/update', verifyAuth, async (req, res) => {
-  const { notificationType, metadata } = req.body;
+  const { notificationType } = req.body;
 
-  if (!notificationType) {
-    return res.status(400).json({ success: false, message: 'Missing notificationType' });
+  if (notificationType !== 'ACCOUNT_CREATED') {
+    return res.status(400).json({ success: false, message: 'Unknown notificationType' });
   }
 
   try {
     const userRecord = await admin.auth().getUser(req.token.uid);
-    const template = templateBuilder(notificationType, { firstName: userRecord.displayName, ...metadata });
+    const welcomeRef = db.collection('welcomeEmails').doc(req.token.uid);
+    const first = await db.runTransaction(async (tx) => {
+      if ((await tx.get(welcomeRef)).exists) return false;
+      tx.set(welcomeRef, { sentAt: admin.firestore.FieldValue.serverTimestamp() });
+      return true;
+    });
 
-    if (!template) {
-      return res.status(400).json({ success: false, message: 'Unknown notificationType' });
+    // The free check doesn't wait on the email, and grants itself only once.
+    // A failure here shouldn't surface as a "failed to send email" error to a
+    // user whose account was actually fine.
+    try {
+      await grantFreeAuthCheckIfEligible(req.token.uid);
+    } catch (error) {
+      console.error(`Failed to grant free auth check to ${req.token.uid}:`, error);
     }
+    if (!first) return res.json({ success: true });
 
-    await resendClient.emails.send({
+    // The username saved at signup; any other name gets the template's plain greeting
+    const firstName = validUsername(userRecord.displayName) ? userRecord.displayName : undefined;
+    const template = templateBuilder(notificationType, { firstName });
+    const { error } = await resendClient.emails.send({
       from: 'noreply@hexxo.store',
       to: userRecord.email,
       // The welcome email invites replies, so they can't go to noreply@.
-      ...(notificationType === 'ACCOUNT_CREATED' && process.env.ADMIN_EMAIL && { replyTo: process.env.ADMIN_EMAIL }),
+      ...(process.env.ADMIN_EMAIL && { replyTo: process.env.ADMIN_EMAIL }),
       subject: template.subject,
       html: template.html
     });
+    // Resend reports a failure instead of throwing. The signup itself is fine.
+    if (error) console.error(`Welcome email to ${req.token.uid} was not sent:`, error);
 
-    if (notificationType === 'ACCOUNT_CREATED') {
-      sendAdminNotification('NEW_SIGNUP', { firstName: userRecord.displayName, email: userRecord.email });
-
-      // Isolated from the welcome-email try/catch above -- a credit-grant
-      // failure shouldn't surface as a "failed to send email" error to a user
-      // whose account (and welcome email) were actually fine.
-      try {
-        await grantFreeAuthCheckIfEligible(req.token.uid);
-      } catch (error) {
-        console.error(`Failed to grant free auth check to ${req.token.uid}:`, error);
-      }
-    }
-
+    sendAdminNotification('NEW_SIGNUP', { firstName: userRecord.displayName, email: userRecord.email });
     res.json({ success: true });
   } catch (error) {
     console.error('Error sending email:', error);
