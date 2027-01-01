@@ -4396,6 +4396,7 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
       if (typeof item.listingId !== 'string' || !/^[\w-]{1,128}$/.test(item.listingId)) {
         return res.status(400).json({ error: "Listing required" });
       }
+      await inventory.releaseOwn(db, stripe, item.listingId, req.token.uid, stripeLive);
       listing = (await db.collection("listings").doc(item.listingId).get()).data();
       if (!listing) return res.status(404).json({ error: "Listing not found" });
       if (listing.userId === req.token.uid) return res.status(400).json({ error: "Cannot buy your own listing" });
@@ -4472,6 +4473,20 @@ app.post("/create-checkout-session", verifyAuth, async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 })
+
+// Sent as the buyer leaves checkout, so the item goes straight back on sale.
+// If it never arrives, the 15-minute hold runs out as before.
+app.post('/checkout/release', verifyAuth, async (req, res) => {
+  const { paymentIntentId } = req.body;
+  if (typeof paymentIntentId !== 'string' || !/^pi_\w{1,128}$/.test(paymentIntentId)) return res.sendStatus(400);
+  try {
+    await inventory.releaseCheckout(db, stripe, paymentIntentId, req.token.uid, stripeLive);
+    res.sendStatus(204);
+  } catch (error) {
+    console.error('Checkout hold not released', paymentIntentId, error.message);
+    res.sendStatus(500);
+  }
+});
 
 app.get('/checkout/session', async (req, res) => {
     const { sessionId } = req.query;
@@ -4616,6 +4631,8 @@ app.post("/order-summary", verifyAuth, async(req, res) => {
         });
       }
 
+      // Checkout loads this first, so a refresh must free the buyer's own hold here too.
+      await inventory.releaseOwn(db, stripe, listingId, req.token.uid, stripeLive);
       const docRef = await db.collection("listings").doc(listingId).get();
       const listing = docRef.data();
       if (!listing) return res.status(404).json({message: 'Listing not found'});

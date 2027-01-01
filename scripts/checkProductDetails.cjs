@@ -32,6 +32,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
             if (url.pathname === '/js/api/firebase-client.js') return js(`
                 export const db={}, doc=()=>{}, where=()=>{}, query=()=>{}, collection=()=>{},
                     deleteDoc=()=>{}, addDoc=()=>{}, orderBy=()=>{}, limit=()=>{},
+                    onSnapshot=(_ref, next)=>{ window.stockChanged=data=>next({data:()=>data}); return ()=>{ window.stopped=true; }; },
                     getCountFromServer=()=>new Promise(()=>{}), getDocs=()=>new Promise(()=>{});
                 export async function getDoc() {
                     const data = await (await fetch('/fixture')).json();
@@ -176,6 +177,20 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await page.getByText('Currently unavailable',{exact:true}).waitFor();
         assert.equal(await page.locator('#buyBtn').isVisible(), false);
         console.log('PASS unavailable stock disables purchase');
+        const held = {status:'active', listingPrice:100, quantity:1, reservedQuantity:1};
+        await openProduct(held);
+        await page.evaluate(()=>window.resolveUser(null));
+        await page.getByText('Currently unavailable',{exact:true}).waitFor();
+        await page.evaluate(item=>window.stockChanged(item), held);
+        await page.getByText(/Someone is checking out/).waitFor();
+        assert.equal(await page.locator('#buyBtn').count(), 0);
+        await page.evaluate(item=>window.stockChanged({...item, quantity:0, reservedQuantity:0}), held);
+        await page.getByText('Currently unavailable',{exact:true}).waitFor();
+        await page.evaluate(item=>window.stockChanged({...item, reservedQuantity:0}), held);
+        await page.locator('#buyBtn').waitFor();
+        assert.equal(await page.getByText(/Currently unavailable|Someone is/).count(), 0);
+        assert.equal(await page.evaluate(()=>window.stopped), true);
+        console.log('PASS held item says why and comes back by itself');
         await page.route('**/api/products/*/offer', route => {
             offersSent.push(route.request().postDataJSON().offerAmount);
             return offersSent.length === 1 ? route.abort() : route.fulfill({json: {}});

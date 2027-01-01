@@ -40,7 +40,7 @@ vm.runInNewContext([
   Date: class extends Date { static now() { return now; } },
   ...require("../services/releaseDates"),
   canPurchase: require('../public/js/core/inventory.mjs').canPurchase,
-  inventory: { reserve: async () => { throw Error("Test checkout must leave live inventory alone"); } },
+  inventory: { releaseOwn: async () => {}, reserve: async () => { throw Error("Test checkout must leave live inventory alone"); } },
   isAuthenticationEligible: () => false,
   db: { collection: name => ({ doc: id => ({ get: async () => ({
     exists: !!records[name][id], data: () => records[name][id]
