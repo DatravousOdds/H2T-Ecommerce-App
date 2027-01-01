@@ -95,8 +95,9 @@
 
           <div class="single-pro-image">
             <div class="product-photo">
-              <div class="skeleton skeleton-image image-load-skeleton" aria-hidden="true"></div>
-              <img fetchpriority="high" width="100%" id="MainImg" alt="" />
+              <!-- One slide per photo, added by product.js -->
+              <div class="photo-track" id="photoTrack" role="group" aria-label="Product photos"></div>
+              <span class="photo-counter" id="photoCounter" aria-live="polite"></span>
 
               <div class="liked" id="mainImageLiked">
                 <i class="fa-regular fa-heart"></i>
@@ -430,7 +431,7 @@
     <!-- ===== MODALS ===== -->
     <div class="modal-overlay">
       <div class="modal" id="reviewModal" style="display: none;">...</div>
-      <div class="offer-modal" id="offerModal" aria-modal="true">
+      <div class="offer-modal" id="offerModal" role="dialog" aria-modal="true" aria-label="Make offer" tabindex="-1">
       <div class="offer-header">
         <h2>Make offer</h2>
         <button type="button" class="modal-close" aria-label="close button">
@@ -441,7 +442,7 @@
       </div>
       </div>
       
-      <div class="offer-sent" id="offerSent">
+      <div class="offer-sent" id="offerSent" role="dialog" aria-modal="true" aria-label="Offer sent" tabindex="-1">
         <div class="offer-header">
           <h2>Offer sent</h2>
           <button type="button" class="modal-close" aria-label="close button">
@@ -453,7 +454,7 @@
             <i class="fa-solid fa-paper-plane"></i>
           </div>
           <div class="offer-tooltip" id="offerTooltip">
-            <p>We will notify the seller of your offer. Seller has 24 hours to accept or decline your offer</p>
+            <p>We will notify the seller of your offer. The seller has 24 hours to accept or decline.</p>
           </div>
           <button class="send-offer-btn" id="viewOffersBtn" type="button">View offers</button>
         </div>

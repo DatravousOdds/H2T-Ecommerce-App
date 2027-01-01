@@ -2478,7 +2478,7 @@ button:disabled {
   padding: 1rem;
   background-color: #F2F2F2;
 }
-.lf-wrapper li a {
+.lf-wrapper li :is(a, button) {
   flex: 1;
   display: flex;
   align-items: center;
@@ -10459,7 +10459,7 @@ input:checked + .slider:before {
     font-size: 16px;
   }
 
-  .lf-wrapper li a {
+  .lf-wrapper li :is(a, button) {
     min-height: 49px;
   }
 

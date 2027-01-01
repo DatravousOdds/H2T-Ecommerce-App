@@ -25,6 +25,7 @@ const fakeFirebase = (person, holdLogin) => {
     onSnapshot: "(query, next) => { setTimeout(() => next(none)); return () => {}; }",
     getDoc: "async () => ({ exists: () => !!person, data: () => person })",
     getDocs: "async () => none",
+    signOut: "async () => {}",
     Timestamp: "{ now: () => ({ toDate: () => new Date() }), fromDate: (date) => ({ toDate: () => date }) }",
   };
   return `const person = ${JSON.stringify(person)};
@@ -307,6 +308,15 @@ const checks = {
     await page.evaluate(() => addEventListener("click", (e) => e.preventDefault()));
     await page.click(row("purchases"), { modifiers: ["ControlOrMeta"] });
     await shows(page, "/profile profile");
+  },
+  async "Space on Log out signs out and goes home"(browser) {
+    const page = await open(browser, PHONE);
+    await page.goto(`${SITE}/profile`);
+    await Promise.all([headerReady(page), profileReady(page)]);
+    await page.evaluate(() => localStorage.setItem("probe", "1"));
+    await page.locator("#logout-btn > *").press("Space");
+    await page.waitForURL(`${SITE}/`, { timeout: 5000 });
+    assert.strictEqual(await page.evaluate(() => localStorage.getItem("probe")), null, "saved data is cleared");
   },
   async "sections are read in the order they appear"(browser) {
     const page = await open(browser, PHONE);
