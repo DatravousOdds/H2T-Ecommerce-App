@@ -2,6 +2,9 @@
 
 
 
+/* 60% light neutrals, 30% black, 10% red. The same colors as bulk upload. */
+html body { background: #f0eded; } /* html, or Bootstrap's white wins: it loads later */
+
 main {
     width: 100%;
     max-width: 1200px;
@@ -20,6 +23,7 @@ input, p, label {
     padding: 1rem;
     margin: 0;
     margin-bottom: 1rem;
+    background: #fff;
 }
 
 nav {
@@ -66,16 +70,15 @@ section {
     border-radius: 50%;
     display: grid;
     place-items: center;
-    background: #f3f2f2;
-    color: #666;
+    background: #1a1a1a;
+    color: #fff;
     font-family: var(--primary-font);
     font-size: 0.8125rem;
     font-weight: 700;
 }
 
 .done .step-num {
-    background: var(--color-status-success-light);
-    color: var(--color-status-success);
+    background: var(--color-status-success);
 }
 
 section h4 {
@@ -166,8 +169,8 @@ section p {
     width: 100%;
     aspect-ratio: 1;
     padding: 10px;
-    background-color: #fff;
-    border: 2px dashed rgba(0, 0, 0, 0.1);
+    background-color: #f5f3f3;
+    border: 2px dashed #cfc9c9;
     border-radius: 8px;
     display: flex;
     align-items: center;
@@ -392,7 +395,7 @@ section p {
 
 .optional-label {
     font-size: 0.75rem;
-    color: #a0a0a0;
+    color: #666;
     font-weight: normal;
 }
 
@@ -648,11 +651,12 @@ button {
 }
 
 .draft-btn {
-    background-color: #fff !important;
-    color: #333 !important;
+    border-color: #2b272b !important;
+    background-color: #2b272b !important;
+    color: #fff !important;
 }
 .draft-btn:hover {
-    background-color: #f0f0f0 !important;
+    background-color: #000 !important;
 }
 
 .post-btn {
@@ -672,19 +676,21 @@ button {
 .listing-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 40px;
+    gap: 28px;
     align-items: start;
 }
 
 .listing-form {
     display: flex;
     flex-direction: column;
-    gap: 36px;
+    gap: 16px;
     min-width: 0;
 }
 
 .listing-form section {
-    padding: 0;
+    padding: 24px;
+    border-radius: 16px;
+    background: #fff;
     scroll-margin-top: 1rem;
 }
 
@@ -709,8 +715,8 @@ button {
 }
 
 .summary-item {
-    border: 1px solid #ebe7e7;
-    border-radius: 8px;
+    border-radius: 12px;
+    background: #fff;
     overflow: hidden;
 }
 
@@ -769,16 +775,11 @@ button {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: var(--color-status-success-light);
-    color: var(--color-status-success);
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: #191619;
+    color: #fff;
     font-variant-numeric: tabular-nums;
-}
-
-.summary-takehome.empty {
-    background: #faf8f8;
-    color: #666;
 }
 
 #summaryTakeHome {
@@ -809,7 +810,7 @@ button {
 }
 
 .summary-checklist button:hover {
-    background: #faf8f8;
+    background: #e4e0e0;
 }
 
 .summary-checklist .done button {
@@ -822,7 +823,7 @@ button {
     height: 18px;
     display: grid;
     place-items: center;
-    border: 1.5px solid #ebe7e7;
+    border: 1.5px solid #a39c9c;
     border-radius: 50%;
     color: #fff;
     font-size: 0.6875rem;
@@ -919,14 +920,14 @@ button {
         text-transform: none;
     }
 
-    .summary-takehome,
-    .summary-takehome.empty {
+    .summary-takehome {
         grid-area: 2 / 1;
         flex-wrap: wrap;
         justify-content: flex-start;
         gap: 0 6px;
         padding: 0;
         background: none;
+        color: #1a1a1a;
         font-size: 0.75rem;
     }
 
@@ -950,6 +951,10 @@ button {
 }
 
 @media (max-width: 560px) {
+    .listing-form section {
+        padding: 20px 16px;
+    }
+
     .images-grid-container {
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 8px;

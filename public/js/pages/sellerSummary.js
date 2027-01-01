@@ -62,6 +62,10 @@ function renderPromotion(promo, priceText, estimate) {
     }
 }
 
+// Bulk upload shows the same fees
+let gotPromotion;
+export const promotionReady = new Promise((resolve) => { gotPromotion = resolve; });
+
 export function initListingSummary(readDraft, photoGrid, idToken) {
     let promotion;
 
@@ -87,7 +91,8 @@ export function initListingSummary(readDraft, photoGrid, idToken) {
         setText('summaryTakeHome', net);
         setText('breakdownPrice', formatCents(estimate?.priceCents ?? 0));
         setText('breakdownTakeHome', net);
-        if (promotion) renderPromotion(promotion, draft.priceText, estimate);
+        // Bulk upload shows this banner too, where this form's price means nothing
+        if (promotion) document.body.classList.contains('bulk-open') ? renderPromotion(promotion) : renderPromotion(promotion, draft.priceText, estimate);
         takeHome.classList.toggle('empty', !estimate);
         labelNote.hidden = !draft.prepaid;
 
@@ -142,6 +147,7 @@ export function initListingSummary(readDraft, photoGrid, idToken) {
             promotion = {};
             status.textContent = 'Showing standard fees. Any eligible waiver will apply at checkout.';
         }
+        gotPromotion(promotion);
         refresh();
     }
     loadPromotion();

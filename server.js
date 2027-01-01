@@ -11,7 +11,7 @@ const nodemailer = require("nodemailer");
 const resend = require("resend")
 const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY)
 
-const { getWalletCarrierCodes, getRatesForCarrier, createLabel, toV2LabelId, getLabelTracking } = require('./services/shipstation');
+const { quoteRates, createLabel, toV2LabelId, getLabelTracking } = require('./services/shipstation');
 const { TRACK_EVENT_RESOURCE_TYPE, DELIVERED, parseLabelId, planTrackingUpdate } = require('./services/shipstationTracking');
 const { verifyShipstationWebhook } = require('./services/shipstationWebhookAuth');
 const { templateBuilder } = require('./services/emailTemplates');
@@ -24,21 +24,6 @@ const { renderProductPage, renderProductSitemap } = require('./services/productP
 const { renderBrands, renderReleases } = require("./services/catalogPages");
 const { renderShopPage } = require('./services/shopPage');
 const { isReleaseLive, NOT_RELEASED_MESSAGE } = require('./services/releaseDates');
-
-// Hexxo only lists clothing/accessories, so USPS's restricted-content rate
-// classes (media mail and its close relatives) are never legitimate for a
-// listing and should never reach the seller's courier picker. Matching on
-// single words with a boundary check rather than the full USPS product name
-// since carriers are inconsistent about exact naming.
-const RESTRICTED_COURIER_KEYWORD_PATTERNS = [/\bmedia\b/, /\blibrary\b/, /\bbound printed matter\b/];
-
-function isRestrictedCourierRate(rate) {
-  // Normalize hyphens/underscores to spaces so "USPS Media Mail" and
-  // ShipStation's snake_case serviceCode ("usps_media_mail") both match the
-  // same way.
-  const haystack = `${rate.serviceName ?? ""} ${rate.serviceCode ?? ""}`.toLowerCase().replace(/[-_]/g, " ").replace(/\s+/g, " ");
-  return RESTRICTED_COURIER_KEYWORD_PATTERNS.some((pattern) => pattern.test(haystack));
-}
 
 
 
@@ -623,6 +608,29 @@ app.post("/api/welcome", signupHandler(db, resendClient, stripeLive));
 app.get("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 app.post("/api/newsletter", verifyAuth, preferenceHandler(resendClient));
 require("./services/usernames").registerUsernameRoutes(app, db, verifyAuth);
+// Off on the live site until bulk upload is finished
+if (process.env.BULK_UPLOAD === "on") {
+  const { createBulkUpload, registerBulkRoutes } = require("./services/bulkUpload");
+  const { createSorter } = require("./services/bulkUpload/sorter");
+  const { createCatalog, createSpend } = require("./services/verifiedCheck/catalog");
+  const { createGemini } = require("./services/gemini");
+  const { project_id: projectId, client_email, private_key } = JSON.parse(process.env.FIREBASE_CONFIG);
+  const bulkUpload = createBulkUpload({
+    db,
+    // Named, because the default bucket isn't the one listing photos live in
+    bucket: admin.storage().bucket("ecom-website-94d87"),
+    quoteRates,
+    sortPhotos: createSorter({ askGemini: createGemini({ projectId, credentials: { client_email, private_key } }) }),
+    // Bulk upload stops at 800 of the site's 1,000 lookups a month, and name searches earlier, because codes are worth more
+    catalog: createCatalog({ db, apiKey: process.env.KICKDB_KEY, spend: createSpend({ db, limits: { code: 800, name: 600 } }) }),
+  });
+  registerBulkRoutes(app, bulkUpload, verifyAuth);
+  // Only on the live site, which Render marks itself: a developer's computer shares its photos
+  if (process.env.RENDER) bulkUpload.sweepDaily();
+} else {
+  // The listing and account pages ask. Never cached, or it would look off after it's switched on.
+  app.get("/api/bulk", (req, res) => res.set("Cache-Control", "no-store").json({ desk: null }));
+}
 
 // New accounts get one free Tier 1 (QuickCheck) authentication. Granted here
 // -- server-side, the first time ACCOUNT_CREATED fires for a uid -- rather
@@ -1362,18 +1370,7 @@ app.get('/carriers', async (req, res) => {
 
 app.post('/rates/compare', async (req, res) => {
   try {
-   const codes = await getWalletCarrierCodes();
-
-   const rates = codes.map(code => getRatesForCarrier(code, req.body));
-   const carrierRates = await Promise.allSettled(rates);
-   carrierRates.forEach((result, i) => {
-     if (result.status === "rejected") console.error(`No rates from ${codes[i]}:`, result.reason.message);
-   });
-   // Otherwise a ShipStation outage reaches the seller as "no rates for this package".
-   if (carrierRates.every(result => result.status === "rejected")) throw new Error("every carrier failed");
-   const lowestRates = carrierRates.filter(carrier => carrier.status === "fulfilled").map(v => v.value).flat().filter(rate => !isRestrictedCourierRate(rate)).sort((a, b) => (a.shipmentCost + a.otherCost) - (b.shipmentCost + b.otherCost))
-
-   return res.json(lowestRates);
+   return res.json(await quoteRates(req.body));
 
   } catch (error) {
     console.error('Could not load shipping rates:', error.message);

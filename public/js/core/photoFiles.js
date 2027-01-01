@@ -84,6 +84,9 @@ export async function shrinkPhoto(file) {
         file = await jpeg;
     }
 
+    // imageCompression refuses a photo that doesn't say what it is, as some Android pickers' don't
+    if (!file.type) file = new File([file], file.name, { type: getFileType(file) });
+
     try {
         return await imageCompression(file, {
             maxSizeMB: 1,

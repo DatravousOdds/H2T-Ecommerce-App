@@ -15,11 +15,13 @@ function pausedError() {
   return error;
 }
 
-async function kicksFetch(url, apiKey) {
+// `signal` lets a caller stop waiting, e.g. AbortSignal.timeout(ms)
+async function kicksFetch(url, apiKey, { signal } = {}) {
   if (Date.now() < pausedUntil) throw pausedError();
 
   const response = await fetch(url, {
-    headers: { 'Authorization': `Bearer ${apiKey}` }
+    headers: { 'Authorization': `Bearer ${apiKey}` },
+    signal
   });
 
   if (response.status === 401 || response.status === 429) {
@@ -36,4 +38,7 @@ async function kicksFetch(url, apiKey) {
   return response;
 }
 
-module.exports = { kicksFetch };
+// So a caller that counts its requests doesn't count one that won't be sent
+const kicksPaused = () => Date.now() < pausedUntil;
+
+module.exports = { kicksFetch, kicksPaused };
