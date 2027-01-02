@@ -8471,6 +8471,40 @@ details h3 {
 
 /* Products Section */
 
+/* Bulk upload's unposted items, above the drafts table */
+#bulk-drafts:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 1rem;
+  padding: 16px;
+  border-radius: 12px;
+  background: #f0eded;
+}
+
+#bulk-drafts p {
+  margin: 0;
+  color: #1a1a1a;
+}
+
+#bulk-drafts p + p {
+  margin-top: 4px;
+  color: #5c5c5c;
+  font-size: 0.875rem;
+}
+
+#bulk-drafts .btn {
+  width: auto;
+}
+
+@media (max-width: 640px) {
+  #bulk-drafts .btn {
+    width: 100%;
+  }
+}
+
 #draft-products-table .progress-bar {
   border-radius: var(--border-radius-md);
   background-color: var(--border-gray);

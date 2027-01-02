@@ -187,6 +187,26 @@ async function initializeCheckout() {
     }
 };
 
+// Lets go of the item when the buyer leaves without paying. Not while paying:
+// a bank check can also leave the page, and that payment must go through.
+window.addEventListener('pagehide', () => {
+    if (paying || isAuthPayment || !paymentIntentId) return;
+    fetch('/checkout/release', {
+        method: 'POST',
+        keepalive: true, // lets the request finish after the page is gone
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${currentUser.idToken}`
+        },
+        body: JSON.stringify({ paymentIntentId })
+    }).catch(() => {});
+});
+
+// Pressing Forward can bring this page back exactly as it was, with a cancelled payment.
+window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+});
+
 function handleShippingAddressChange(event) {
     const { firstName, lastName, phone } = event.value;
     if (!event.complete || !firstName?.trim() || !lastName?.trim() || !phone?.trim()) {

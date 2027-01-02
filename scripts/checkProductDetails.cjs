@@ -32,6 +32,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
             if (url.pathname === '/js/api/firebase-client.js') return js(`
                 export const db={}, doc=()=>{}, where=()=>{}, query=()=>{}, collection=()=>{},
                     deleteDoc=()=>{}, addDoc=()=>{}, orderBy=()=>{}, limit=()=>{},
+                    onSnapshot=(_ref, next)=>{ window.stockChanged=data=>next({data:()=>data}); return ()=>{ window.stopped=true; }; },
                     getCountFromServer=()=>new Promise(()=>{}), getDocs=()=>new Promise(()=>{});
                 export async function getDoc() {
                     const data = await (await fetch('/fixture')).json();
@@ -49,7 +50,7 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
                 export const formatFirebaseDate=()=>{}, addToCart=()=>{}, createCartItemInFirebase=()=>{},
                     getUserProfile=()=>new Promise(()=>{}), updateResultsCount=()=>{}, handleFavoriteClick=()=>{},
                     getCartItems=()=>[], renderProductSkeletons=()=>{}, renderRatingStars=()=>{},
-                    getPriceMomentum=()=>({}), revealImageWhenLoaded=(img,done)=>img.complete?done():img.onload=done;`);
+                    getPriceMomentum=()=>({}), revealImageWhenLoaded=(img,done)=>img.complete?done():['load','error'].forEach(e=>img.addEventListener(e,done,{once:true}));`);
             if (url.pathname.endsWith('/sales-history')) {
                 salesRequests++;
                 return salesFixture ? route.fulfill({json: salesFixture}) : new Promise(()=>{});
@@ -149,6 +150,41 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}]});
         assert.equal(await page.locator('#photoCounter').isVisible(), false);
         console.log('PASS counter and thumbnails follow the photo');
+        let mainPhoto, others;
+        await page.route('**/photo-*.svg', route => {
+            if (route.request().url().endsWith('photo-0.svg')) { mainPhoto = route; return; }
+            others++;
+            return route.fulfill({ path: path.join(root, 'public/images/shield-logo.svg') });
+        });
+        const waitingOnMain = async () => {
+            mainPhoto = null;
+            others = 0;
+            await openProduct({listingPrice:100, images: [0, 1, 2].map(i => ({url: `/photo-${i}.svg`}))});
+            await page.waitForTimeout(300);
+            assert.ok(mainPhoto, 'main photo is requested');
+            assert.equal(others, 0, 'the other photos wait for the main one');
+        };
+        const allLoaded = () => page.waitForFunction(() => !document.querySelector('.single-pro-image img[data-src], .photo-slide:not(:first-child).skeleton, .s-img-col:not(:first-child).skeleton'));
+        await waitingOnMain();
+        await mainPhoto.fulfill({ path: path.join(root, 'public/images/shield-logo.svg') });
+        await allLoaded();
+        await waitingOnMain();
+        await mainPhoto.abort();
+        await allLoaded();
+        await waitingOnMain();
+        await page.locator('#nextImgBtn').click();
+        await allLoaded();
+        await mainPhoto.abort();
+        // Safari reports a cached photo as complete the moment its src is set.
+        await page.addInitScript(() => {
+            const { get } = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+            Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+                get() { return this.src.includes('/cached-') || get.call(this); }
+            });
+        });
+        await openProduct({listingPrice:100, images: ['/cached-0.svg', '/photo-1.svg', '/photo-2.svg'].map(url => ({url}))});
+        await allLoaded();
+        console.log('PASS main photo loads first and cannot hold back the others');
         await openProduct({listingPrice:100, images:[{url:'/images/shield-logo.svg'}, {url:'/images/default-avatar.svg', isPrimary:true}]});
         for (const photos of ['.photo-slide img', '.s-img']) {
             assert.equal(await page.locator(photos).first().getAttribute('src'), '/images/default-avatar.svg');
@@ -176,6 +212,20 @@ const html = read('public/shop/product.html').replace(/<script\b[^>]*>[\s\S]*?<\
         await page.getByText('Currently unavailable',{exact:true}).waitFor();
         assert.equal(await page.locator('#buyBtn').isVisible(), false);
         console.log('PASS unavailable stock disables purchase');
+        const held = {status:'active', listingPrice:100, quantity:1, reservedQuantity:1};
+        await openProduct(held);
+        await page.evaluate(()=>window.resolveUser(null));
+        await page.getByText('Currently unavailable',{exact:true}).waitFor();
+        await page.evaluate(item=>window.stockChanged(item), held);
+        await page.getByText(/Someone is checking out/).waitFor();
+        assert.equal(await page.locator('#buyBtn').count(), 0);
+        await page.evaluate(item=>window.stockChanged({...item, quantity:0, reservedQuantity:0}), held);
+        await page.getByText('Currently unavailable',{exact:true}).waitFor();
+        await page.evaluate(item=>window.stockChanged({...item, reservedQuantity:0}), held);
+        await page.locator('#buyBtn').waitFor();
+        assert.equal(await page.getByText(/Currently unavailable|Someone is/).count(), 0);
+        assert.equal(await page.evaluate(()=>window.stopped), true);
+        console.log('PASS held item says why and comes back by itself');
         await page.route('**/api/products/*/offer', route => {
             offersSent.push(route.request().postDataJSON().offerAmount);
             return offersSent.length === 1 ? route.abort() : route.fulfill({json: {}});

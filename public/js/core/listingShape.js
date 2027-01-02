@@ -20,6 +20,9 @@ export const colors = [
 // Inches and pounds, by category without the men-/women- part.
 export const CATEGORY_DEFAULTS = {
     'sneakers':    { length: 14, width: 10, height: 6,  weight: 2.5 },
+    'shoes':       { length: 14, width: 10, height: 6,  weight: 3.0 },
+    'apparel':     { length: 14, width: 12, height: 4,  weight: 1.5 },
+    'bags':        { length: 14, width: 12, height: 6,  weight: 3.0 },
     't-shirts':    { length: 12, width: 9,  height: 2,  weight: 0.5 },
     'hoodies':     { length: 14, width: 12, height: 4,  weight: 1.5 },
     'pants':       { length: 14, width: 10, height: 3,  weight: 1.0 },
@@ -29,6 +32,26 @@ export const CATEGORY_DEFAULTS = {
     'collectibles': { length: 6, width: 4,  height: 1,  weight: 0.2 },
     'other':       { length: 12, width: 9,  height: 4,  weight: 1.0 },
 };
+
+// 'men-sneakers' is packed as 'sneakers'
+export const packageKind = (category) => category.split('-')[1] ?? 'other';
+
+// What a carrier needs to know about where a prepaid package leaves from
+export const isCompleteShipFrom = (shipping) => ['address', 'city', 'state', 'zipCode', 'country'].every(field => shipping?.[field]);
+
+// The question sent to ShipStation for a price. The buyer isn't known yet, so it is
+// priced to Kansas City, the middle of the US.
+export function rateRequest({ length, width, height, weight, category }, fromPostalCode) {
+    return {
+        fromPostalCode, toState: 'MO', toCountry: 'US', toPostalCode: '64101',
+        weight: { value: parseFloat(weight), units: 'pounds' },
+        dimensions: { units: 'inches', length: parseFloat(length), width: parseFloat(width), height: parseFloat(height) },
+        // "other" is too ambiguous a category to commit to a package type --
+        // every other category ships in a box, so declaring it gets a more
+        // accurate rate instead of ShipStation guessing from dimensions alone.
+        ...(category !== 'other' && { packageCode: 'package' }),
+    };
+}
 
 function createSneakerFields(sizeRange) {
     return [
@@ -96,4 +119,21 @@ export const CATEGORY_FIELDS = {
     "other": {
         fields: []
     }
+}
+
+// What a seller can list under, matching the form's own <option>s. Kids' sneakers
+// are left out: only old listings still use them.
+export const CATEGORIES = [
+    'men-sneakers', 'men-apparel', 'men-shoes', 'men-hats', 'men-accessories',
+    'women-sneakers', 'women-apparel', 'women-shoes', 'women-bags', 'women-accessories',
+    'unisex-accessories', 'unisex-collectibles', 'other',
+];
+
+export const CONDITIONS = ['new', 'like new', 'good', 'fair', 'poor'];
+
+// [] when the category has no size, like bags
+export function sizeOptions(category) {
+    if (!CATEGORIES.includes(category)) return [];
+    const { fields } = CATEGORY_FIELDS[category] ?? CATEGORY_FIELDS[category.split('-')[1]];
+    return (fields.find(field => field.name === 'size')?.options ?? []).map(String);
 }

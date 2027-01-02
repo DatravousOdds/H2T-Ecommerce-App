@@ -17,18 +17,21 @@ const ACCESSORIES = ['OS', 'S/M', 'L/XL'];
 const COLLECTIBLES = ['Trading Cards', 'Vinyl Figures', 'Hype Merch', 'Plushies', 'Enamel Pins', 'Gaming Gear', 'Comic Books', 'Skate Decks'];
 const OTHER_BOX = ['12', '9', '4', '1'];
 const SNEAKER_BOX = ['14', '10', '6', '2.5'];
+const SHOE_BOX = ['14', '10', '6', '3'];
+const APPAREL_BOX = ['14', '12', '4', '1.5'];
+const BAG_BOX = ['14', '12', '6', '3'];
 
 // category: [sizes (null = no size box), package length/width/height/weight]
 const CATEGORIES = {
     'men-sneakers': [MENS, SNEAKER_BOX],
-    'men-apparel': [APPAREL, OTHER_BOX],
-    'men-shoes': [MENS, OTHER_BOX],
+    'men-apparel': [APPAREL, APPAREL_BOX],
+    'men-shoes': [MENS, SHOE_BOX],
     'men-hats': [['XS', 'S', 'M', 'L', 'XL', 'XXL'], ['12', '10', '6', '0.5']],
     'men-accessories': [ACCESSORIES, ['8', '6', '2', '0.25']],
     'women-sneakers': [WOMENS, SNEAKER_BOX],
-    'women-apparel': [APPAREL, OTHER_BOX],
-    'women-shoes': [WOMENS, OTHER_BOX],
-    'women-bags': [null, OTHER_BOX],
+    'women-apparel': [APPAREL, APPAREL_BOX],
+    'women-shoes': [WOMENS, SHOE_BOX],
+    'women-bags': [null, BAG_BOX],
     'women-accessories': [ACCESSORIES, ['8', '6', '2', '0.25']],
     'unisex-accessories': [ACCESSORIES, ['8', '6', '2', '0.25']],
     'unisex-collectibles': [COLLECTIBLES, ['6', '4', '1', '0.2']],
@@ -233,7 +236,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         console.log('PASS quantity wording for new and sold-out listings');
 
         for (const [category, size, box, packageCode] of [
-            ['women-shoes', '8.5', OTHER_BOX, { packageCode: 'package' }],
+            ['women-shoes', '8.5', SHOE_BOX, { packageCode: 'package' }],
             ['other', '', OTHER_BOX, {}],
         ]) {
             rateRequests.length = 0;
@@ -299,7 +302,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         await page.evaluate(() => {
             window.shrunk = [];
             window.imageCompression = async (file, options) => {
-                window.shrunk.push([file.name, options]);
+                window.shrunk.push([file.name, file.type, options]);
                 if (file.name === 'fails.png') throw new Error('cannot shrink');
                 return new Blob(['small'], { type: 'image/jpeg' });
             };
@@ -310,7 +313,7 @@ const PHOTO = { name: 'shoe.png', mimeType: 'image/png', buffer: fs.readFileSync
         const small = 'data:image/jpeg;base64,' + Buffer.from('small').toString('base64');
         assert.deepEqual(await added.evaluateAll(images => images.map(image => image.getAttribute('src'))), [small, 'data:image/png;base64,AAAA', small]);
         const options = { maxSizeMB: 1, maxWidthOrHeight: 1920, useWebWorker: true };
-        assert.deepEqual(await page.evaluate(() => window.shrunk), [['just-fits.jpg', options], ['fails.png', options], ['no-type.webp', options]]);
+        assert.deepEqual(await page.evaluate(() => window.shrunk), [['just-fits.jpg', 'image/jpeg', options], ['fails.png', 'image/png', options], ['no-type.webp', 'image/webp', options]]);
         console.log('PASS photos refused, shrunk, or kept as they are when shrinking fails');
 
         // Chromium can't open HEIC, so this goes through the (stand-in) converter.

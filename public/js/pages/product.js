@@ -1,5 +1,5 @@
-import { canPurchase } from '../core/inventory.mjs';
-import { getDoc, getDocs, getCountFromServer, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
+import { canPurchase, stockCount } from '../core/inventory.mjs';
+import { getDoc, getDocs, onSnapshot, getCountFromServer, deleteDoc, addDoc, query, collection, doc, db, where, orderBy, limit} from '../api/firebase-client.js';
 import { formatFirebaseDate, addToCart, createCartItemInFirebase, getUserProfile, updateResultsCount, handleFavoriteClick, getCartItems, renderProductSkeletons, renderRatingStars, isReleaseLive, getPriceMomentum, revealImageWhenLoaded } from '../core/global.js';
 import { checkUserStatus } from '../auth/auth.js';
 import { initCartDrawer } from '../components/cartDrawer.js';
@@ -159,10 +159,11 @@ async function initActions() {
         // below uses for the seller-offers panel.
         const isOwnListing = !!user && data.userId === user.userId;
         if (!isOwnListing && isReleaseLive(data) && !canPurchase(data)) {
-            actions.textContent = 'Currently unavailable';
+            const buttons = [...actions.childNodes];
             actions.inert = false;
             actions.removeAttribute('aria-busy');
-            return;
+            await untilAvailable();
+            actions.replaceChildren(...buttons);
         }
         offerBtn.style.display = isOwnListing ? 'none' : '';
         addToCartBtn.style.display = isOwnListing ? 'none' : '';
@@ -191,6 +192,26 @@ async function initActions() {
         actions.removeAttribute('aria-busy');
         actions.innerHTML = '<a href="">Reload to try again</a>';
     }
+}
+
+// Says why the item can't be bought, and finishes once it can. A buyer who just
+// left checkout often lands here a moment before their hold is let go.
+function untilAvailable() {
+    actions.innerHTML = '<p class="drop-notice" role="status">Currently unavailable</p>';
+    return new Promise((resolve, reject) => {
+        const stop = onSnapshot(doc(db, 'listings', productId), (snapshot) => {
+            const item = snapshot.data();
+            if (canPurchase(item)) {
+                stop();
+                resolve();
+                return;
+            }
+            const held = item?.status === 'active' && stockCount(item) > 0;
+            actions.firstElementChild.textContent = held
+                ? 'Someone is checking out with this item. If they don’t buy it, it will be back in a few minutes.'
+                : 'Currently unavailable';
+        }, reject);
+    });
 }
 
 /* ==== EVENT LISTENERS ===== */
@@ -277,6 +298,7 @@ nextImgBtn.addEventListener('click', () => showImage(currentImageIndex + 1));
 // a halfway position as the current photo.
 let photoSettleTimer;
 photoTrack.addEventListener('scroll', () => {
+    loadOtherPhotos();
     const visibleIndex = Math.round(photoTrack.scrollLeft / photoTrack.clientWidth);
     markVisiblePhoto(visibleIndex);
     clearTimeout(photoSettleTimer);
@@ -416,13 +438,23 @@ function createPhotoSlide(image, index, productName) {
 
     const img = document.createElement('img');
     img.alt = index === 0 ? productName : `${productName}, photo ${index + 1}`;
-    // The thumbnails already download these same files, so the other slides
-    // can load right away and be ready before the first swipe.
     img.fetchPriority = index === 0 ? 'high' : 'low';
-    img.src = image.url;
+    img.dataset.src = image.url;
     slide.append(img);
-    revealImageWhenLoaded(img, () => slide.classList.remove('skeleton'));
     return slide;
+}
+
+function loadPhoto(img) {
+    img.src = img.dataset.src;
+    img.removeAttribute('data-src');
+    revealImageWhenLoaded(img, () => img.parentElement.classList.remove('skeleton'));
+}
+
+// The main photo gets the connection to itself first: these files are large,
+// and loading them all at once made it wait for the rest. Swiping early also
+// calls this, so a stuck main photo can't hold back the others.
+function loadOtherPhotos() {
+    singleProImage.querySelectorAll('img[data-src]').forEach(loadPhoto);
 }
 
 function loadSeller(data) {
@@ -536,7 +568,6 @@ function displayProductDetails(data) {
 
     // Main photo first, so the row opens at its start.
     currentImages = [productMainImage, ...data.images.filter(image => image !== productMainImage)];
-    photoTrack.replaceChildren(...currentImages.map((image, index) => createPhotoSlide(image, index, data.productName)));
 
     // Single-image listings have nothing to slide between.
     const hasMultipleImages = currentImages.length > 1;
@@ -548,7 +579,7 @@ function displayProductDetails(data) {
     currentImages.forEach((image, index) => {
         const button = document.createElement('button');
         button.type = 'button';
-        button.classList.add('s-img-col');
+        button.classList.add('s-img-col', 'skeleton');
         button.setAttribute('aria-label', `Show photo ${index + 1} of ${currentImages.length}`);
         button.addEventListener('click', () => showImage(index));
 
@@ -557,11 +588,16 @@ function displayProductDetails(data) {
         img.loading = 'lazy';
         img.fetchPriority = 'low';
         img.alt = '';
-        img.src = image.url;
+        img.dataset.src = image.url;
 
         button.append(img);
         smallImagesGroup.append(button);
     });
+    photoTrack.replaceChildren(...currentImages.map((image, index) => createPhotoSlide(image, index, data.productName)));
+    // Last, because a cached main photo can finish instantly and load the rest.
+    const mainPhoto = photoTrack.querySelector('img');
+    loadPhoto(mainPhoto);
+    revealImageWhenLoaded(mainPhoto, loadOtherPhotos);
     markVisiblePhoto(0);
 
     // Collectibles' "size" field holds the sub-type (e.g. "Trading
