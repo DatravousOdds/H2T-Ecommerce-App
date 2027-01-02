@@ -229,7 +229,7 @@ async function test(browser) {
     await settings.initSettings({userId:"demo"});
   });
   assert(await page.isDisabled("#notif-newsletter"));
-  await page.evaluate(()=>document.querySelector("#notif-newsletter").closest(".settings__item").querySelector(".settings__item-description button").click());
+  await page.evaluate(()=>document.querySelector("#verify-email-btn").click());
   await page.waitForFunction(()=>window.verificationSent);
   await page.evaluate(async()=>{
     const info = await import("/js/pages/profile/profile-info.js");
