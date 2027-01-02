@@ -5,6 +5,10 @@ import { checkUserStatus } from "../auth/auth.js";
 import { getUserProfile, renderRatingStars } from "../core/global.js";
 import { initCartDrawer } from "../components/cartDrawer.js";
 import { isFollowing, toggleFollow } from "../services/follow.js";
+import { initSellerShare } from "./sellerShare.js";
+import { initSellerShop } from "./sellerShop.js";
+import { initSellerTabs } from "./sellerTabs.js";
+import { initPublicReviews } from "./profile/reviews.js";
 import { formatFollowers, createWebsiteLinkAnchor } from "./profile/ui-helpers.js";
 
 /**
@@ -35,6 +39,15 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+// Each item says how it ships. Only the prepaid label path saves a carrier on
+// the listing (same rule as product.js). Buyers pay $0 either way (see
+// `delivery` in server.js), so "Free" is true for both.
+function shippingText(listing) {
+  // Without the ® it fits on one line on phones.
+  const service = String(listing.shipping?.service_name ?? "").replace(/[®™]/g, "");
+  return service ? `Free ${service} shipping` : "Free shipping from seller";
+}
+
 function listingTile(listing) {
   // Same rule as displayProducts's card meta (core/global.js): collectibles'
   // "size" field holds the sub-type (e.g. "Trading Cards"), not a wearable
@@ -43,8 +56,6 @@ function listingTile(listing) {
   const sizeText = !isCollectibles && listing.size ? `Size ${escapeHtml(listing.size)}` : "";
   const name = escapeHtml(listing.productName || "Listing");
 
-  // Free shipping is stated once in the section heading (sellerProfile.html)
-  // rather than repeated on every tile.
   return `
     <a class="seller-listing-tile" href="/shop/product.html?id=${encodeURIComponent(listing.id)}">
       <div class="seller-listing-media">
@@ -57,6 +68,7 @@ function listingTile(listing) {
           <span class="seller-listing-price">$${Number(listing.listingPrice || 0).toFixed(2)}</span>
           ${sizeText ? `<span class="seller-listing-size">${sizeText}</span>` : ""}
         </div>
+        <span class="seller-listing-shipping"><i class="fa-solid fa-truck" aria-hidden="true"></i> ${escapeHtml(shippingText(listing))}</span>
       </div>
     </a>
   `;
@@ -76,7 +88,7 @@ function renderListingsGrid(listings, containerEl) {
     return;
   }
 
-  containerEl.innerHTML = listings.map(listingTile).join("");
+  initSellerShop(listings, listingTile);
 }
 
 // Same query shape as fetchSellerListings in profile/selling/products/products.js,
@@ -91,7 +103,11 @@ async function fetchActiveListings(sellerId) {
   );
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }));
+  // Newest first. Sorted here because orderBy() in the query would drop any
+  // listing that has no createdAt.
+  const created = (listing) => listing.createdAt?.toMillis?.() ?? 0;
+  return snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .sort((a, b) => created(b) - created(a));
 }
 
 // Mirrors listingTile's shape (image + brand/name/price lines) so the grid
@@ -110,10 +126,11 @@ function renderListingSkeletons(containerEl, count = 8) {
   `).join("");
 }
 
+// Returns the listings so the header can build its photo wall from them.
 async function loadSellerListings(sellerId, containerEl) {
   if (!sellerId) {
     console.error("loadSellerListings: no sellerId provided");
-    return;
+    return [];
   }
 
   renderListingSkeletons(containerEl);
@@ -124,6 +141,7 @@ async function loadSellerListings(sellerId, containerEl) {
     const listings = await fetchActiveListings(sellerId);
     renderListingsGrid(listings, containerEl);
     if (listingsCountEl) listingsCountEl.textContent = listings.length;
+    return listings;
   } catch (error) {
     console.error("Error loading seller listings:", error);
     // Without this the skeletons above shimmer forever, which reads as
@@ -137,12 +155,67 @@ async function loadSellerListings(sellerId, containerEl) {
         </div>
       `;
     }
+    return [];
   }
 }
 
 // ---------------------------------------------------------------------------
-// Header (avatar + @username + verified badge + rating)
+// Header (cover + avatar + @username + verified badge + rating)
 // ---------------------------------------------------------------------------
+
+// The sharp photo and a blurred copy behind it. An <img> (not a CSS
+// background) so a broken photo is noticed and the dark gradient shows instead.
+function showCover(urls, className) {
+  const backdropEl = document.getElementById("seller-hero-backdrop");
+  const photosEl = document.getElementById("seller-hero-photos");
+  if (!backdropEl || !photosEl) return;
+
+  // Not encodeURI -- Storage download URLs already contain %2F, which it
+  // would double-encode. Only a stray quote could break out of url("").
+  backdropEl.style.backgroundImage = `url("${urls[0].replace(/"/g, "%22")}")`;
+  photosEl.classList.add(className);
+  photosEl.replaceChildren(...urls.map((url) => {
+    const photo = document.createElement("img");
+    photo.alt = "";
+    photo.decoding = "async";
+    // Phones hide the wall's last photos, and lazy skips downloading those.
+    if (urls.length > 1) photo.loading = "lazy";
+    photo.addEventListener("error", () => {
+      photo.remove();
+      if (!photosEl.childElementCount) backdropEl.style.backgroundImage = "";
+    });
+    photo.src = url;
+    return photo;
+  }));
+}
+
+const WALL_PHOTOS = 12;
+const WALL_MIN_LISTINGS = 4;
+
+// Sellers with no cover get a wall of their own listing photos. These are the
+// first photos in the grid below, so most are downloaded anyway. Small shops
+// repeat theirs to fill the wall; under four, repeats look like a mistake.
+function showListingWall(listings) {
+  const photos = listings.filter((listing) => listing.images?.[0]?.url).slice(0, WALL_PHOTOS).map(firstImageUrl);
+  if (photos.length < WALL_MIN_LISTINGS) return;
+  showCover(Array.from({ length: WALL_PHOTOS }, (_, i) => photos[i % photos.length]), "is-wall");
+}
+
+// Long bios stop at four lines, with a button to open the rest.
+function renderBio(bio) {
+  const bioEl = document.getElementById("seller-bio");
+  const toggleEl = document.getElementById("seller-bio-toggle");
+  if (!bioEl || !toggleEl || !bio) return;
+
+  bioEl.textContent = bio;
+  bioEl.hidden = false;
+  toggleEl.hidden = bioEl.scrollHeight <= bioEl.clientHeight + 1;
+  toggleEl.addEventListener("click", () => {
+    const open = bioEl.classList.toggle("is-open");
+    toggleEl.setAttribute("aria-expanded", String(open));
+    toggleEl.textContent = open ? "Read less" : "Read more";
+  });
+}
 
 function renderSellerHeader(sellerProfile) {
   const avatarEl = document.getElementById("seller-picture");
@@ -155,8 +228,6 @@ function renderSellerHeader(sellerProfile) {
   const followersCountEl = document.getElementById("seller-followers-count");
   const followingCountEl = document.getElementById("seller-following-count");
 
-  const bannerEl = document.getElementById("seller-banner");
-  const bioEl = document.getElementById("seller-bio");
   const soldCountEl = document.getElementById("seller-sold-count");
 
   if (avatarEl) {
@@ -166,21 +237,13 @@ function renderSellerHeader(sellerProfile) {
   if (usernameEl) {
     usernameEl.textContent = sellerProfile?.username ? `@${sellerProfile.username}` : "@unknown";
   }
+  document.getElementById("seller-bar-picture").src = sellerProfile?.profileImage || "/images/default-avatar.svg";
+  document.getElementById("seller-bar-name").textContent = usernameEl.textContent;
 
-  // Banner + bio only render when the profile carries them; otherwise the
-  // banner keeps its CSS gradient and the bio stays hidden. Both are a
-  // seller's own public-facing content, set from their account page
+  // Both are the seller's own public content, set from their account page
   // (profile-media.js / bio.js).
-  if (bannerEl && sellerProfile?.backgroundImage) {
-    // Not encodeURI -- Storage download URLs already contain %2F, which it
-    // would double-encode. Only a stray quote could break out of url("").
-    bannerEl.style.backgroundImage = `url("${sellerProfile.backgroundImage.replace(/"/g, "%22")}")`;
-    bannerEl.classList.add("has-image");
-  }
-  if (bioEl && sellerProfile?.bio) {
-    bioEl.textContent = sellerProfile.bio;
-    bioEl.hidden = false;
-  }
+  if (sellerProfile?.backgroundImage) showCover([sellerProfile.backgroundImage], "is-photo");
+  renderBio(sellerProfile?.bio);
   if (soldCountEl) {
     soldCountEl.textContent = formatFollowers(sellerProfile?.salesCount || 0);
   }
@@ -220,8 +283,9 @@ function renderSellerHeader(sellerProfile) {
 // yet isn't this case -- it renders normally as "@unknown".) Swaps the whole page body for a
 // clear dead end instead of an "@unknown" profile with a live Follow button.
 function renderSellerNotFound() {
-  const headerEl = document.querySelector(".seller-header");
+  const headerEl = document.getElementById("seller-hero");
   const listingsSectionEl = document.getElementById("seller-listings-section");
+  document.getElementById("seller-bar").hidden = true;
   const notFoundEl = document.getElementById("seller-not-found");
 
   if (headerEl) headerEl.hidden = true;
@@ -261,49 +325,45 @@ function renderSellerWebsiteLinks(sellerProfile) {
 // While following, the button swaps "Following" for "Unfollow" on
 // hover/focus (CSS) so it's clear what a click will do. Only one label is
 // ever displayed, so the accessible name stays a single word.
-function setFollowButtonState(buttonEl, isFollowingNow) {
-  buttonEl.innerHTML = isFollowingNow
-    ? `<span class="follow-label">Following</span><span class="unfollow-label">Unfollow</span>`
-    : "Follow";
-  buttonEl.classList.toggle("is-following", isFollowingNow);
-  buttonEl.setAttribute("aria-pressed", String(isFollowingNow));
+// There are two: in the header, and in the bar that sticks while scrolling.
+function setFollowButtonState(buttons, isFollowingNow) {
+  buttons.forEach((buttonEl) => {
+    buttonEl.innerHTML = isFollowingNow
+      ? `<span class="follow-label">Following</span><span class="unfollow-label">Unfollow</span>`
+      : "Follow";
+    buttonEl.classList.toggle("is-following", isFollowingNow);
+    buttonEl.setAttribute("aria-pressed", String(isFollowingNow));
+  });
 }
 
 // Clears the HTML's initial placeholder state once the real follow state
 // has been rendered.
-function markFollowButtonReady(buttonEl) {
-  buttonEl.classList.remove("is-pending");
-  buttonEl.removeAttribute("aria-busy");
-  buttonEl.disabled = false;
+function markFollowButtonReady(buttons) {
+  buttons.forEach((buttonEl) => {
+    buttonEl.classList.remove("is-pending");
+    buttonEl.removeAttribute("aria-busy");
+    buttonEl.disabled = false;
+  });
 }
 
-function wireFollowButton(buttonEl, currentUserId, sellerId, followersCountEl, initialFollowerCount) {
-  if (!buttonEl) return;
-
+function wireFollowButton(buttons, currentUserId, sellerId, followersCountEl, initialFollowerCount) {
   // Raw count, tracked separately from followersCountEl's formatted text
   // ("12.3k" can't be parsed back into a number to increment/decrement).
   let followerCount = initialFollowerCount;
   const errorEl = document.getElementById("follow-error");
 
-  // Right after a toggle the pointer (or keyboard focus) is still on the
-  // button, which would immediately swap the fresh "Following" for a red
-  // "Unfollow". .just-toggled holds the swap off until the user moves away.
-  const clearJustToggled = () => buttonEl.classList.remove("just-toggled");
-  buttonEl.addEventListener("mouseleave", clearJustToggled);
-  buttonEl.addEventListener("blur", clearJustToggled);
-
-  buttonEl.addEventListener("click", async () => {
+  async function handleClick(buttonEl) {
     if (!currentUserId) {
       window.location.href = "/login";
       return;
     }
 
     if (errorEl) errorEl.hidden = true;
-    buttonEl.disabled = true;
+    buttons.forEach((button) => { button.disabled = true; });
     buttonEl.setAttribute("aria-busy", "true");
     try {
       const nowFollowing = await toggleFollow(currentUserId, sellerId);
-      setFollowButtonState(buttonEl, nowFollowing);
+      setFollowButtonState(buttons, nowFollowing);
       // Only while still hovered/focused -- if the pointer already left during
       // the request, mouseleave has fired and nothing would clear the class.
       if (buttonEl.matches(":hover, :focus")) {
@@ -319,11 +379,23 @@ function wireFollowButton(buttonEl, currentUserId, sellerId, followersCountEl, i
       if (errorEl) {
         errorEl.textContent = "Couldn't update follow. Please try again.";
         errorEl.hidden = false;
+        // From the sticky bar, the message is above the screen.
+        if (buttonEl.closest(".seller-bar")) errorEl.scrollIntoView({ block: "center" });
       }
     } finally {
-      buttonEl.disabled = false;
+      buttons.forEach((button) => { button.disabled = false; });
       buttonEl.removeAttribute("aria-busy");
     }
+  }
+
+  buttons.forEach((buttonEl) => {
+    // Right after a toggle the pointer (or keyboard focus) is still on the
+    // button, which would immediately swap the fresh "Following" for a red
+    // "Unfollow". .just-toggled holds the swap off until the user moves away.
+    const clearJustToggled = () => buttonEl.classList.remove("just-toggled");
+    buttonEl.addEventListener("mouseleave", clearJustToggled);
+    buttonEl.addEventListener("blur", clearJustToggled);
+    buttonEl.addEventListener("click", () => handleClick(buttonEl));
   });
 }
 
@@ -340,7 +412,8 @@ async function initSellerProfilePage() {
   }
 
   const listingsGrid = document.getElementById("seller-listings-grid");
-  const followBtn = document.getElementById("follow-btn");
+  const followButtons = document.querySelectorAll(".follow-btn");
+  const hideFollow = () => followButtons.forEach((button) => { button.style.display = "none"; });
   const viewOffersLink = document.getElementById("view-offers-link");
 
   const [sellerProfile, currentUser] = await Promise.all([
@@ -368,7 +441,11 @@ async function initSellerProfilePage() {
 
   renderSellerHeader(sellerProfile);
   renderSellerWebsiteLinks(sellerProfile);
-  await loadSellerListings(sellerId, listingsGrid);
+  initSellerShare(sellerId, sellerProfile.username);
+  const loadReviews = initPublicReviews(sellerId, sellerProfile);
+  initSellerTabs(() => loadReviews());
+  const listings = await loadSellerListings(sellerId, listingsGrid);
+  if (!sellerProfile.backgroundImage) showListingWall(listings);
 
   const isOwnProfile = currentUser?.userId === sellerId;
 
@@ -385,37 +462,35 @@ async function initSellerProfilePage() {
     }
   }
 
-  if (followBtn) {
-    // Following yourself isn't a real action -- hide the button rather than
-    // wire it up and rely on follow.js's self-follow guard to silently no-op.
-    if (isOwnProfile) {
-      followBtn.style.display = "none";
-    } else {
-      try {
-        const alreadyFollowing = currentUser?.userId
-          ? await isFollowing(currentUser.userId, sellerId)
-          : false;
-        setFollowButtonState(followBtn, alreadyFollowing);
-        wireFollowButton(
-          followBtn,
-          currentUser?.userId,
-          sellerId,
-          document.getElementById("seller-followers-count"),
-          sellerProfile?.stats?.followers || 0
-        );
-        markFollowButtonReady(followBtn);
-      } catch (error) {
-        // e.g. offline or permission-denied. Falling back to "Follow" would
-        // mislead an existing follower -- toggleFollow re-reads before
-        // writing, so their click would actually unfollow. Hide the button
-        // and say why rather than leave the placeholder spinning forever.
-        console.error("Error loading follow state:", error);
-        followBtn.style.display = "none";
-        const followErrorEl = document.getElementById("follow-error");
-        if (followErrorEl) {
-          followErrorEl.textContent = "Couldn't load follow status. Refresh to try again.";
-          followErrorEl.hidden = false;
-        }
+  // Following yourself isn't a real action -- hide the button rather than
+  // wire it up and rely on follow.js's self-follow guard to silently no-op.
+  if (isOwnProfile) {
+    hideFollow();
+  } else {
+    try {
+      const alreadyFollowing = currentUser?.userId
+        ? await isFollowing(currentUser.userId, sellerId)
+        : false;
+      setFollowButtonState(followButtons, alreadyFollowing);
+      wireFollowButton(
+        followButtons,
+        currentUser?.userId,
+        sellerId,
+        document.getElementById("seller-followers-count"),
+        sellerProfile?.stats?.followers || 0
+      );
+      markFollowButtonReady(followButtons);
+    } catch (error) {
+      // e.g. offline or permission-denied. Falling back to "Follow" would
+      // mislead an existing follower -- toggleFollow re-reads before
+      // writing, so their click would actually unfollow. Hide the button
+      // and say why rather than leave the placeholder spinning forever.
+      console.error("Error loading follow state:", error);
+      hideFollow();
+      const followErrorEl = document.getElementById("follow-error");
+      if (followErrorEl) {
+        followErrorEl.textContent = "Couldn't load follow status. Refresh to try again.";
+        followErrorEl.hidden = false;
       }
     }
   }

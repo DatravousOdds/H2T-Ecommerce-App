@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="../css/components/skeleton.css" />
     <link rel="stylesheet" href="../css/components/newsletter.css" />
     <link rel="stylesheet" href="../css/components/cartDrawer.css" />
+    <link rel="stylesheet" href="../css/components/reviews.css" />
     <link rel="stylesheet" href="../css/pages/sellerProfile.css" />
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
   </head>
@@ -31,26 +32,16 @@
     </section>
     <!-- End of Navbar -->
 
-    <main class="home-page-layout">
-    <section class="seller-header section-p1">
-      <!-- Branded gradient by default; swapped for the seller's own banner
-           image when the profile has one (see renderSellerHeader). -->
-      <div class="seller-banner" id="seller-banner"></div>
+    <main>
+    <section class="seller-hero" id="seller-hero">
+      <!-- Dark gradient by default. Becomes the seller's cover photo, or a wall
+           of their listing photos when they have no cover (see sellerProfile.js). -->
+      <div class="seller-hero-backdrop" id="seller-hero-backdrop"></div>
+      <div class="seller-hero-cover"><div id="seller-hero-photos"></div></div>
 
-      <div class="seller-identity-row">
+      <div class="seller-hero-content">
         <img src="/images/default-avatar.svg" alt="" class="seller-avatar" id="seller-picture" />
 
-        <div class="seller-actions">
-          <a class="seller-secondary-btn" id="view-offers-link" href="#" style="display: none">View Offers</a>
-          <!-- Starts disabled as a neutral placeholder: whether the viewer
-               already follows this seller isn't known until init resolves it,
-               so it must not claim "Follow" or accept clicks before then. -->
-          <button type="button" class="follow-btn is-pending" id="follow-btn" aria-pressed="false" aria-busy="true" disabled>Follow</button>
-        </div>
-      </div>
-      <p class="follow-error" id="follow-error" role="alert" hidden></p>
-
-      <div class="seller-header-info">
         <div class="seller-username-row">
           <h1 class="seller-username" id="seller-username">
             <span class="skeleton skeleton-line medium"></span>
@@ -71,6 +62,9 @@
         </div>
 
         <p class="seller-bio" id="seller-bio" hidden></p>
+        <button type="button" class="seller-bio-toggle" id="seller-bio-toggle" aria-expanded="false" aria-controls="seller-bio" hidden>Read more</button>
+
+        <div class="seller-website-links" id="seller-website-links" style="display: none"></div>
 
         <ul class="seller-stats" aria-label="Seller stats">
           <!-- "–" until real numbers arrive, so nothing reads as a real 0. -->
@@ -80,11 +74,37 @@
           <li><strong id="seller-following-count">–</strong> <span>Following</span></li>
         </ul>
 
-        <div class="seller-website-links" id="seller-website-links" style="display: none"></div>
+        <div class="seller-actions">
+          <!-- Starts disabled as a neutral placeholder: whether the viewer
+               already follows this seller isn't known until init resolves it,
+               so it must not claim "Follow" or accept clicks before then. -->
+          <button type="button" class="follow-btn is-pending" id="follow-btn" aria-pressed="false" aria-busy="true" disabled>Follow</button>
+          <a class="seller-secondary-btn" id="view-offers-link" href="#" style="display: none">View Offers</a>
+          <!-- Turned on by sellerShare.js once the seller has loaded. -->
+          <button type="button" class="seller-secondary-btn" id="seller-share-btn" aria-haspopup="dialog" disabled>
+            <i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i> Share
+          </button>
+        </div>
+        <p class="follow-error" id="follow-error" role="alert" hidden></p>
       </div>
     </section>
 
-    <section class="seller-not-found section-p1" id="seller-not-found" hidden>
+    <!-- Sticks under the site header. The right side shows once the seller's
+         own Follow button has scrolled away. -->
+    <div class="seller-bar" id="seller-bar">
+      <div class="seller-tabs" role="tablist" aria-label="Profile sections">
+        <button type="button" role="tab" id="seller-tab-shop" aria-controls="seller-listings-section" aria-selected="true">Shop</button>
+        <button type="button" role="tab" id="seller-tab-reviews" aria-controls="seller-reviews-section" aria-selected="false" tabindex="-1">Reviews</button>
+      </div>
+      <div class="seller-bar-side">
+        <img src="/images/default-avatar.svg" alt="" id="seller-bar-picture" />
+        <span id="seller-bar-name"></span>
+        <button type="button" class="follow-btn is-pending" aria-pressed="false" aria-busy="true" disabled>Follow</button>
+      </div>
+    </div>
+
+    <div class="home-page-layout">
+    <section class="seller-not-found" id="seller-not-found" hidden>
       <div class="seller-listings-state" role="alert">
         <i class="fa-solid fa-user-slash" aria-hidden="true"></i>
         <h1>This seller isn't available</h1>
@@ -93,17 +113,151 @@
       </div>
     </section>
 
-    <section class="seller-listings-section section-p1" id="seller-listings-section">
-      <div class="seller-listings-heading">
-        <h2 class="seller-listings-header">Listings</h2>
-        <!-- The buyer is never charged for shipping (a prepaid label's rate
-             comes out of the seller's payout -- see purchaseShippingLabel in
-             server.js), so this is stated once here instead of on every tile. -->
-        <span class="seller-listings-note"><i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Free shipping on every item</span>
+    <section class="seller-listings-section" id="seller-listings-section" role="tabpanel" aria-labelledby="seller-tab-shop">
+      <h2 class="visually-hidden">Listings</h2>
+      <!-- Filled in and shown by sellerShop.js once the listings load. -->
+      <div class="seller-filters" id="seller-filters" hidden>
+        <div class="seller-brands" id="seller-brands" role="group" aria-label="Filter by brand"></div>
+        <div class="seller-tools">
+          <label class="seller-search">
+            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+            <span class="visually-hidden">Search this shop</span>
+            <input type="search" id="seller-search" placeholder="Search this shop" autocomplete="off" enterkeyhint="search" />
+          </label>
+          <select id="seller-size" aria-label="Size">
+            <option value="">All sizes</option>
+          </select>
+          <select id="seller-sort" aria-label="Sort">
+            <option value="">Newest</option>
+            <option value="low">Price: low to high</option>
+            <option value="high">Price: high to low</option>
+          </select>
+        </div>
+        <p class="seller-results-count" id="seller-results-count" role="status"></p>
       </div>
       <div class="seller-listings-grid" id="seller-listings-grid"></div>
+      <button type="button" class="btn btn-primary" id="seller-show-more" hidden>Show more</button>
     </section>
+
+    <!-- Same layout as the account profile page, filled in by profile/reviews.js. -->
+    <section id="seller-reviews-section" role="tabpanel" aria-labelledby="seller-tab-reviews" hidden>
+      <div id="review-content">
+        <h2 class="visually-hidden">Reviews</h2>
+        <p id="review-status" role="status">Loading reviews…</p>
+        <div class="review-wrapper" hidden>
+          <div class="rating-container">
+            <div class="rating-overall">
+              <h2 id="average-rating"></h2>
+            </div>
+            <div class="rating-details">
+              <div class="rating-stars" role="img"></div>
+              <div id="total-ratings" class="rating-count"></div>
+            </div>
+          </div>
+          <!-- Rating Breakdown -->
+          <div class="rating-breakdown">
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="5"></div>
+              </div>
+              <p class="review-overall">5.0</p>
+              <p id="rating-count-5" class="review-counter"></p>
+            </div>
+
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="4"></div>
+              </div>
+              <p class="review-overall">4.0</p>
+              <p id="rating-count-4" class="review-counter"></p>
+            </div>
+
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="3"></div>
+              </div>
+              <p class="review-overall">3.0</p>
+              <p id="rating-count-3" class="review-counter"></p>
+            </div>
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="2"></div>
+              </div>
+              <p class="review-overall">2.0</p>
+              <p id="rating-count-2" class="review-counter"></p>
+            </div>
+            <div class="rating-process">
+              <div class="rating-bar">
+                <div class="rating-bar-fill" data-rating="1"></div>
+              </div>
+              <p class="review-overall">1.0</p>
+              <p id="rating-count-1" class="review-counter"></p>
+            </div>
+          </div>
+        </div>
+
+        <section id="buyer-reviews" hidden aria-labelledby="buyer-reviews-title">
+          <div class="buyer-reviews-heading">
+            <h3 id="buyer-reviews-title">Written reviews <span id="buyer-review-count"></span></h3>
+            <select id="buyer-review-sort" aria-label="Sort buyer reviews">
+              <option value="newest">Newest first</option>
+              <option value="highest">Highest rated</option>
+              <option value="lowest">Lowest rated</option>
+            </select>
+          </div>
+          <div id="buyer-review-list"></div>
+          <button type="button" class="btn btn-secondary btn-width-full" id="buyer-review-toggle" aria-controls="buyer-review-list" hidden></button>
+        </section>
+        <div id="buyer-review-loading" hidden aria-hidden="true">
+          <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line long"></span></div>
+          <div><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line medium"></span></div>
+        </div>
+        <div class="review-feedback">
+          <span id="buyer-review-status" role="status"></span>
+          <div id="buyer-review-error" hidden>
+            <svg class="review-message-icon" aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 14a4 4 0 0 1-4 4H9l-6 4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>
+              <path d="M12 7v4m0 3h.01"/>
+            </svg>
+            <h3>Written reviews couldn’t load</h3>
+            <p id="review-retry-help">Check your connection or try again in a moment.</p>
+            <button type="button" class="btn btn-secondary" id="buyer-review-retry" aria-describedby="review-retry-help">
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/>
+              </svg>
+              <span>Try again</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+    </div>
     </main>
+
+    <dialog class="seller-share" id="seller-share" aria-labelledby="seller-share-title">
+      <div class="seller-share-body">
+        <div class="seller-share-top">
+          <h2 id="seller-share-title" tabindex="-1" autofocus>Share this shop</h2>
+          <button type="button" class="seller-share-close" id="seller-share-close" aria-label="Close">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="seller-share-card">
+          <img id="seller-share-image" alt="" />
+          <div>
+            <strong id="seller-share-name"></strong>
+            <span id="seller-share-count"></span>
+          </div>
+        </div>
+        <div class="seller-share-apps">
+          <a id="share-instagram" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-instagram" aria-hidden="true"></i>Instagram</a>
+          <a id="share-facebook" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-facebook-f" aria-hidden="true"></i>Facebook</a>
+          <a id="share-x" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-x-twitter" aria-hidden="true"></i>X</a>
+        </div>
+        <button type="button" class="btn btn-secondary" id="share-copy">Copy link</button>
+        <p class="seller-share-message" id="seller-share-message" role="status"></p>
+      </div>
+    </dialog>
 
     <!-- Newsletter -->
     <section id="newsletter"></section>

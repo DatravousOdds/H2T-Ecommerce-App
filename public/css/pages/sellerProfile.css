@@ -1,10 +1,3 @@
-/* ---------------------------------------------------------------------------
-   Header: banner -> overlapping avatar + actions -> name/bio/stats.
-   Same banner + ringed-avatar treatment as the owner's own account page
-   (profile.css .profile-background / #profile-picture), so a seller looks
-   the same to shoppers as they do to themselves.
-   --------------------------------------------------------------------------- */
-
 /* Text colors that pass WCAG AA (4.5:1) on white at this page's 12-14px
    sizes. The global --color-text-muted (#7D7D7D) is ~4.1:1 and brand red
    ~4.3:1, both short. This file only loads on this page, so :root here is
@@ -15,39 +8,116 @@
   --seller-red-text: #b91c1c;   /* ~6.5:1 */
 }
 
-.seller-header {
-  margin-top: var(--gap-lg, 1.5rem);
-}
+/* ---------------------------------------------------------------------------
+   Header: the cover photo on the right melts into a blurred copy of itself,
+   with the seller's details on top. On phones the photo is at the top and
+   melts downward. Works for any photo shape, so tall covers aren't cut to a strip.
+   --------------------------------------------------------------------------- */
 
-/* Branded fallback -- "no banner set" is a normal end state, so it should
-   look deliberate rather than empty. */
-.seller-banner {
-  height: 220px;
-  border-radius: 12px;
+.seller-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff;
+  /* Shown while loading, and for a new shop with no cover and few listings. */
   background:
     radial-gradient(circle at 85% 20%, rgba(243, 12, 30, 0.35), transparent 55%),
-    linear-gradient(135deg, var(--color-background-secondary, #070707) 0%, #1c1c1c 100%);
-  background-size: cover;
+    linear-gradient(135deg, #070707 0%, #1c1c1c 100%);
+}
+
+.seller-hero[hidden] {
+  display: none;
+}
+
+/* Past the edges, so the blur doesn't fade to nothing at the sides. */
+.seller-hero-backdrop {
+  position: absolute;
+  inset: -70px;
+  z-index: -2;
   background-position: center;
-  background-repeat: no-repeat;
+  background-size: cover;
+  filter: blur(44px) brightness(0.4) saturate(1.25);
 }
 
-.seller-banner.has-image {
-  background-color: var(--color-background-secondary, #070707);
+.seller-hero-cover {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -1;
+  width: 64%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 52%);
+  mask-image: linear-gradient(to right, transparent, #000 52%);
 }
 
-/* --avatar-overlap is how far the avatar pulls up into the banner. The
-   actions are pushed down by that same amount, so the Follow button always
-   starts below the banner no matter how the avatar and button sizes
-   change -- bottom-aligning them only cleared the banner by coincidence. */
-.seller-identity-row {
-  --avatar-overlap: 56px;
+/* Keeps white text readable over a bright cover. */
+.seller-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.5) 30%, transparent 62%);
+}
+
+#seller-hero-photos img {
+  display: block;
+  width: 100%;
+  object-fit: cover;
+}
+
+#seller-hero-photos.is-photo,
+#seller-hero-photos.is-photo img {
+  height: 100%;
+}
+
+#seller-hero-photos.is-photo img {
+  object-position: 50% 27%;
+}
+
+#seller-hero-photos.is-wall {
+  position: absolute;
+  inset: -22% -8% -22% 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: center;
+  gap: 12px;
+  transform: rotate(-8deg);
+}
+
+#seller-hero-photos.is-wall img {
+  aspect-ratio: 4 / 5;
+  border-radius: 12px;
+}
+
+#seller-hero-photos.is-wall img:nth-child(even) {
+  transform: translateY(34px);
+}
+
+.seller-hero-content {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--gap-reg, 1rem);
-  padding: 0 1.5rem;
-  margin-top: calc(-1 * var(--avatar-overlap));
+  justify-content: flex-end;
+  min-height: 520px;
+  padding: 40px var(--store-inset) 44px;
+}
+
+.seller-hero .seller-avatar {
+  width: 116px;
+  height: 116px;
+  margin-bottom: 18px;
+  border-width: 3px;
+}
+
+.seller-hero .seller-username {
+  color: inherit;
+  font-size: clamp(2.125rem, 5vw, 4rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.seller-hero .seller-username-row,
+.seller-hero .seller-website-links {
+  max-width: 560px;
 }
 
 .seller-avatar {
@@ -63,11 +133,11 @@
 
 .seller-actions {
   display: flex;
-  align-items: center;
-  gap: var(--gap-sm, 0.5rem);
-  padding-top: calc(var(--avatar-overlap) + var(--gap-xs, 0.75rem));
+  gap: 10px;
+  margin-top: 28px;
 }
 
+/* Used by the seller offers page, which shares this stylesheet. */
 .seller-header-info {
   display: flex;
   flex-direction: column;
@@ -117,7 +187,7 @@
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  color: var(--seller-muted-text);
+  margin-top: 12px;
   font-size: var(--fs-body-sm, 0.875rem);
 }
 
@@ -131,86 +201,80 @@
 }
 
 .seller-rating-stars .fa-regular.fa-star {
-  color: var(--color-border-primary, #e5e7eb);
+  color: rgba(255, 255, 255, 0.6);
 }
 
 .seller-bio {
-  margin: 0;
-  max-width: 60ch;
-  color: var(--color-text-primary, #070707);
-  font-size: var(--fs-body-sm, 0.875rem);
-  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin: 14px 0 0;
+  max-width: 46ch;
+  font-size: 1.0625rem;
+  line-height: 1.5;
   white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.seller-bio[hidden] {
+  display: none;
+}
+
+.seller-bio.is-open {
+  display: block;
+}
+
+.seller-bio-toggle {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: 600 var(--fs-body-sm, 0.875rem) var(--ui-font);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 /* Plain stats, not buttons -- there's no followers/following list to open
-   yet, so nothing here should look clickable. Each stat is its own column
-   (number over label, divider between) so the row reads as four distinct
-   figures instead of one run-on line, and can't wrap mid-row on phones. */
+   yet, so nothing here should look clickable. */
 .seller-stats {
   display: flex;
-  margin: var(--gap-sm, 0.5rem) 0 0;
+  gap: 36px;
+  margin: 26px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.seller-stats li {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0 1.5rem;
-  border-left: 1px solid var(--color-border-primary, #e5e7eb);
-}
-
-.seller-stats li:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
 .seller-stats strong {
-  color: var(--color-text-primary, #070707);
-  font-size: var(--fs-h4, 1.125rem);
-  font-weight: 700;
-  line-height: 1.2;
+  display: block;
+  font-family: var(--primary-font);
+  font-size: 1.75rem;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
 .seller-stats span {
-  color: var(--seller-muted-text);
   font-size: var(--fs-body-sm, 0.875rem);
 }
 
 .seller-website-links {
   display: none;
   flex-wrap: wrap;
-  gap: 0.9rem;
+  gap: 0.25rem 1.1rem;
+  margin-top: 8px;
 }
 
 .seller-website-links .website-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  color: var(--color-text-primary, #070707);
+  gap: 0.4rem;
+  min-height: 44px;
+  color: inherit;
   text-decoration: none;
   font-size: var(--fs-body-sm, 0.875rem);
   font-weight: 600;
-  transition: color 0.2s ease;
-}
-
-.seller-website-links .shopify {
-  color: #95bf46;
-}
-
-.seller-website-links .facebook {
-  color: #0765ff;
-}
-
-.seller-website-links .instagram {
-  color: #db0c7a;
-}
-
-.seller-website-links .amazon {
-  color: #f59400;
 }
 
 /* ---------------------------------------------------------------------------
@@ -225,24 +289,27 @@
   min-height: 44px;
   min-width: 120px;
   padding: 0 1.5rem;
-  border-radius: 999px;
-  font-size: var(--fs-body-sm, 0.875rem);
-  font-weight: 700;
+  border-radius: 8px;
+  font-family: var(--ui-font);
+  font-size: var(--font-size-base, 1rem);
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
   transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
 }
 
 .follow-btn {
-  border: 2px solid var(--color-background-secondary, #070707);
-  background-color: var(--color-background-secondary, #070707);
-  color: var(--color-text-secondary, #fff);
+  border: 1px solid var(--color-button-primary, #f30c1e);
+  background-color: var(--color-button-primary, #f30c1e);
+  color: #fff;
 }
 
-.follow-btn.is-following {
-  background-color: var(--color-background-primary, #fff);
-  border-color: var(--color-border-primary, #e5e7eb);
-  color: var(--color-text-primary, #070707);
+/* See-through on the cover, so Follow stays the one red button. */
+.follow-btn.is-following,
+.seller-hero .seller-secondary-btn {
+  border-color: rgba(255, 255, 255, 0.5);
+  background-color: rgba(0, 0, 0, 0.22);
+  color: #fff;
 }
 
 .follow-btn .unfollow-label {
@@ -255,8 +322,7 @@
    .just-toggled, set by sellerProfile.js right after a follow lands so the
    confirmation isn't instantly replaced by a red "Unfollow". */
 .follow-btn.is-following:not(.just-toggled):focus-visible {
-  border-color: var(--seller-red-text);
-  color: var(--seller-red-text);
+  border-color: var(--color-button-primary, #f30c1e);
 }
 
 .follow-btn.is-following:not(.just-toggled):focus-visible .follow-label {
@@ -278,26 +344,25 @@
 .follow-btn.is-pending {
   opacity: 1;
   cursor: default;
-  background-color: #f3f4f6;
-  border-color: #f3f4f6;
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: transparent;
   color: transparent;
 }
 
 .seller-secondary-btn {
-  border: 2px solid var(--color-border-primary, #e5e7eb);
+  border: 1px solid var(--color-border-primary, #e5e7eb);
   background-color: var(--color-background-primary, #fff);
   color: var(--color-text-primary, #070707);
 }
 
 @media (hover: hover) {
   .follow-btn:not(.is-following):not(:disabled):hover {
-    background-color: #2a2a2a;
-    border-color: #2a2a2a;
+    background-color: #d00a19;
+    border-color: #d00a19;
   }
 
   .follow-btn.is-following:not(.just-toggled):not(:disabled):hover {
-    border-color: var(--seller-red-text);
-    color: var(--seller-red-text);
+    border-color: var(--color-button-primary, #f30c1e);
   }
 
   .follow-btn.is-following:not(.just-toggled):not(:disabled):hover .follow-label {
@@ -309,11 +374,15 @@
   }
 
   .seller-secondary-btn:hover {
-    border-color: var(--color-text-primary, #070707);
+    background-color: #f8f8f8;
+  }
+
+  .seller-hero .seller-secondary-btn:hover {
+    background-color: rgba(0, 0, 0, 0.45);
   }
 
   .seller-website-links .website-link:hover {
-    color: var(--seller-muted-text);
+    text-decoration: underline;
   }
 
   .seller-listing-tile:hover .seller-listing-media img {
@@ -329,41 +398,461 @@
 }
 
 .follow-error {
-  margin: var(--gap-sm, 0.5rem) 1.5rem 0;
-  text-align: right;
-  color: var(--seller-red-text);
+  margin: 12px 0 0;
   font-size: var(--fs-body-sm, 0.875rem);
+}
+
+.seller-hero :is(a, button):focus-visible {
+  outline-color: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   Share menu: in the middle on bigger screens, slides up from the bottom on phones
+   --------------------------------------------------------------------------- */
+
+.seller-secondary-btn i {
+  margin-right: 8px;
+}
+
+body:has(.seller-share[open]) {
+  overflow: hidden;
+}
+
+.seller-share {
+  width: min(420px, calc(100% - 32px));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--color-text-primary, #070707);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+
+.seller-share::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.seller-share[open] {
+  animation: seller-share-up 0.25s ease;
+}
+
+@keyframes seller-share-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+.seller-share-body {
+  padding: 20px;
+}
+
+.seller-share-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.seller-share-top h2 {
+  margin: 0;
+  outline: 0;
+  font-size: 1.25rem;
+}
+
+.seller-share-close {
+  width: 44px;
+  height: 44px;
+  margin: -6px -10px -6px 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.seller-share-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f4f4f5;
+}
+
+.seller-share-card img {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.seller-share-card strong,
+.seller-share-card span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.seller-share-card span,
+.seller-share-message {
+  color: var(--seller-muted-text);
+  font-size: var(--fs-body-sm, 0.875rem);
+}
+
+.seller-share-apps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 20px 0;
+}
+
+.seller-share-apps a {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-radius: 12px;
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.seller-share-apps i {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #000;
+  color: #fff;
+  font-size: 30px;
+}
+
+#share-instagram i {
+  background: linear-gradient(45deg, #f9a825, #e1306c 50%, #833ab4);
+}
+
+#share-facebook i {
+  background: #0866ff;
+}
+
+#share-copy {
+  width: 100%;
+  min-height: 48px;
+}
+
+.seller-share-message {
+  margin: 12px 0 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.seller-share-message:empty {
+  margin: 0;
+}
+
+.seller-share :is(a, button):focus-visible {
+  outline: 2px solid var(--color-text-primary, #070707);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .seller-share {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0;
+    border-radius: 20px 20px 0 0;
+  }
+
+  .seller-share-body {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seller-share[open] {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Shop / Reviews bar. Sticks right under the site header.
+   --------------------------------------------------------------------------- */
+
+.seller-bar {
+  position: sticky;
+  top: 80px; /* .navbar height in style2.css */
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 60px;
+  padding-inline: var(--store-inset);
+  border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+  background: #fff;
+}
+
+.seller-bar[hidden] {
+  display: none;
+}
+
+.seller-tabs {
+  display: flex;
+  gap: 28px;
+}
+
+.seller-tabs button {
+  height: 60px;
+  padding: 0;
+  border: 0;
+  border-block: 3px solid transparent;
+  background: none;
+  color: var(--seller-muted-text);
+  font: 600 1rem var(--ui-font);
+  cursor: pointer;
+}
+
+.seller-tabs [aria-selected="true"] {
+  border-bottom-color: var(--color-button-primary, #f30c1e);
+  color: var(--color-text-primary, #070707);
+}
+
+.seller-tabs button:focus-visible {
+  outline: 2px solid var(--color-text-primary, #070707);
+  outline-offset: -2px;
+}
+
+.seller-bar-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  font-weight: 600;
+}
+
+.seller-bar.is-stuck .seller-bar-side {
+  visibility: visible;
+  opacity: 1;
+}
+
+.seller-bar-side img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.seller-bar-side span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seller-bar .follow-btn {
+  flex: none;
+  padding: 0 18px;
+  font-size: var(--fs-body-sm, 0.875rem);
+}
+
+.seller-bar .follow-btn.is-following {
+  border-color: var(--color-border-primary, #e5e7eb);
+  background: #fff;
+  color: var(--color-text-primary, #070707);
+}
+
+.seller-bar .follow-btn.is-pending {
+  background: #f3f4f6;
+  color: transparent;
+}
+
+/* Reviews. The layout is in components/reviews.css, shared with the account
+   page, which sets these colors in profile.css. */
+#review-content {
+  --gray-50: #f8fafc;
+  --gray-100: #f3f4f6;
+  --gray-500: #6b7280;
+  --gray-700: #374151;
+  padding: 0;
+}
+
+/* Browsers keep the footer still when reviews load in above it, which would
+   push the first review off the top of the screen. */
+body:has(#seller-reviews-section:not([hidden])) {
+  overflow-anchor: none;
+}
+
+#seller-reviews-section[hidden],
+.seller-listings-section[hidden] {
+  display: none;
 }
 
 /* ---------------------------------------------------------------------------
    Listings
    --------------------------------------------------------------------------- */
 
-.seller-listings-section {
-  margin-top: 2.5rem;
+.seller-filters[hidden],
+.seller-filters [hidden],
+#seller-show-more[hidden] {
+  display: none !important; /* .btn and buttons.css set their own display */
 }
 
-.seller-listings-heading {
+/* One row that slides sideways. The padding keeps focus rings from being cut. */
+.seller-brands {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--gap-sm, 0.5rem) var(--gap-reg, 1rem);
-  padding-bottom: var(--gap-reg, 1rem);
-  border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
+  align-items: flex-start;
+  gap: 20px;
+  margin: 0 -4px;
+  padding: 22px 4px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.seller-listings-header {
-  margin: 0;
-  font-size: var(--fs-h2, 1.5rem);
+.seller-brands::-webkit-scrollbar {
+  display: none;
 }
 
-.seller-listings-note {
-  display: inline-flex;
+.seller-brand {
+  position: relative; /* keeps its hidden text from widening the page */
+  flex: 0 0 84px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary, #070707);
+  font: 500 var(--fs-body-sm, 0.875rem)/1.3 var(--ui-font);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.seller-brand > span {
+  display: block;
+}
+
+.seller-brand-photo {
+  aspect-ratio: 1;
+  margin-bottom: 8px;
+  padding: 3px;
+  border: 2px solid var(--color-border-primary, #e5e7eb);
+  border-radius: 50%;
+}
+
+.seller-brand-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.seller-brand-count {
+  color: var(--seller-muted-text);
+  font-size: var(--fs-caption, 0.75rem);
+  font-weight: 400;
+}
+
+.seller-brand[aria-pressed="true"] {
+  font-weight: 700;
+}
+
+.seller-brand[aria-pressed="true"] .seller-brand-photo {
+  border-color: var(--color-button-primary, #f30c1e);
+}
+
+.seller-tools {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.seller-search {
+  display: flex;
+  flex: 1;
   align-items: center;
-  gap: 0.4rem;
+  gap: 10px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #f4f4f5;
+  color: var(--seller-muted-text);
+}
+
+/* 16px text: iPhones zoom the page in when a smaller field is tapped. */
+#seller-search { /* by id, to outrank the site-wide input style in forms.css */
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  appearance: none;
+  background: none;
+  color: var(--color-text-primary, #070707);
+  font: 400 1rem var(--ui-font);
+}
+
+.seller-tools select {
+  min-width: 0;
+  height: 48px;
+  padding: 0 38px 0 14px;
+  border: 1px solid var(--color-border-primary, #e5e7eb);
+  border-radius: 8px;
+  appearance: none;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23070707' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center / 16px;
+  color: var(--color-text-primary, #070707);
+  font: 400 1rem var(--ui-font);
+  cursor: pointer;
+}
+
+.seller-search:focus-within,
+.seller-tools select:focus-visible,
+.seller-brand:focus-visible,
+#seller-show-more:focus-visible {
+  outline: 2px solid var(--color-text-primary, #070707);
+  outline-offset: 2px;
+}
+
+.seller-results-count {
+  margin-top: 16px;
   color: var(--seller-muted-text);
   font-size: var(--fs-body-sm, 0.875rem);
+}
+
+#seller-show-more {
+  display: block;
+  min-width: 220px;
+  min-height: 48px;
+  margin: 36px auto 0;
+  font-weight: 600;
+}
+
+/* The shared button loader, as three bigger dots in the button's exact space. */
+.seller-listings-section .button-loading-dots {
+  height: 48px;
+  margin-top: 36px;
+}
+
+.seller-listings-section .button-loader-dots {
+  gap: 10px;
+}
+
+.seller-listings-section .button-loader-dots span {
+  width: 14px;
+  height: 14px;
+}
+
+.seller-listings-section .button-loader-dots span:nth-child(4) {
+  display: none;
 }
 
 .seller-listings-grid {
@@ -446,6 +935,11 @@
   white-space: nowrap;
 }
 
+.seller-listing-shipping {
+  color: var(--seller-muted-text);
+  font-size: var(--fs-caption, 0.75rem);
+}
+
 /* Empty + error states -- same icon/heading/copy shape as the shop grid's
    .chart-empty-state. */
 .seller-listings-state {
@@ -497,50 +991,7 @@
 }
 
 @media (max-width: 768px) {
-  /* main.home-page-layout already supplies a 16px gutter at this width;
-     the global .section-p1 padding on top of it doubled the side gutter and
-     left ~120px between the header and the listings. */
-  .seller-header.section-p1,
-  .seller-listings-section.section-p1 {
-    padding: 0;
-  }
-
-  /* Four equal columns spanning the width, framed top and bottom, so the
-     row stays on one line down to ~320px and reads as its own band. */
-  .seller-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: var(--gap-xs, 0.75rem);
-    padding: var(--gap-xs, 0.75rem) 0;
-    border-top: 1px solid var(--color-border-primary, #e5e7eb);
-    border-bottom: 1px solid var(--color-border-primary, #e5e7eb);
-  }
-
-  .seller-stats li,
-  .seller-stats li:first-child {
-    align-items: center;
-    padding: 0 0.25rem;
-    text-align: center;
-  }
-
-  .seller-stats span {
-    font-size: var(--fs-caption, 0.75rem);
-  }
-
-  .seller-listings-section {
-    margin-top: 2rem;
-  }
-
-  .seller-banner {
-    height: 140px;
-    border-radius: 8px;
-  }
-
-  .seller-identity-row {
-    --avatar-overlap: 44px;
-    padding: 0 0.75rem;
-  }
-
+  /* These three are for the seller offers page; the header sets its own sizes. */
   .seller-avatar {
     width: 88px;
     height: 88px;
@@ -550,18 +1001,112 @@
     padding: 0 0.75rem;
   }
 
-  .follow-error {
-    margin: var(--gap-sm, 0.5rem) 0.75rem 0;
-  }
-
   .seller-username {
     font-size: var(--fs-h2, 1.5rem);
   }
 
+  .seller-bar {
+    top: 64px; /* phone .navbar height in style2.css */
+  }
+
+  /* Only Follow fits beside the tabs. */
+  .seller-bar-side :is(img, #seller-bar-name) {
+    display: none;
+  }
+
+  .seller-hero-cover {
+    inset: 0 0 auto;
+    width: 100%;
+    height: 480px;
+    -webkit-mask-image: linear-gradient(#000 48%, transparent 96%);
+    mask-image: linear-gradient(#000 48%, transparent 96%);
+  }
+
+  #seller-hero-photos.is-photo img {
+    object-position: 50% 0;
+  }
+
+  #seller-hero-photos.is-wall {
+    inset: -60px -14% auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  #seller-hero-photos.is-wall img:nth-child(n + 10) {
+    display: none;
+  }
+
+  .seller-hero::after {
+    background: linear-gradient(transparent 300px, rgba(0, 0, 0, 0.5) 400px);
+  }
+
+  .seller-hero-content {
+    align-items: center;
+    min-height: 0;
+    padding-block: 282px 26px;
+    text-align: center;
+  }
+
+  .seller-hero .seller-avatar {
+    width: 104px;
+    height: 104px;
+    margin-bottom: 12px;
+  }
+
+  .seller-hero .seller-username-row,
+  .seller-hero .seller-website-links {
+    justify-content: center;
+  }
+
+  .seller-bio {
+    margin-top: 10px;
+    font-size: var(--font-size-base, 1rem);
+  }
+
+  .seller-actions {
+    align-self: stretch;
+    margin-top: 18px;
+  }
+
   .follow-btn,
-  .seller-secondary-btn {
-    min-width: 0;
-    padding: 0 1.1rem;
+  .seller-actions .seller-secondary-btn {
+    flex: 1;
+  }
+
+  /* After the buttons, so Follow is higher up the screen. */
+  .seller-stats {
+    order: 1;
+    align-self: stretch;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 22px;
+  }
+
+  .seller-stats strong {
+    font-size: 1.5rem;
+  }
+
+  .seller-brands {
+    gap: 14px;
+    margin-inline: calc(-1 * var(--store-gutter));
+    padding-inline: var(--store-gutter);
+  }
+
+  .seller-brand {
+    flex-basis: 72px;
+    font-size: 0.8125rem; /* fits "Balenciaga" without splitting it */
+  }
+
+  .seller-tools {
+    flex-wrap: wrap;
+  }
+
+  .seller-search {
+    flex: 1 0 100%;
+  }
+
+  .seller-tools select {
+    flex: 1;
   }
 
   .seller-listings-grid {
