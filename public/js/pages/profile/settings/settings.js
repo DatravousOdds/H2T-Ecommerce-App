@@ -1,192 +1,119 @@
 "use strict";
 
-import { auth, sendEmailVerification, db, doc, getDoc, updateDoc } from "../../../api/firebase-client.js";
+import { auth, sendEmailVerification, sendPasswordResetEmail, db, doc, updateDoc } from "../../../api/firebase-client.js";
 
 /**
- * Stored as a nested object on the user's own userProfiles doc, same
- * pattern as notifications.js's notificationPreferences:
- *   userProfiles/{uid}.appSettings: {
- *     newReleases, priceDrops, salesPromotions, newsletter,
- *     language, darkMode
- *   }
- *
- * Three controls on this tab have NO real backend/feature behind them yet,
- * so rather than fake a working toggle, each is left visibly disabled with
- * an explanation -- same standard applied to Seller Rating, Tax Center,
- * and Track Order earlier in this project:
- *
- *   - Two-Factor Authentication: no SMS/TOTP infrastructure exists at all
- *   - Update Password: no change-password flow exists anywhere in the app
- *   - Dark Mode: the *preference* is saved for later, but there's no
- *     actual dark theme/CSS to apply yet -- toggling it wouldn't visibly
- *     do anything, which would be more confusing than a disabled control
+ * Only the password link and the newsletter do anything yet. Two-factor login,
+ * dark mode and Spanish have nothing behind them, so the page says "Coming
+ * soon" instead of showing a control that does nothing.
  */
 
-const TOGGLE_IDS = ["notif-new-releases", "notif-price-drops", "notif-sales-promos"];
-
-function toFieldName(elementId) {
-  // "notif-new-releases" -> "newReleases"
-  const withoutPrefix = elementId.replace("notif-", "");
-  return withoutPrefix.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+export function say(text, message, isError = false) {
+  text.textContent = message;
+  text.classList.toggle("is-error", isError);
 }
 
-function disableWithReason(elementId, reason) {
-  const el = document.getElementById(elementId);
-  if (!el) return;
-  el.disabled = true;
-  el.title = reason;
-
-  const item = el.closest(".settings__item");
-  if (item) {
-    const description = item.querySelector(".settings__item-description");
-    if (description) description.textContent = reason;
-  }
-}
-
-async function loadSettings(userId) {
-  const snap = await getDoc(doc(db, "userProfiles", userId));
-  if (!snap.exists()) return {};
-  return snap.data().appSettings || {};
-}
-
-function applySettings(settings) {
-  TOGGLE_IDS.forEach((id) => {
-    const checkbox = document.getElementById(id);
-    const fieldName = toFieldName(id);
-    if (checkbox && settings[fieldName] !== undefined) {
-      checkbox.checked = settings[fieldName];
+// "Change password" and "Verify email" work the same way: email a link, then offer to send it again.
+function wireEmailButton(button, text, send, sentMessage) {
+  button.disabled = false;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    button.textContent = "Sending…";
+    try {
+      await send();
+      say(text, sentMessage);
+      button.textContent = "Send again";
+      // No longer the main thing to do on the page, so it drops from red to black.
+      button.classList.replace("btn-primary", "btn-dark");
+    } catch (error) {
+      console.error("Couldn't send the email:", error);
+      say(text, "Couldn't send the email. Try again.", true);
+      button.textContent = "Try again";
     }
-  });
-
-  const languageSelect = document.getElementById("language-select");
-  if (languageSelect && settings.language) {
-    languageSelect.value = settings.language;
-  }
-
-  const darkModeToggle = document.getElementById("dark-mode-toggle");
-  if (darkModeToggle && settings.darkMode !== undefined) {
-    darkModeToggle.checked = settings.darkMode;
-  }
-}
-
-async function saveSetting(userId, fieldName, value) {
-  try {
-    await updateDoc(doc(db, "userProfiles", userId), {
-      [`appSettings.${fieldName}`]: value,
-    });
-  } catch (error) {
-    console.error(`Error saving setting "${fieldName}":`, error);
-  }
-}
-
-function wireNotificationToggles(userId) {
-  TOGGLE_IDS.forEach((id) => {
-    const checkbox = document.getElementById(id);
-    if (!checkbox) return;
-
-    checkbox.addEventListener("change", () => {
-      saveSetting(userId, toFieldName(id), checkbox.checked);
-    });
+    button.disabled = false;
   });
 }
 
-function wireLanguageSelect(userId) {
-  const select = document.getElementById("language-select");
-  if (!select) return;
+function wirePassword(user) {
+  const button = document.getElementById("change-password-btn");
+  const text = document.querySelector("#password-row .settings__text");
+  say(text, `We'll email a reset link to ${user.email}.`);
+  wireEmailButton(button, text, () => sendPasswordResetEmail(auth, user.email),
+    `Link sent to ${user.email}. Open it to set a new password.`);
+}
 
-  select.addEventListener("change", () => {
-    saveSetting(userId, "language", select.value);
+async function newsletterRequest(user, enabled) {
+  const saving = enabled !== undefined;
+  const response = await fetch("/api/newsletter", {
+    method: saving ? "POST" : "GET",
+    headers: {
+      // A fresh token when loading, so an email verified a moment ago counts.
+      Authorization: `Bearer ${await user.getIdToken(!saving)}`,
+      "Content-Type": "application/json",
+    },
+    body: saving ? JSON.stringify({ enabled }) : undefined,
   });
+  if (!response.ok) throw new Error(`Newsletter request failed: ${response.status}`);
+  return (await response.json()).enabled;
 }
 
-function wireDarkModeToggle(userId) {
-  const toggle = document.getElementById("dark-mode-toggle");
-  if (!toggle) return;
-
-  // Saves the preference for whenever a real dark theme exists to read it --
-  // does not apply any visual change today, since there's no theme to apply.
-  toggle.addEventListener("change", () => {
-    saveSetting(userId, "darkMode", toggle.checked);
-  });
-}
-
-function disableUnimplementedControls() {
-  disableWithReason(
-    "two-factor-toggle",
-    "Two-factor authentication isn't available yet -- coming soon."
-  );
-  disableWithReason(
-    "update-password-btn",
-    "Password changes aren't available yet -- coming soon."
-  );
-}
-
-async function wireNewsletter(userId) {
+async function wireNewsletter(user) {
+  const row = document.getElementById("newsletter-row");
   const toggle = document.getElementById("notif-newsletter");
-  if (!toggle || toggle.dataset.wired) return;
-  toggle.dataset.wired = "true";
-  const description = toggle.closest(".settings__item")?.querySelector(".settings__item-description");
-  const label = description?.textContent;
-  const user = auth.currentUser;
-  if (!user || user.uid !== userId || !user.emailVerified) {
-    toggle.disabled = true;
-    if (!description) return;
-    description.textContent = "Verify your email to manage newsletter preferences. ";
-    if (user?.uid !== userId || !user.email) return;
-    const verify = document.createElement("button");
-    verify.type = "button";
-    verify.textContent = "Send verification email";
-    verify.addEventListener("click", async () => {
-      verify.disabled = true;
-      try {
-        await sendEmailVerification(user);
-        description.textContent = "Check your inbox, then refresh this page after verifying your email.";
-      } catch {
-        verify.disabled = false;
-        verify.textContent = "Couldn’t send email. Try again";
-      }
-    });
-    description.append(verify);
+  const text = document.getElementById("newsletter-text");
+  const saved = document.getElementById("newsletter-saved");
+
+  if (!user.emailVerified) {
+    const button = document.getElementById("verify-email-btn");
+    row.classList.add("settings__row--action");
+    row.querySelector(".settings__control").hidden = true;
+    button.hidden = false;
+    say(text, `Verify ${user.email} to get new listings and offers.`);
+    wireEmailButton(button, text, () => sendEmailVerification(user),
+      `Link sent to ${user.email}. Open it, then refresh this page.`);
     return;
   }
-  async function sync(save) {
+
+  const label = `New listings and offers, sent to ${user.email}.`;
+  let savedTimer;
+  say(text, label);
+
+  toggle.addEventListener("change", async () => {
+    const wanted = toggle.checked;
+    clearTimeout(savedTimer);
+    saved.textContent = "";
     toggle.disabled = true;
     try {
-      const token = await user.getIdToken(!save);
-      const response = await fetch("/api/newsletter", {
-        method: save ? "POST" : "GET",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: save ? JSON.stringify({ enabled: toggle.checked }) : undefined
-      });
-      if (!response.ok) throw new Error();
-      toggle.checked = (await response.json()).enabled;
-      if (save) await saveSetting(userId, "newsletter", toggle.checked);
-      if (description) description.textContent = label;
-      toggle.disabled = false;
-    } catch {
-      if (save) toggle.checked = !toggle.checked;
-      toggle.disabled = !save;
-      if (description) description.textContent = "Newsletter unavailable. Refresh to retry.";
+      toggle.checked = await newsletterRequest(user, wanted);
+      say(text, label);
+      saved.textContent = "Saved";
+      savedTimer = setTimeout(() => { saved.textContent = ""; }, 2000);
+      // The outreach script reads this copy. The newsletter itself is already saved, so a failure here isn't the customer's problem.
+      updateDoc(doc(db, "userProfiles", user.uid), { "appSettings.newsletter": toggle.checked })
+        .catch((error) => console.error("Error saving the newsletter choice to the profile:", error));
+    } catch (error) {
+      console.error("Error saving the newsletter choice:", error);
+      toggle.checked = !wanted;
+      say(text, "Couldn't save. Try again.", true);
     }
-  }
-  toggle.addEventListener("change", () => sync(true));
-  await sync(false);
-}
-
-export async function initSettings(userData) {
-  if (!userData?.userId) return;
-
-  disableUnimplementedControls();
+    toggle.disabled = false;
+  });
 
   try {
-    const settings = await loadSettings(userData.userId);
-    applySettings(settings);
+    toggle.checked = await newsletterRequest(user);
+    toggle.disabled = false;
   } catch (error) {
-    console.error("Error loading settings:", error);
+    console.error("Error loading the newsletter choice:", error);
+    say(text, "Couldn't load this setting. Refresh to try again.", true);
   }
+}
 
-  wireNewsletter(userData.userId);
-  wireNotificationToggles(userData.userId);
-  wireLanguageSelect(userData.userId);
-  wireDarkModeToggle(userData.userId);
+let wired = false;
+
+export async function initSettings(userData) {
+  const user = auth.currentUser;
+  if (wired || !user?.email || user.uid !== userData?.userId) return;
+  wired = true;
+  wirePassword(user);
+  await wireNewsletter(user);
 }

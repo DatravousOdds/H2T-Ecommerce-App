@@ -33,6 +33,15 @@
     transform: translateY(-1px);
 }
 
+.btn-dark {
+  background-color: var(--color-background-secondary) !important;
+  color: var(--color-text-secondary) !important;
+}
+
+.btn-dark:hover {
+  background-color: #333 !important;
+}
+
 .btn-width-200 {
     max-width: 200px;
 }

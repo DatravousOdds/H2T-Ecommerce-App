@@ -128,17 +128,18 @@ async function loadProfileData() {
       initReviews(userData);
       // Not awaited, and before the awaits below, so its queries don't wait on every earlier tab.
       initCertificates(userData).catch((error) => console.error("Certificates tab failed to load:", error));
+      // Before the awaits below, so their controls still work if another tab fails to load.
+      initSettings(userData);
+      initNotifications(userData);
       // Not awaited: admin stats shouldn't hold up the rest of the profile.
       initAdmin().catch((error) => console.error("Admin tab failed to load:", error));
       await initFavorites(userData);
-      await initNotifications(userData);
       await initPurchases(userData);
       // await loadPaymentInfoData(userData);
       // await initPayouts(userData);
       await initPaymentMethods(userData);
 
       loadSellingData(userData);
-      await initSettings(userData);
 
       // initStatementsTax(userData);
       // await loadYearFilters(userData);
