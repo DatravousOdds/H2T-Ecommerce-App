@@ -12,7 +12,8 @@ async function* readBatches(db, collection, ids, fieldMask, disconnected) {
 
 // Delivery confirmations share the order ID. Only read the fields used by the
 // seller's review list, never the delivery photos or private profile details.
-async function getProfileReviews(db, sellerId, disconnected = () => false) {
+// With `isPublic`, buyers who were never told reviews are public stay unnamed.
+async function getProfileReviews(db, sellerId, disconnected = () => false, isPublic = false) {
   const orders = await db.collection("orders")
     .where("sellerId", "==", sellerId)
     .where("deliveryConfirmationStatus", "==", "approved")
@@ -23,7 +24,7 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
 
   const buyers = new Map(orders.docs.map(order => [order.id, order.data().buyerId]));
   const confirmations = readBatches(db, db.collection("deliveryConfirmations"), [...buyers.keys()],
-    ["status", "buyerId", "comment", "rating", "createdAt"], disconnected);
+    ["status", "buyerId", "comment", "rating", "createdAt", "publicNoticeShown"], disconnected);
 
   const written = [];
   for await (const snapshot of confirmations) {
@@ -45,7 +46,7 @@ async function getProfileReviews(db, sellerId, disconnected = () => false) {
   for await (const profile of profiles) authors.set(profile.id, profile.data());
   if (disconnected()) return null;
   const reviews = written.map(review => {
-    const author = authors.get(review.buyerId);
+    const author = isPublic && review.publicNoticeShown !== true ? null : authors.get(review.buyerId);
     return {
       username: typeof author?.username === "string" && author.username.trim() || "Buyer",
       profileImage: typeof author?.profileImage === "string" ? author.profileImage.trim() : "",
@@ -68,7 +69,7 @@ function getPublicReviews(db, sellerId) {
   const cached = publicCache.get(sellerId);
   if (cached && cached.expires > Date.now()) return cached.result;
 
-  const entry = { result: getProfileReviews(db, sellerId), expires: Date.now() + PUBLIC_CACHE_MS };
+  const entry = { result: getProfileReviews(db, sellerId, undefined, true), expires: Date.now() + PUBLIC_CACHE_MS };
   publicCache.delete(sellerId);
   publicCache.set(sellerId, entry);
   if (publicCache.size > PUBLIC_CACHE_SELLERS) publicCache.delete(publicCache.keys().next().value);

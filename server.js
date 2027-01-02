@@ -2876,7 +2876,7 @@ async function loadOrderForBuyerConfirmation(req, res) {
 // file bytes.
 app.post("/api/orders/:id/delivery-confirmation", verifyAuth, async (req, res) => {
   try {
-    const { rating, comment, photoUrls } = req.body;
+    const { rating, comment, photoUrls, publicNoticeShown } = req.body;
 
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({ success: false, message: "Rating must be an integer between 1 and 5" });
@@ -2898,6 +2898,7 @@ app.post("/api/orders/:id/delivery-confirmation", verifyAuth, async (req, res) =
       buyerId: order.buyerId,
       rating,
       comment: comment || null,
+      publicNoticeShown: publicNoticeShown === true,
       photoUrls,
       status: "submitted",
       reviewedByUserId: null,

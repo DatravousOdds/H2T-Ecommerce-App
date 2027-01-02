@@ -288,7 +288,8 @@ function buildOrderDetailsHTML(order) {
          </div>
          <div class="delivery-confirmation-comment">
            <label for="delivery-confirmation-comment-input">Leave a comment (optional)</label>
-           <textarea id="delivery-confirmation-comment-input" class="input-width-full input-bordered" placeholder="Leave a comment (optional)"></textarea>
+           <textarea id="delivery-confirmation-comment-input" class="input-width-full input-bordered" placeholder="Leave a comment (optional)" aria-describedby="delivery-confirmation-public-note"></textarea>
+           <p class="delivery-confirmation-subtext" id="delivery-confirmation-public-note">Your stars, comment, username and profile picture will be public on the seller's page. Delivery photos and problem reports won't be shown there.</p>
          </div>
          <div class="delivery-confirmation-photos">
            <input type="file" id="delivery-confirmation-photo-input" accept="image/jpeg,image/png" multiple hidden />
@@ -477,7 +478,8 @@ async function submitDeliveryConfirmation(docId, { rating, comment, photoUrls })
       "Content-Type": "application/json",
       "Authorization": `Bearer ${idToken}`,
     },
-    body: JSON.stringify({ rating, comment, photoUrls }),
+    // The form above says the review is public. Older reviews lack this, so they stay unnamed.
+    body: JSON.stringify({ rating, comment, photoUrls, publicNoticeShown: true }),
   });
 
   const result = await response.json();
